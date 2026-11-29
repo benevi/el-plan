@@ -1,0 +1,56 @@
+"$schema" = "https://open-api.netlify.com/netlify.schema.json"
+
+# Pipos Fitness en Netlify (la misma app que en Vercel; ver «Netlify» en LEEME.md).
+# Nada secreto aquí: ANTHROPIC_API_KEY, APP_CODE y los cupos van en el panel de Netlify (Project configuration →
+# Environment variables, con el alcance «Functions»). Las variables de este archivo no llegan a las funciones.
+
+[build]
+  # Sin compilar: solo se copia a _publicar/ lo que el sitio sirve (APP de sw.js, sw.js y la licencia de la letra),
+  # para no publicar api/, netlify/, tests/, docs/, package.json ni este archivo.
+  command = "node scripts/netlify-publicar.mjs"
+  publish = "_publicar"
+
+  [build.environment]
+    NODE_VERSION = "24"
+
+[functions]
+  directory = "netlify/functions"
+  node_bundler = "esbuild"
+
+# package.json y package-lock.json ya no están en _publicar/; se redirigen igualmente a / como en Vercel
+# (Netlify no admite 307 en las redirecciones: 302, temporal igual).
+[[redirects]]
+  from = "/package.json"
+  to = "/"
+  status = 302
+  force = true
+
+[[redirects]]
+  from = "/package-lock.json"
+  to = "/"
+  status = 302
+  force = true
+
+# Cabeceras: las mismas que vercel.json. Solo llegan a los archivos estáticos; las de /api las pone cada función
+# (netlify/comun/web.mjs, con api/_cabeceras.js). tests/netlify/config.test.mjs comprueba que coinciden.
+[[headers]]
+  for = "/sw.js"
+  [headers.values]
+    Cache-Control = "no-cache"
+
+[[headers]]
+  for = "/api/*"
+  [headers.values]
+    Cache-Control = "no-store"
+
+[[headers]]
+  for = "/*"
+  [headers.values]
+    X-Robots-Tag = "noindex, nofollow"
+    Referrer-Policy = "strict-origin-when-cross-origin"
+    X-Content-Type-Options = "nosniff"
+    Content-Security-Policy = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' https://i.ytimg.com; font-src 'self'; connect-src 'self'; media-src 'self' blob:; manifest-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+    Strict-Transport-Security = "max-age=63072000; includeSubDomains"
+    Permissions-Policy = "camera=(), microphone=(), geolocation=(), payment=(), usb=(), serial=(), hid=(), midi=(), screen-wake-lock=(self)"
+    Cross-Origin-Opener-Policy = "same-origin"
+    X-Frame-Options = "DENY"

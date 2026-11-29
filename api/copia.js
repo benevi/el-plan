@@ -30,6 +30,7 @@
 import { puerta, tipoDe, largoAdmitido, leerJSON, LIMITE_CUERPO } from './_comun.js';
 import * as blobReal from '@vercel/blob';
 import { createHash, timingSafeEqual } from 'node:crypto';
+import { almacenDelEntorno, hayAlmacenDelEntorno, prefijoDelEntorno, AlmacenNoActivado, AlmacenSaturado } from './_almacen.js';
 import { reiniciarFrenos, conTope } from './_freno.js';
 
 export const LIMITE_COPIA = 4 * 1024 * 1024; // bytes del archivo cifrado
@@ -42,8 +43,9 @@ const NOMBRE_V2 = new RegExp(`^(preview\\/)?copias\\/(victor|virginia)\\/${FECHA
 const NOMBRE_V1 = new RegExp(`^(preview\\/)?copias\\/(victor|virginia)\\/${FECHA}_s(\\d{1,6})_u(\\d{4}-\\d{2}-\\d{2}|-)\\.bin$`);
 // Las vistas previas (y `vercel dev`) usan el mismo almacén Blob que producción: sus copias y contadores van
 // aparte, bajo «preview/», para que una prueba no se mezcle con las copias de verdad (retención, contador
-// diario). Producción (VERCEL_ENV = 'production') sigue con las rutas de siempre.
-export const prefijoEntorno = () => (process.env.VERCEL_ENV === 'production' ? '' : 'preview/');
+// diario). Producción (VERCEL_ENV = 'production') sigue con las rutas de siempre. En Netlify cada contexto tiene
+// su propio almacén y no lleva prefijo (api/_almacen.js).
+export const prefijoEntorno = () => prefijoDelEntorno();
 const SAL = /^[A-Za-z0-9_-]{22}$/, META = /^[A-Za-z0-9_-]{40,200}$/, ETIQUETA = /^[A-Za-z0-9_-]{43}$/;
 export const MAX_ETIQUETAS = 20; // claves (frases) registradas por persona; se olvidan las más antiguas
 const MAX_LISTA = 400; // copias que se enseñan por persona (con la retención quedan unas 60-90)
@@ -55,10 +57,11 @@ export function ponerAlmacen(a) { almacen = a; }
 // Reloj (las pruebas lo cambian para simular días y horas).
 let reloj = () => Date.now();
 export function ponerReloj(f) { reloj = typeof f === 'function' ? f : () => Date.now(); }
-const blob = () => almacen || blobReal;
+// Sin almacén de pruebas, el del entorno (api/_almacen.js): @vercel/blob en Vercel, Netlify Blobs en Netlify.
+const blob = () => almacen || almacenDelEntorno();
 // ¿Hay credenciales del Blob? Al conectar el almacén al proyecto, Vercel pone BLOB_READ_WRITE_TOKEN
-// (o BLOB_STORE_ID, y el token OIDC lo da la propia función).
-const hayCredenciales = () => !!almacen || !!(process.env.BLOB_READ_WRITE_TOKEN || process.env.BLOB_STORE_ID);
+// (o BLOB_STORE_ID, y el token OIDC lo da la propia función). En Netlify, Blobs viene con la función.
+const hayCredenciales = () => !!almacen || hayAlmacenDelEntorno();
 const NO_ACTIVADA = 'las copias en la nube aún no están activadas';
 
 // ── Ritmo de peticiones ──
@@ -238,6 +241,8 @@ async function aBuffer(stream, limite) {
 
 function errorBlob(e) {
   const B = blobReal;
+  if (e instanceof AlmacenNoActivado) return [503, NO_ACTIVADA];
+  if (e instanceof AlmacenSaturado) return [429, 'demasiadas peticiones a la nube, prueba en un rato'];
   if (e instanceof B.BlobStoreNotFoundError || e instanceof B.BlobStoreSuspendedError || e instanceof B.BlobAccessError
     || (e instanceof B.BlobError && /credentials|read-write token|storeId/i.test(String(e.message)))) return [503, NO_ACTIVADA];
   if (e instanceof B.BlobServiceRateLimited) return [429, 'demasiadas peticiones a la nube, prueba en un rato'];

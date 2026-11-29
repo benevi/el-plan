@@ -273,40 +273,94 @@ export function limpiarIds(s, ids, idsTarea) {
   return { descartados: lista.length - s.ejercicios.length, tareasSinId };
 }
 
-export default async function handler(req, res) {
-  const inicio = Date.now();
-  const crudo = await comprobar(req, res); if (!crudo) return;
+// ── El núcleo, en dos pasos (los usan Vercel, aquí abajo, y Netlify, netlify/functions/entrenador*.mjs) ──
+// preparar(): con el cuerpo ya comprobado (comprobar() de _comun.js), sanea, valida y gasta el cupo. Devuelve el
+// trabajo (solo datos, se puede guardar como JSON) o null si ya ha respondido (400 o 429).
+export async function preparar(req, res, crudo, inicio = Date.now()) {
   const { cuerpo: body, catalogoDescartados } = sanear(crudo);
   const catalogo = body.catalogo;
   const ids = [...new Set(catalogo.map(e => e.id))];
-  if (!ids.length) return res.status(400).json({ error: 'no hay ejercicios que encajen con ese perfil' });
+  if (!ids.length) { res.status(400).json({ error: 'no hay ejercicios que encajen con ese perfil' }); return null; }
   // Ids que valen en una tarea: los de las pautas del día (las que la app comprueba) y, del catálogo, solo movilidad,
   // cardio, natación y core estabilizador: un press de banca no es una tarea de calentamiento (revisión del PR #49, G2).
   const pautasDe = () => (body.modo === 'plan' ? Object.values((body.semana && body.semana.pautas) || {}) : [body.checkin && body.checkin.pautas]);
   const idsSuaves = catalogo.filter(e => Array.isArray(e.m) && (['movilidad', 'cardio', 'natacion'].includes(e.m[0]) || (e.m[0] === 'core' && e.tipo === 'propia'))).map(e => e.id);
-  const idsTarea = new Set([...idsSuaves, ...pautasDe().flatMap(p => (p && Array.isArray(p.tareas) ? p.tareas : [])).filter(id => typeof id === 'string' && /^[\w-]{1,60}$/.test(id))]);
-  const comun = { perfil: body.perfil, lesiones: body.lesiones || [], historial: body.historial || {}, analisis: body.analisis || {}, hoy: body.hoy, diaSemana: body.diaSemana, catalogo };
+  const idsTarea = [...new Set([...idsSuaves, ...pautasDe().flatMap(p => (p && Array.isArray(p.tareas) ? p.tareas : [])).filter(id => typeof id === 'string' && /^[\w-]{1,60}$/.test(id))])];
   const modo = body.modo === 'plan' ? 'plan' : 'sesion';
   if (modo === 'plan') {
     const lugares = ((body.semana && Array.isArray(body.semana.lugares) && body.semana.lugares) || []).map(l => String((l && l.id) || '')).filter(Boolean);
-    if (!lugares.length) return res.status(400).json({ error: 'faltan los lugares de la semana' });
+    if (!lugares.length) { res.status(400).json({ error: 'faltan los lugares de la semana' }); return null; }
   }
   const pruebas = pruebasDe(req, modo);
   // S1: cupo diario de llamadas a la IA (api/_freno.js). Pasado, 429 y la app sigue con sus reglas.
   if (!await gastarCupo(modo)) {
     console.log(JSON.stringify({ entrenador: { modo, resultado: 'cupo', ms: Date.now() - inicio } }));
-    return res.status(429).json({ error: TOPE_DIARIO, vuelve: vuelveCupo() });
+    res.status(429).json({ error: TOPE_DIARIO, vuelve: vuelveCupo() });
+    return null;
   }
-  // Si la IA falla antes de responder (saturada, sin conexión, clave o saldo, o el móvil cancela), la llamada no
-  // ha costado nada: se devuelve al cupo (una sola vez).
-  let devuelto = false;
-  const devolver = () => { if (!devuelto) { devuelto = true; devolverCupo(modo).catch(() => {}); } };
-  const SIN_COSTE = new Set(['sobrecarga', 'conexion', 'ritmo', 'clave', 'permiso', 'saldo', 'tope', 'cancelada']);
-
   // Una línea JSON por llamada a la IA, sin datos personales ni el cuerpo.
   const registro = { modo, esfuerzo: pruebas.esfuerzo || (modo === 'plan' ? 'medium' : body.planDeHoy ? 'low' : 'medium'), ids: ids.length, catalogoDescartados };
   if (pruebas.activa) registro.pruebas = true;
   if (pruebas.modelo) registro.modeloPedido = pruebas.modelo;
+  const de = modo === 'plan' && body.semana && Array.isArray(body.semana.dias) ? body.semana.dias.length : undefined;
+  return { inicio, modo, body, ids, idsTarea, pruebas, registro, de };
+}
+
+// Si la IA falla antes de responder (saturada, sin conexión, clave o saldo, o el móvil cancela), la llamada no
+// ha costado nada: se devuelve al cupo.
+export const SIN_COSTE = new Set(['sobrecarga', 'conexion', 'ritmo', 'clave', 'permiso', 'saldo', 'tope', 'cancelada']);
+
+// Lo que se devuelve en «uso» con x-pruebas: lo mismo que el registro, sin nada de la persona.
+export const usoDe = (registro, inicio) => ({ modelo: registro.modelo, modeloPedido: registro.modeloPedido, esfuerzo: registro.esfuerzo, entrada: registro.entrada, salida: registro.salida,
+  cacheLeida: registro.cacheLeida, cacheEscrita: registro.cacheEscrita, iteraciones: registro.iteraciones, fallback: registro.fallback, ms: Date.now() - inicio });
+
+// Los eventos de «progreso» que ve el móvil, a partir del stream de Claude.
+export const progresoDe = (t, enviar) => contador(t.modo, p => enviar({ t: 'progreso', ...p, ...(t.de ? { de: t.de } : {}) }));
+
+// ejecutar(): la llamada a Claude con un trabajo de preparar(). Resuelve { clave: 'sesion' | 'plan', valor } (ya sin
+// ids de fuera del catálogo, apuntado en t.registro) o lanza el error de la IA.
+export async function ejecutar(t, { signal, alEvento, inactividadMs = tiempos.inactividad } = {}) {
+  const { modo, body, ids, registro, pruebas } = t;
+  const idsTarea = new Set(t.idsTarea);
+  const comun = { perfil: body.perfil, lesiones: body.lesiones || [], historial: body.historial || {}, analisis: body.analisis || {}, hoy: body.hoy, diaSemana: body.diaSemana, catalogo: body.catalogo };
+  const comunPedir = { signal, registro, alEvento, inactividadMs };
+  if (modo === 'plan') {
+    const plan = await pedirJSON(clienteIA(), {
+      sistema: SISTEMA + '\n\n' + SISTEMA_PLAN,
+      usuario: mensajeUsuario('plan', { ...comun, semana: body.semana }),
+      esquema: esquemaPlan(), esfuerzo: registro.esfuerzo, maxTokens: 48000, ...comunPedir,
+    });
+    let descartados = 0, tareasSinId = 0;
+    (Array.isArray(plan.dias) ? plan.dias : []).forEach(d => {
+      const r = limpiarIds(d, ids, idsTarea);
+      descartados += r.descartados; tareasSinId += r.tareasSinId;
+    });
+    registro.descartados = descartados;
+    registro.tareasSinId = tareasSinId;
+    registro.resultado = 'ok';
+    return { clave: 'plan', valor: plan };
+  }
+  const sesion = await pedirJSON(clienteIA(), {
+    sistema: SISTEMA + '\n\n' + SISTEMA_SESION,
+    usuario: mensajeUsuario('sesion', { ...comun, checkin: body.checkin, planDeHoy: body.planDeHoy || null, ajusteReglas: body.ajusteReglas || [] }),
+    esquema: esquemaSesion(), esfuerzo: registro.esfuerzo, modelo: pruebas.modelo, ...comunPedir,
+  });
+  const r = limpiarIds(sesion, ids, idsTarea);
+  registro.descartados = r.descartados;
+  registro.tareasSinId = r.tareasSinId;
+  registro.resultado = 'ok';
+  return { clave: 'sesion', valor: sesion };
+}
+
+// Vercel: la petición entera en una función (maxDuration 300 s en vercel.json).
+export default async function handler(req, res) {
+  const inicio = Date.now();
+  const crudo = await comprobar(req, res); if (!crudo) return;
+  const t = await preparar(req, res, crudo, inicio); if (!t) return;
+  const { modo, pruebas, registro } = t;
+  let devuelto = false;
+  const devolver = () => { if (!devuelto) { devuelto = true; devolverCupo(modo).catch(() => {}); } };
+
   // La línea se escribe una sola vez: al cancelar (con supportsCancellation Vercel puede terminar la
   // función sin llegar al finally) o al acabar.
   let escrito = false;
@@ -316,9 +370,6 @@ export default async function handler(req, res) {
     registro.ms = Date.now() - inicio;
     console.log(JSON.stringify({ entrenador: registro }));
   };
-  // Lo que se devuelve en «uso» con x-pruebas: lo mismo que el registro, sin nada de la persona.
-  const uso = () => ({ modelo: registro.modelo, modeloPedido: registro.modeloPedido, esfuerzo: registro.esfuerzo, entrada: registro.entrada, salida: registro.salida,
-    cacheLeida: registro.cacheLeida, cacheEscrita: registro.cacheEscrita, iteraciones: registro.iteraciones, fallback: registro.fallback, ms: Date.now() - inicio });
   const enVivo = /\btext\/event-stream\b/i.test(String((req.headers || {}).accept || ''));
   registro.enVivo = enVivo;
   let latido = null, limite = null;
@@ -336,8 +387,7 @@ export default async function handler(req, res) {
     enviar({ t: 'inicio', modo });
     latido = setInterval(() => enviar({ t: 'latido' }), tiempos.latido);
     if (latido.unref) latido.unref();
-    const de = modo === 'plan' && body.semana && Array.isArray(body.semana.dias) ? body.semana.dias.length : undefined;
-    alEvento = contador(modo, p => enviar({ t: 'progreso', ...p, ...(de ? { de } : {}) }));
+    alEvento = progresoDe(t, enviar);
     // Antes de que Vercel corte la función a los 300 s, se corta aquí con un mensaje claro.
     const ctrlTope = new AbortController();
     corte.signal.addEventListener('abort', () => ctrlTope.abort(), { once: true });
@@ -346,40 +396,12 @@ export default async function handler(req, res) {
     tope = ctrlTope.signal;
   }
   const señal = tope || corte.signal;
-  const comunPedir = { signal: señal, registro, alEvento, inactividadMs: tiempos.inactividad };
-  const responder = (clave, valor) => {
-    const fuera = pruebas.activa ? { [clave]: valor, uso: uso() } : { [clave]: valor };
+  try {
+    const { clave, valor } = await ejecutar(t, { signal: señal, alEvento, inactividadMs: tiempos.inactividad });
+    const fuera = pruebas.activa ? { [clave]: valor, uso: usoDe(registro, inicio) } : { [clave]: valor };
     if (!enVivo) return res.status(200).json(fuera);
     enviar({ t: 'fin', ...fuera });
     res.end();
-  };
-  try {
-    if (modo === 'plan') {
-      const plan = await pedirJSON(clienteIA(), {
-        sistema: SISTEMA + '\n\n' + SISTEMA_PLAN,
-        usuario: mensajeUsuario('plan', { ...comun, semana: body.semana }),
-        esquema: esquemaPlan(), esfuerzo: registro.esfuerzo, maxTokens: 48000, ...comunPedir,
-      });
-      let descartados = 0, tareasSinId = 0;
-      (Array.isArray(plan.dias) ? plan.dias : []).forEach(d => {
-        const r = limpiarIds(d, ids, idsTarea);
-        descartados += r.descartados; tareasSinId += r.tareasSinId;
-      });
-      registro.descartados = descartados;
-      registro.tareasSinId = tareasSinId;
-      registro.resultado = 'ok';
-      return responder('plan', plan);
-    }
-    const sesion = await pedirJSON(clienteIA(), {
-      sistema: SISTEMA + '\n\n' + SISTEMA_SESION,
-      usuario: mensajeUsuario('sesion', { ...comun, checkin: body.checkin, planDeHoy: body.planDeHoy || null, ajusteReglas: body.ajusteReglas || [] }),
-      esquema: esquemaSesion(), esfuerzo: registro.esfuerzo, modelo: pruebas.modelo, ...comunPedir,
-    });
-    const r = limpiarIds(sesion, ids, idsTarea);
-    registro.descartados = r.descartados;
-    registro.tareasSinId = r.tareasSinId;
-    registro.resultado = 'ok';
-    return responder('sesion', sesion);
   } catch (e0) {
     // El tope de Vercel se cuenta como inactividad (504): la IA no ha terminado a tiempo.
     const e = registro.limite && !corte.signal.aborted ? new ErrorIA('inactividad', 'tope de la función') : e0;

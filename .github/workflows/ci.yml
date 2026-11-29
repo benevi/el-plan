@@ -35,7 +35,7 @@ jobs:
 
       - name: Comprobar sintaxis (node --check)
         run: |
-          find js api -type f \( -name '*.js' -o -name '*.mjs' \) -print0 | xargs -0 -n1 node --check
+          find js api netlify scripts/netlify-publicar.mjs -type f \( -name '*.js' -o -name '*.mjs' \) -print0 | xargs -0 -n1 node --check
           node --check sw.js
 
       - name: Lint

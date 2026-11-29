@@ -77,6 +77,12 @@ async function llamar(url, codigo, cuerpo, config) {
   try {
     r = await fetchReal(url, { method: 'POST', headers: cabeceras, body: JSON.stringify(cuerpo), signal: AbortSignal.timeout(300000) });
     try { datos = await r.json(); } catch (e) { /* sin JSON */ }
+    // En Netlify la IA va en segundo plano: 202 { trabajo, sigue } hasta que termina (netlify/comun/trabajos.mjs).
+    for (let n = 0; r.status === 202 && datos && datos.sigue && typeof datos.trabajo === 'string' && n < 15; n++) {
+      r = await fetchReal(url, { method: 'POST', headers: cabeceras, body: JSON.stringify({ reanudar: datos.trabajo }), signal: AbortSignal.timeout(300000) });
+      datos = null;
+      try { datos = await r.json(); } catch (e) { /* sin JSON */ }
+    }
   } catch (e) { return { ok: false, error: `sin respuesta (${e.name})`, ms: performance.now() - t0 }; }
   const total = performance.now() - t0;
   if (!r.ok) return { ok: false, error: `HTTP ${r.status}${datos && datos.error ? ': ' + datos.error : ''}`, ms: total };

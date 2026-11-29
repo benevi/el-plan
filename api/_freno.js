@@ -9,18 +9,19 @@
 // Límite real: es un leer-sumar-escribir sin bloqueo, así que dos peticiones a la vez pueden contar una sola
 // (el tope es aproximado, no exacto). Sin almacén Blob, solo queda el freno en memoria de cada instancia.
 // Si el Blob falla, no se bloquea a nadie por eso (se sigue con la memoria).
-import * as blobReal from '@vercel/blob';
 import { createHash } from 'node:crypto';
+import { almacenDelEntorno, hayAlmacenDelEntorno, prefijoDelEntorno } from './_almacen.js';
 
 // ── Almacén y reloj (las pruebas los sustituyen) ──
 let almacen = null;
 export function ponerAlmacenFreno(a) { almacen = a; }
 let reloj = () => Date.now();
 export function ponerRelojFreno(f) { reloj = typeof f === 'function' ? f : () => Date.now(); }
-const blob = () => almacen || blobReal;
-// Con un almacén inyectado (pruebas) o con las credenciales que pone Vercel al conectar el Blob.
-const hayBlob = () => !!almacen || !!(process.env.BLOB_READ_WRITE_TOKEN || process.env.BLOB_STORE_ID);
-const prefijo = () => (process.env.VERCEL_ENV === 'production' ? '' : 'preview/');
+// El del entorno (api/_almacen.js): @vercel/blob en Vercel, Netlify Blobs en Netlify.
+const blob = () => almacen || almacenDelEntorno();
+// Con un almacén inyectado (pruebas), con las credenciales que pone Vercel al conectar el Blob o en Netlify.
+const hayBlob = () => !!almacen || hayAlmacenDelEntorno();
+const prefijo = () => prefijoDelEntorno();
 
 async function leerJSON(ruta) {
   const r = await blob().get(ruta, { access: 'private', useCache: false });
