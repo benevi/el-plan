@@ -126,7 +126,7 @@ export async function aWeb(handler, request, context = {}) {
   res.on('close', () => { if (!res.writableFinished) { req.socket.destroyed = true; req.emit('aborted'); } });
   Promise.resolve()
     .then(() => handler(req, res))
-    .catch(e => { console.error('netlify: error sin atrapar', (e && e.name) || 'error'); if (!res.headersSent) res.status(500).json({ error: 'error del servidor' }); })
-    .finally(() => { if (!res.headersSent) res.status(500).json({ error: 'error del servidor' }); else if (!res.writableEnded && !res.destroyed) res.end(); });
+    .catch(e => { console.error('netlify: error sin atrapar', (e && e.name) || 'error'); if (!res.headersSent) res.status(500).setHeader('Cache-Control', 'no-store').json({ error: 'error del servidor' }); })
+    .finally(() => { if (!res.headersSent) res.status(500).setHeader('Cache-Control', 'no-store').json({ error: 'error del servidor' }); else if (!res.writableEnded && !res.destroyed) res.end(); });
   return respuesta;
 }

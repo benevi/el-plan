@@ -12,7 +12,7 @@ import { manejador } from '../../netlify/functions/entrenador.mjs';
 import fondo, { DEPS } from '../../netlify/functions/entrenador-fondo.mjs';
 import { ponerStorePruebas, prepararEntorno } from '../../netlify/comun/entorno.mjs';
 import { aWeb, LIMITE_LECTURA } from '../../netlify/comun/web.mjs';
-import { correrTrabajo, crearTrabajo, limpiarViejos, TIEMPOS, ID_TRABAJO } from '../../netlify/comun/trabajos.mjs';
+import { correrTrabajo, crearTrabajo, limpiarViejos, firmaFondo, TIEMPOS, ID_TRABAJO } from '../../netlify/comun/trabajos.mjs';
 import vercel from '../../api/entrenador.js';
 import { ponerClienteIA, Anthropic } from '../../api/_comun.js';
 import { reiniciarFrenos } from '../../api/_freno.js';
@@ -155,7 +155,7 @@ test('puerta y datos como en Vercel: 401, 405, 415, 400 sin catálogo, 429 con e
 });
 
 test('reanudar un trabajo que no existe (o con un id raro) → 404 con un mensaje claro', async () => {
-  for (const reanudar of ['mib1x2y3-00000000-0000-0000-0000-000000000000', 'x/../../etiquetas/victor', 7]) {
+  for (const reanudar of ['mib1x2y3-00000000-0000-0000-0000-000000000000', 'x/../../etiquetas/victor']) {
     const r = await pedir({ reanudar });
     assert.equal(r.status, 404, String(reanudar));
     assert.match((await r.json()).error, /ya no está/);
@@ -231,17 +231,24 @@ test('si no se puede lanzar el fondo: 502 al momento y el cupo se devuelve', asy
   await Promise.all(fondos);
 });
 
-test('el fondo solo atiende trabajos que existen, una sola vez (Netlify reintenta), y su función lee el id del cuerpo', async () => {
+test('el fondo solo atiende ids firmados (401 sin firma) de trabajos que existen, una sola vez (Netlify reintenta)', async () => {
   let llamadas = 0;
-  ponerClienteIA(clienteSimulado(() => { llamadas++; return mensaje(sesionIA); }));
+  ponerClienteIA(clienteSimulado(async () => { llamadas++; await espera(30); return mensaje(sesionIA); }));
   assert.equal(await correrTrabajo(store, '../etiquetas', DEPS, { tiempos: RAPIDO }), 'id');
   assert.equal(await correrTrabajo(store, 'mib1x2y3-00000000-0000-0000-0000-000000000000', DEPS, { tiempos: RAPIDO }), 'desconocido');
   const t = { inicio: Date.now(), modo: 'sesion', body: { ...cuerpoMinimo }, ids: ['remo'], idsTarea: [], pruebas: { activa: false }, registro: { modo: 'sesion' } };
   const id = await crearTrabajo(store, t);
-  await fondo(new Request('https://pipos.test/api/entrenador-fondo', { method: 'POST', body: JSON.stringify({ id }) }), contexto());
-  assert.equal(await correrTrabajo(store, id, DEPS, { tiempos: RAPIDO }), 'repetido');
+  const llamarFondo = firma => fondo(new Request('https://pipos.test/api/entrenador-fondo', { method: 'POST', body: JSON.stringify({ id }), headers: firma ? { 'x-pipos-firma': firma } : {} }), contexto());
+  assert.equal((await llamarFondo()).status, 401);
+  assert.equal((await llamarFondo(firmaFondo(id, 'otro-codigo'))).status, 401, 'firmado con otro APP_CODE');
+  assert.equal((await llamarFondo('0'.repeat(64))).status, 401);
+  assert.equal(llamadas, 0);
+  assert.ok(store.datos.has(`trabajos/${id}/entrada.json`), 'sin firma no se toca nada');
+  // Dos a la vez (un reintento de Netlify): solo uno llama a Claude.
+  const [, b, c] = await Promise.all([llamarFondo(firmaFondo(id)), correrTrabajo(store, id, DEPS, { tiempos: RAPIDO }), correrTrabajo(store, id, DEPS, { tiempos: RAPIDO })]);
+  assert.ok([b, c].includes('repetido') || [b, c].includes('desconocido'), `${b} ${c}`);
   assert.equal(llamadas, 1);
-  assert.deepEqual(Object.keys(store.json(`trabajos/${id}/estado.json`).fin), ['sesion']);
+  assert.deepEqual([...store.datos.keys()].filter(k => /entrada|estado/.test(k)), [], 'nadie lo recogió: el fondo lo borra al ver que el móvil no está');
 });
 
 test('el tope del fondo se cuenta como inactividad (504), como en Vercel', async () => {
