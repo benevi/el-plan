@@ -8,3 +8,7 @@ CLAUDE.md
 test-results
 playwright-report
 scripts
+netlify
+netlify.toml
+_publicar
+.netlify

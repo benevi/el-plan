@@ -41,8 +41,8 @@ test('todo archivo de la app (css, js, icons, fuentes, index, manifest) está en
 // Lo que el sitio sirve y no es de la app: ni se precarga ni entra en VERSION. Cualquier otro archivo
 // (también una carpeta nueva de recursos) tiene que estar en APP, o añadirse aquí a sabiendas.
 const FUERA_DE_APP = [
-  /^api\//, /^tests\//, /^scripts\//, /^docs\//, /^\.github\//, /^fonts\/OFL-[\w-]+\.txt$/,
-  /^(\.gitignore|\.vercelignore|LEEME\.md|CLAUDE\.md|eslint\.config\.js|playwright\.config\.js|package\.json|package-lock\.json|vercel\.json|sw\.js)$/,
+  /^api\//, /^netlify\//, /^_publicar\//, /^\.netlify\//, /^tests\//, /^scripts\//, /^docs\//, /^\.github\//, /^fonts\/OFL-[\w-]+\.txt$/,
+  /^(\.gitignore|\.vercelignore|LEEME\.md|CLAUDE\.md|eslint\.config\.js|playwright\.config\.js|package\.json|package-lock\.json|vercel\.json|netlify\.toml|sw\.js)$/,
 ];
 test('todo archivo servible está en APP salvo lo excluido a sabiendas (VERSION cubre toda la app)', () => {
   const todo = d => fs.readdirSync(d, { withFileTypes: true }).flatMap(e =>
