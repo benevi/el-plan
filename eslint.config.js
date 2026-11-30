@@ -3,7 +3,7 @@ import js from '@eslint/js';
 import globals from 'globals';
 
 export default [
-  { ignores: ['node_modules/**', 'test-results/**', 'playwright-report/**', 'css/**', 'icons/**', 'fonts/**', 'tests/e2e/legado/**', 'docs/qa/scripts/**', 'docs/qa/reauditoria/scripts/**'] },
+  { ignores: ['node_modules/**', 'test-results/**', 'playwright-report/**', 'css/**', 'icons/**', 'fonts/**', 'tests/e2e/legado/**', 'docs/qa/scripts/**', 'docs/qa/reauditoria/scripts/**', '_publicar/**', '.netlify/**'] },
   {
     files: ['**/*.js', '**/*.mjs'],
     ...js.configs.recommended,
@@ -25,6 +25,8 @@ export default [
   { files: ['sw.js'], languageOptions: { sourceType: 'script', globals: { ...globals.serviceworker } } },
   // Funciones de Vercel (node).
   { files: ['api/**/*.js'], languageOptions: { globals: { ...globals.node } } },
+  // Funciones de Netlify (node; adaptadores de las de api/).
+  { files: ['netlify/**/*.mjs'], languageOptions: { globals: { ...globals.node } } },
   // Pruebas y configuración (node; las e2e evalúan código en el navegador).
   { files: ['tests/**/*.mjs', '*.config.js', 'eslint.config.js'], languageOptions: { globals: { ...globals.node } } },
   { files: ['tests/e2e/**/*.mjs'], languageOptions: { globals: { ...globals.node, ...globals.browser } } },

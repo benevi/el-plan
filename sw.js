@@ -9,11 +9,11 @@
 // - La versión nueva espera hasta que la persona toca «Actualizar» (js/nucleo/version.js), salvo que
 //   la versión activa sea de antes de este esquema (ver `install`).
 // VERSION y HUELLAS las escribe `npm run version` (scripts/version.mjs): no las cambies a mano.
-const VERSION = 'pipos-app-4ecaf77689dc';
+const VERSION = 'pipos-app-2888a89576ad';
 const PREFIJO = 'pipos-app-';
 // Huella de cada archivo de APP (la escribe también `npm run version`): la instalación solo acepta estos.
 const HUELLAS = {
-  './': 'sha256-ZOktT2SbE1S+V0eFNXXHOdRD/sA+WgJXOdfyKUcsTS8=',
+  './': 'sha256-E5gIgwOr7J1jFSlu4S4Hoz/K+6cpd42eJ00OcErKLNU=',
   './css/areas.css': 'sha256-ZzfU6KU7w/c5tUfsaTBCfqAoUQ9P+jMbXw61jQdPLug=',
   './css/componentes.css': 'sha256-EUqHgW58BSffOwOeNUFtDXMe7cE2F/Yc2EQgRuWjOD8=',
   './css/ejercicios.css': 'sha256-pPqlssCGyUQDuLK11WM2dbUmpGleib9zW3MPjQ4MIcM=',
@@ -32,7 +32,7 @@ const HUELLAS = {
   './icons/icon.svg': 'sha256-sJzu6OtKFXuo/fIR4P5sSXUivY6OWsXJkeVRxMzZ8HM=',
   './icons/logo.svg': 'sha256-5zigwm3jcX26G6wTlAB+IViwYh0i6bnBGth9bvhdROE=',
   './icons/maskable-512.png': 'sha256-tdm98mEZRBgddtEiMnKlHmSGq8rylRfSma5jYNi27yE=',
-  './index.html': 'sha256-ZOktT2SbE1S+V0eFNXXHOdRD/sA+WgJXOdfyKUcsTS8=',
+  './index.html': 'sha256-E5gIgwOr7J1jFSlu4S4Hoz/K+6cpd42eJ00OcErKLNU=',
   './js/areas/ejercicios/buscador.js': 'sha256-dXJ7NSnIWHQf8Vm2yDQuDsr3K0u6F9WTDtPPoVTdy2w=',
   './js/areas/ejercicios/indice.js': 'sha256-R5Kr9OhCq3N8mpt+WJTg/uTqg3k9s3q63XAjzYwSNDI=',
   './js/areas/entrenador/alarma.js': 'sha256-d2If3mRw+E5z945eqNZMoyVIv0NXYsHjoEhsKcy3Lvo=',
@@ -69,7 +69,7 @@ const HUELLAS = {
   './js/datos/lesiones.js': 'sha256-EUTHi70/dUkKwir/veKkW/CRLyyWU/sjOgqsORNEJvY=',
   './js/datos/palabras.js': 'sha256-uNIKPRAkULGKC90yvFVDChjrk/Xymx0tBE8BuAulTF0=',
   './js/main.js': 'sha256-IsPmTIL30p4UrgeOzh6K/AaT1BbA69/cdx7dIUbZBMc=',
-  './js/nucleo/api.js': 'sha256-OBdNq53SohnHUOON8LiIVQt3RJKDjXTNYVSfcXnV8HA=',
+  './js/nucleo/api.js': 'sha256-Rp68iK5fD3uQwxSU6S6LrLG2nrxxnFhdbwYPo1XS5Zg=',
   './js/nucleo/copia.js': 'sha256-J7w96YnR0QRdKJhJE5k9PmRwzfBjFGoAnAZb/B/ScZ4=',
   './js/nucleo/espejo.js': 'sha256-5xazJbo5qKu+7HFH84IqumPb2W5HiHFd4gKgkxFGjCY=',
   './js/nucleo/estado.js': 'sha256-wjOf6CqhkB979PFSn+NhQ0rFcyMBPdoWqob59FffOVg=',

@@ -10,6 +10,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { leerToml } from '../netlify/_toml.mjs';
 
 export const RAIZ = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const TIPOS = {
@@ -21,8 +22,15 @@ const TIPOS = {
 // Las cabeceras de vercel.json (CSP, HSTS…) también aquí, para que las e2e prueben la app con la CSP real.
 // Cada raíz servida usa su propio vercel.json si lo tiene (el «main» de sw.spec lleva el de producción, sin CSP);
 // si no, el del repo.
+// Con E2E_PLATAFORMA=netlify se usan las de netlify.toml del repo (deben ser las mismas: tests/netlify/config.test.mjs).
 const reglasCache = new Map();
+const comodin = p => new RegExp('^' + p.replace(/[.]/g, '\\.').replace(/\*/g, '.*') + '$');
+function reglasNetlify() {
+  return leerToml(fs.readFileSync(path.join(RAIZ, 'netlify.toml'), 'utf8')).headers
+    .map(r => ({ re: comodin(r.for), headers: Object.entries(r.values).map(([key, value]) => ({ key, value })) }));
+}
 function reglasDe(raiz) {
+  if (process.env.E2E_PLATAFORMA === 'netlify' && raiz === RAIZ) return reglasCache.get('netlify') || reglasCache.set('netlify', reglasNetlify()).get('netlify');
   if (!reglasCache.has(raiz)) {
     const propio = path.join(raiz, 'vercel.json');
     const f = fs.existsSync(propio) ? propio : path.join(RAIZ, 'vercel.json');

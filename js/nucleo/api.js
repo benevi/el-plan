@@ -4,7 +4,8 @@
 // llamar(): JSON de ida y vuelta. llamarEnVivo(): el entrenador, con la respuesta en vivo (D6): pide
 // «text/event-stream», va leyendo las líneas «data: {…}» del servidor (inicio, progreso, latido, fin, error)
 // y corta solo por inactividad (nada nuevo en `inactividad` ms), nunca por tiempo total. Si el servidor
-// responde JSON (otra versión, o un error antes de empezar), lo lee igual.
+// responde JSON (otra versión, o un error antes de empezar), lo lee igual. Con {t:'sigue', trabajo} (Netlify,
+// netlify/comun/trabajos.mjs) vuelve a pedir {reanudar: trabajo} y sigue leyendo como si fuera el mismo stream.
 // Los errores son siempre ErrorApi con un `tipo` fijo; el texto para la persona sale de textoError(),
 // nunca del mensaje crudo de una excepción.
 
@@ -62,24 +63,34 @@ export async function llamar(nombre, cuerpo, { espera = 120000 } = {}) {
 // opciones: signal (cancelar), alProgreso({fase, ejercicios, dias, de}), inactividad (ms sin nada del servidor).
 // Devuelve lo mismo que llamar(): { sesion } o { plan }.
 export const INACTIVIDAD_MS = 45000; // el servidor manda un latido cada 10 s
+// En Netlify el servidor responde en tramos (unos 25 s cada uno) y el último dice «sigue»: el móvil vuelve a pedir
+// el mismo trabajo. Tope por si acaso (el servidor ya corta a los 330 s).
+export const MAX_TRAMOS = 15;
 export async function llamarEnVivo(nombre, cuerpo, { signal, alProgreso = () => {}, inactividad = INACTIVIDAD_MS } = {}) {
   if (!enLinea()) throw new ErrorApi('sin conexión', { sinRed: true });
   if (signal && signal.aborted) throw new ErrorApi('cancelada', { tipo: 'cancelada' });
   const ctrl = new AbortController();
   let porQue = '';
   const cortar = q => { if (!ctrl.signal.aborted) { porQue = q; ctrl.abort(); } };
-  const alCancelar = () => cortar('cancelada');
+  // En Netlify la IA sigue en segundo plano: al cancelar se le avisa con {cancelar: trabajo} (sin esperar respuesta).
+  let trabajo = '';
+  const alCancelar = () => {
+    cortar('cancelada');
+    if (trabajo) fetch(`/api/${encodeURIComponent(nombre)}`, { method: 'POST', headers: cabeceras(), body: JSON.stringify({ cancelar: trabajo }), keepalive: true }).catch(() => {});
+  };
   if (signal) signal.addEventListener('abort', alCancelar, { once: true });
   let vigia = null;
   const vigilar = () => { clearTimeout(vigia); vigia = setTimeout(() => cortar('inactividad'), inactividad); };
   const errorDeCorte = () => porQue === 'cancelada' ? new ErrorApi('cancelada', { tipo: 'cancelada' })
     : porQue === 'inactividad' ? new ErrorApi('sin noticias del servidor', { tipo: 'tiempo' }) : null;
   vigilar();
-  try {
+  // Un tramo: una petición y su stream. Devuelve { fin } con el resultado o { sigue } con el trabajo que hay que
+  // volver a pedir (en Netlify la IA va en segundo plano y el servidor responde en tramos de menos de 60 s).
+  const unTramo = async datosPeticion => {
     let r;
     try {
       r = await fetch(`/api/${encodeURIComponent(nombre)}`, {
-        method: 'POST', headers: cabeceras({ Accept: 'text/event-stream' }), body: JSON.stringify(cuerpo), signal: ctrl.signal,
+        method: 'POST', headers: cabeceras({ Accept: 'text/event-stream' }), body: JSON.stringify(datosPeticion), signal: ctrl.signal,
       });
     } catch (e) {
       throw errorDeCorte() || new ErrorApi('sin conexión con el servidor', { sinRed: true });
@@ -91,21 +102,24 @@ export async function llamarEnVivo(nombre, cuerpo, { signal, alProgreso = () => 
       try { datos = await r.json(); } catch (e) { if (errorDeCorte()) throw errorDeCorte(); }
       if (errorDeCorte()) throw errorDeCorte();
       if (!r.ok) throw errorDeRespuesta(r.status, datos);
-      return datos;
+      if (r.status === 202 && datos && datos.sigue === true && typeof datos.trabajo === 'string' && datos.trabajo.length <= 100) return { sigue: datos.trabajo };
+      return { fin: datos };
     }
     const lector = r.body.getReader();
     const dec = new TextDecoder();
     let resto = '', cr = ''; // cr: un «\r» al final de un trozo, por si el «\n» llega en el siguiente
     const normal = t => { t = cr + t; cr = ''; if (t.endsWith('\r')) { cr = '\r'; t = t.slice(0, -1); } return t.replace(/\r\n?/g, '\n'); };
-    // Un evento SSE: líneas «data:» hasta una línea en blanco. Devuelve el resultado si es «fin».
+    // Un evento SSE: líneas «data:» hasta una línea en blanco. Devuelve { fin } o { sigue } si es uno de esos.
     const evento = bloque => {
       const datos = bloque.split('\n').filter(l => l.startsWith('data:')).map(l => l.slice(5).trim()).join('');
       if (!datos) return null;
       let ev; try { ev = JSON.parse(datos); } catch (e) { return null; }
       if (!ev || typeof ev !== 'object') return null;
+      if ((ev.t === 'inicio' || ev.t === 'sigue') && typeof ev.trabajo === 'string' && ev.trabajo.length <= 100) trabajo = ev.trabajo;
       if (ev.t === 'progreso') { try { alProgreso(ev); } catch (e) { /* la pantalla nunca rompe la llamada */ } }
       if (ev.t === 'error') throw errorDeRespuesta(Number.isInteger(ev.status) ? ev.status : 502, ev);
-      if (ev.t === 'fin') { delete ev.t; return ev; }
+      if (ev.t === 'fin') { delete ev.t; return { fin: ev }; }
+      if (ev.t === 'sigue' && typeof ev.trabajo === 'string' && ev.trabajo.length <= 100) return { sigue: ev.trabajo };
       return null;
     };
     for (;;) {
@@ -115,8 +129,8 @@ export async function llamarEnVivo(nombre, cuerpo, { signal, alProgreso = () => 
       if (trozo.done) {
         // Último evento sin línea en blanco detrás: también vale.
         const ultimo = resto + normal(dec.decode()) + (cr ? '\n' : '');
-        const fin = evento(ultimo.trim());
-        if (fin) return fin;
+        const x = evento(ultimo.trim());
+        if (x) return x;
         break;
       }
       vigilar();
@@ -124,11 +138,19 @@ export async function llamarEnVivo(nombre, cuerpo, { signal, alProgreso = () => 
       let i;
       while ((i = resto.indexOf('\n\n')) >= 0) {
         const bloque = resto.slice(0, i); resto = resto.slice(i + 2);
-        const fin = evento(bloque);
-        if (fin) { lector.cancel().catch(() => {}); return fin; }
+        const x = evento(bloque);
+        if (x) { lector.cancel().catch(() => {}); return x; }
       }
     }
     throw errorDeCorte() || new ErrorApi('la respuesta se cortó', { tipo: 'corte' });
+  };
+  try {
+    let x = await unTramo(cuerpo);
+    for (let n = 0; x.sigue; n++) {
+      if (n >= MAX_TRAMOS) throw new ErrorApi('la IA ha tardado demasiado', { tipo: 'tiempo' });
+      x = await unTramo({ reanudar: x.sigue });
+    }
+    return x.fin;
   } finally {
     clearTimeout(vigia);
     if (signal) signal.removeEventListener('abort', alCancelar);

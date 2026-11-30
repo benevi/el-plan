@@ -3,3 +3,5 @@ node_modules
 test-results
 playwright-report
 tests/ia/informes
+_publicar
+.netlify
