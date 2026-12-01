@@ -1040,6 +1040,26 @@ Vectores:
 
 **C-ANA-7 [Objetivo] [PR 10]** La primera semana de uso no cuenta como incumplida.
 
+**Rangos sanos en Progreso › Salud** (decisión 25, 01-12-2026). Código: `js/areas/progreso/rangos.js`. Cada gráfico de peso, cintura y % de grasa sombrea su rango detrás de la línea (con leyenda en texto y el rango en el texto alternativo y en la tabla) y, bajo la cifra, una línea dice si se está dentro o cuánto se está por encima o por debajo. Sin tono alarmista ni culpas, y nada de comida ni dietas (la nutrición va en otra app). Sin los datos necesarios no se inventa ningún rango: se dice qué falta.
+
+**C-ANA-8 [Decisión 25]** **Cintura**: zona sana si cintura < 0,5 × altura (índice cintura/altura de NICE: guía de obesidad CG189 actualizada en 2022, hoy NG246); de 0,5 a 0,6, riesgo aumentado; desde 0,6, alto. Texto: «Dentro de la zona sana (menos de 89 cm)» o «Te sobran 2 cm para la zona sana (menos de 89 cm)»; justo en 0,5, «Justo en el límite…». Sin altura, no hay zona.
+
+**C-ANA-9 [Decisión 25]** **% de grasa** sano por sexo y edad (Gallagher D. y otros, «Healthy percentage body fat ranges: an approach for developing guidelines based on body mass index», *Am J Clin Nutr* 2000; 72: 694-701, tabla 4: el % de grasa que corresponde a un IMC de 18,5 y de 25). Los dos extremos cuentan como dentro.
+
+| Edad | Hombres | Mujeres |
+|---|---|---|
+| 20-39 | 8-20 % | 21-33 % |
+| 40-59 | 11-22 % | 23-34 % |
+| 60-79 | 13-25 % | 24-36 % |
+
+La edad sale del año de nacimiento del perfil (años que se cumplen este año, como en C-EDAD-1). Sin sexo o sin año de nacimiento, o fuera de 20-79 años, no hay rango de grasa y se dice por qué. La grasa es la apuntada o, si no, la estimada (fórmula de la Marina de EE. UU. con cuello, cintura y, en mujeres, cadera); por fecha, la apuntada gana a la estimada del mismo día, y la cifra es la más reciente.
+
+**C-ANA-10 [Decisión 25]** **Peso**: con un % de grasa de los 90 días antes del último peso y un peso apuntado como mucho 14 días antes o después de esa grasa, masa magra = peso × (1 − grasa) y rango = masa magra / (1 − grasa del rango de C-ANA-9), redondeado al kilo: el peso con el que se estaría en el rango sano de grasa manteniendo la masa magra (mejor que el IMC para quien entrena fuerza). Si no, rango por IMC 18,5-24,9 con la altura, con la nota de que con mucho músculo el IMC engaña y que apunte cintura y cuello (y cadera en mujeres). Sin altura ni grasa útil: no hay rango y se pide la altura. Textos: «Dentro del rango sano (77-87 kg)», «2,5 kg por encima del rango (hasta 84 kg)», «1,5 kg por debajo del rango (desde 60 kg)».
+
+**C-ANA-11 [Decisión 25]** **IMC**: solo como dato secundario en la lista, con el rango normal de la OMS (18,5-24,9), sin gráfico ni línea de estado.
+
+**C-ANA-12 [Decisión 25]** **La IA no recibe los rangos**: hoy no recibe altura, peso, cintura ni grasa (solo «peso suficiente» y «cintura baja», C-ANA-3 y C-ANA-4), y estos rangos no cambian lo que se prescribe. Si algún día los recibe, irán como números ya calculados, nunca como texto libre.
+
 ---
 
 ## 14. Piscina
@@ -1349,6 +1369,10 @@ Historiales sintéticos para el PR 10 (además de los vectores de C-PROG-8 y C-A
 
 23. **«Mis sesiones» en Hoy** (sección 21): un acceso fijo en Hoy para crear una, elegirla y empezarla (por el check-in de siempre, con C-MIA-1 y C-MIA-2), editarla y crear otra. Sale de Perfil para que no esté en dos sitios: **aprobada**.
 24. **Ejercicio suelto** (sección 22, C-SUELTO-1 a C-SUELTO-5): desde la ficha de un ejercicio, «Hacerlo ahora», sin calentamiento ni vuelta a la calma, con la propuesta de la progresión y el cronómetro; cuenta para el progreso de ese ejercicio y **no como sesión** (ni del plan ni para la constancia); no se puede si carga una zona en B2 o más, con dolor ≥ 7 o con una señal de alarma: **aprobada**.
+
+**Decidida por Víctor el 01-12-2026:**
+
+25. **Rangos sanos en Progreso › Salud** (C-ANA-8 a C-ANA-12): marcar en los gráficos el rango óptimo de peso, % de grasa y cintura y decir cuánto se está fuera. Fuentes: NICE 2022 (cintura/altura), Gallagher y otros 2000 (% de grasa por sexo y edad; se usan los cortes del artículo, 8-20 %, 11-22 %, 13-25 % y 21-33 %, 23-34 %, 24-36 %, con los extremos dentro; algunas tablas los dan como «8-19,9 %»), OMS (IMC 18,5-24,9). Peso por masa magra si hay % de grasa reciente; si no, por IMC con nota: **aprobada**.
 
 ---
 

@@ -13,7 +13,8 @@ import { LUGARES, NIVELES } from '../../datos/constantes.js';
 import { medidorNivel } from '../../reglas/contexto.js';
 import { estadoDias } from '../entrenador/plan.js';
 import { constancia, fuerza, salud, lecturaPeso, dolor, constanciaSemanas, rachaSemanas, sesionesPorMes, puntosFecha, dolorPorMes } from './analisis.js';
-import { linea, barras, vasos, activar } from './graficos.js';
+import { linea, barras, vasos, activar, cifraSola } from './graficos.js';
+import { rangosSalud, textoFalta } from './rangos.js';
 import { cuenta, listaY } from '../perfil/controles.js';
 
 // [clave, nombre, unidad, se ve sin abrir «Más medidas», mínimo, máximo]. Fuera de esos márgenes es un error al
@@ -104,25 +105,49 @@ function hojaEjercicio(id) {
 }
 
 // ── Salud ──
+// Cada medida con su rango sano sombreado en el gráfico y una línea de cuánto se está fuera (C-ANA-8 a C-ANA-12):
+// cintura frente a la altura, % de grasa por sexo y edad y peso por masa magra (o por IMC). El IMC, solo en la lista.
 function seccionSalud(S) {
-  const sa = salud(S);
+  const sa = salud(S), rs = rangosSalud(sa, S.perfil.datos || {});
   const ichTxt = { bien: 'saludable', aviso: 'riesgo aumentado', peligro: 'riesgo alto' };
   const t = sa.peso && sa.peso.tendencia;
-  const pp = puntosFecha(sa.series.peso), pc = puntosFecha(sa.series.cintura);
-  const medida = (titulo, p, ult, u, tend) => p.length >= 2
-    ? linea({ titulo, cifra: es(ult.v), cifraTexto: `${u}${tend ? `, ${signo(tend.delta)} desde ${fechaCorta(tend.desde)}` : ''}`, unidad: u, valores: p.map(x => x.v), etiquetas: p.map(x => x.etiqueta), cab: 'Fecha', paso: 1, ancho: 150, recorrido: 'las fechas' })
-    : `<div class="grafico"><p class="grafico-titulo">${h(titulo)}</p><p class="grafico-cifra"><b>${h(es(ult.v))}</b><span>${h(u)}</span></p></div>`;
+  const medida = ({ titulo, serie, ult, u, tend, rango, banda, falta }) => {
+    const p = puntosFecha(serie);
+    const estado = rango && rango.texto ? rango : null;
+    const nota = falta ? textoFalta(falta, (S.perfil.datos || {}).sexo) : rango && rango.nota ? rango.nota : '';
+    const fuente = ult.fuente === 'estimada' ? ' (estimado)' : '';
+    if (p.length >= 2) {
+      return linea({ titulo: titulo + fuente, cifra: es(ult.v), cifraTexto: `${u}${tend ? `, ${signo(tend.delta)} desde ${fechaCorta(tend.desde)}` : ''}`, unidad: u, valores: p.map(x => x.v), etiquetas: p.map(x => x.etiqueta), cab: 'Fecha', paso: 1, recorrido: 'las fechas', banda, estado, nota });
+    }
+    return cifraSola({ titulo: titulo + fuente, cifra: es(ult.v), unidad: u, estado, rango: banda ? banda.texto : '', nota });
+  };
+  const bloques = [];
+  if (sa.peso) {
+    const r = rs.peso;
+    bloques.push(medida({ titulo: 'Peso', serie: sa.series.peso, ult: sa.peso, u: 'kg', tend: t, rango: r.falta ? null : r, falta: r.falta,
+      banda: r.falta ? null : { lo: r.lo, hi: r.hi, texto: `Rango sano: ${r.lo}-${r.hi} kg` } }));
+  }
+  if (sa.cintura) {
+    const r = rs.cintura;
+    bloques.push(medida({ titulo: 'Cintura', serie: sa.series.cintura, ult: sa.cintura, u: 'cm', tend: sa.cintura.tendencia, rango: r.falta ? null : r, falta: r.falta,
+      banda: r.falta ? null : { lo: null, hi: r.hi, texto: `Zona sana: menos de ${es(r.hi)} cm (la mitad de tu altura)` } }));
+  }
+  if (sa.grasa) {
+    const r = rs.grasa;
+    bloques.push(medida({ titulo: '% de grasa', serie: sa.series.grasa, ult: sa.grasa, u: '%', rango: r.falta ? null : r, falta: r.falta,
+      banda: r.falta ? null : { lo: r.lo, hi: r.hi, texto: `Rango sano: ${r.lo}-${r.hi} %` } }));
+  }
   const hay = sa.peso || sa.cintura;
   const cardioV = Math.min(1, sa.cardio / sa.cardioObjetivo);
   return `<section class="tarjeta bloque prog-sec" aria-labelledby="t-s"><h2 class="bloque-titulo" id="t-s">Salud</h2>
-    ${hay ? `<div class="multiples">${sa.peso ? medida('Peso', pp, sa.peso, 'kg', t) : ''}${sa.cintura ? medida('Cintura', pc, sa.cintura, 'cm', sa.cintura.tendencia) : ''}</div>
-      ${sa.ich != null || sa.grasa ? `<ul class="datos-lista">
+    ${hay ? `<div class="salud-medidas">${bloques.join('')}</div>
+      ${sa.ich != null || rs.imc ? `<ul class="datos-lista">
         ${sa.ich != null ? `<li><span>Cintura / altura</span><b class="cifra">${es(sa.ich, 2)} <span class="insignia${sa.ichNivel === 'bien' ? ' insignia--bien' : sa.ichNivel === 'aviso' ? ' insignia--aviso' : ' insignia--error'}">${ichTxt[sa.ichNivel]}</span></b></li>` : ''}
-        ${sa.grasa ? `<li><span>% de grasa ${sa.grasa.fuente === 'estimada' ? '(estimado)' : ''}</span><b class="cifra">${es(sa.grasa.v)} %</b></li>` : ''}
+        ${rs.imc ? `<li><span>IMC</span><b class="cifra imc">${h(es(rs.imc.v))} <span class="texto-2">· OMS ${h(es(rs.imc.lo))}-${h(es(rs.imc.hi))}</span></b></li>` : ''}
       </ul>` : ''}
       ${t ? `<p class="lectura prog-lectura">${h(lecturaPeso(S, t))}</p>` : ''}`
     : '<p class="texto-2">Apunta peso y cintura cada una o dos semanas, por la mañana y en ayunas. Con eso se ve si la comida y el entrenamiento van en la dirección de tus objetivos.</p>'}
-    ${!sa.altura ? '<p class="ayuda">Añade tu altura en Perfil › Mis datos para calcular el índice cintura/altura.</p>' : ''}
+    ${hay ? '<p class="meta">Rangos: cintura por debajo de la mitad de la altura (NICE, 2022); % de grasa por sexo y edad (Gallagher y otros, 2000); IMC sano de la OMS, 18,5-24,9. Son referencias para adultos, no un diagnóstico.</p>' : ''}
     <div class="bloque-fila bloque"><span class="pequeno">Cardio, últimos 7 días</span><b class="cifra pequeno">${+sa.cardio} de ${+sa.cardioObjetivo} min</b></div>
     <div class="barra-cardio" role="img" aria-label="${+sa.cardio} de ${+sa.cardioObjetivo} minutos de cardio en los últimos 7 días"><i data-v="${cardioV.toFixed(3)}"></i></div>
     <p class="meta">La OMS recomienda al menos 150 minutos a la semana de actividad moderada. Cuentan los ejercicios de cardio y la natación apuntados en tus sesiones.</p>

@@ -280,6 +280,16 @@ h1:focus, h2:focus, h3:focus { outline: none; }
 .g-linea { fill: none; stroke: var(--acento); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
 .g-area { fill: var(--acento); opacity: .14; }
 .g-punto { fill: var(--sup-fondo); stroke: var(--acento); stroke-width: 2; }
+/* Rango sano detrás de la línea (Progreso › Salud, C-ANA-8 a C-ANA-12): neutro para que la línea, en el color de
+   la persona, siga mandando; bordes discontinuos y leyenda en texto. */
+.g-banda-zona { fill: var(--texto-1); opacity: .09; }
+.g-banda-borde { stroke: var(--texto-3); stroke-width: 1; stroke-dasharray: 3 3; }
+.g-leyenda { display: flex; align-items: center; gap: var(--e-2); margin: var(--e-2) 0 0; font-size: var(--t-meta); color: var(--texto-2); }
+.g-muestra { flex: none; width: 14px; height: 10px; border-radius: 2px; background: var(--sup-control); box-shadow: inset 0 0 0 1px var(--texto-3); }
+.grafico-estado { margin: var(--e-2) 0 0; font-size: var(--t-secundario); color: var(--texto-1); font-weight: var(--f-peso-medio); }
+.grafico-estado[data-donde="dentro"] { color: var(--estado-bien); }
+.grafico-nota { margin: var(--e-1) 0 0; font-size: var(--t-meta); color: var(--texto-2); }
+.tabla-datos caption { caption-side: top; text-align: left; color: var(--texto-2); padding-bottom: var(--e-1); }
 .g-barra { fill: var(--texto-3); }
 .g-barra--ultima { fill: var(--acento); }
 .g-guia { stroke: var(--texto-2); stroke-width: 1; stroke-dasharray: 2 3; }

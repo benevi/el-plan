@@ -9,8 +9,8 @@ import { h, es, ICONOS, plural } from '../../nucleo/ui.js';
 const num = n => es(n, 1);
 let uid = 0;
 
-function tabla(etqs, vals, cab, unidad) {
-  return `<details class="ver-tabla"><summary>Ver como tabla</summary><table class="tabla-datos"><thead><tr><th scope="col">${h(cab)}</th><th scope="col">${h(unidad)}</th></tr></thead>
+function tabla(etqs, vals, cab, unidad, rango = '') {
+  return `<details class="ver-tabla"><summary>Ver como tabla</summary><table class="tabla-datos">${rango ? `<caption>${h(rango)}</caption>` : ''}<thead><tr><th scope="col">${h(cab)}</th><th scope="col">${h(unidad)}</th></tr></thead>
     <tbody>${vals.map((v, i) => `<tr><td>${h(etqs[i])}</td><td>${v == null ? '—' : h(num(v))}</td></tr>`).join('')}</tbody></table></details>`;
 }
 
@@ -18,15 +18,28 @@ function tabla(etqs, vals, cab, unidad) {
 function puntos(xs, ys, etiquetas, textos) {
   return `<g class="g-puntos">${xs.map((x, i) => `<circle class="g-foco" data-x="${x.toFixed(1)}" data-y="${ys[i].toFixed(1)}" data-t="${h(etiquetas[i])}" data-v="${h(textos[i])}" cx="${x.toFixed(1)}" cy="${ys[i].toFixed(1)}" r="7" hidden/>`).join('')}</g>`;
 }
-const atributosSvg = (id, titulo, etiquetas, textos, paso = 'los puntos') =>
-  `tabindex="0" role="img" aria-label="${h(`${titulo}: de ${textos[0]} (${etiquetas[0]}) a ${textos[textos.length - 1]} (${etiquetas[etiquetas.length - 1]}). Flechas para recorrer ${paso}.`)}"`;
+const atributosSvg = (id, titulo, etiquetas, textos, paso = 'los puntos', rango = '') =>
+  `tabindex="0" role="img" aria-label="${h(`${titulo}: de ${textos[0]} (${etiquetas[0]}) a ${textos[textos.length - 1]} (${etiquetas[etiquetas.length - 1]}).${rango ? ` ${rango}.` : ''} Flechas para recorrer ${paso}.`)}"`;
 const cabecera = (id, titulo, cifra, cifraTexto) => `<p class="grafico-titulo" id="${id}">${h(titulo)}</p>
     ${cifra != null ? `<p class="grafico-cifra"><b>${h(cifra)}</b><span>${h(cifraTexto)}</span></p>` : ''}`;
+// Línea de estado bajo la cifra («Dentro del rango sano (80-92 kg)», «2,5 kg por encima del rango…»). donde:
+// 'dentro' | 'encima' | 'debajo'; nota: de dónde sale el rango, en pequeño.
+export const estadoRango = (estado, nota = '') => `${estado && estado.texto ? `<p class="grafico-estado" data-donde="${h(estado.donde)}">${h(estado.texto)}</p>` : ''}${nota ? `<p class="grafico-nota">${h(nota)}</p>` : ''}`;
+// Leyenda de la banda (también es el texto alternativo del rango).
+const leyenda = texto => `<p class="g-leyenda"><i class="g-muestra" aria-hidden="true"></i>${h(texto)}</p>`;
 
 // Línea con área suave y el último punto marcado. valores: números (≥ 2).
-export function linea({ titulo, cifra = null, cifraTexto = '', unidad, valores, etiquetas, cab = 'Fecha', paso = 2.5, ancho = 320, recorrido = 'las fechas' }) {
+// banda: { lo, hi, texto } dibuja el rango sano sombreado detrás de la línea (lo o hi pueden faltar: la banda llega
+// hasta el borde del eje). La escala del eje incluye los bordes de la banda para que se vea aunque los datos estén
+// fuera; con banda no se pinta el área bajo la línea, para que la banda se lea. estado y nota: la línea de «cuánto está fuera» bajo la cifra (estadoRango).
+export function linea({ titulo, cifra = null, cifraTexto = '', unidad, valores, etiquetas, cab = 'Fecha', paso = 2.5, ancho = 320, recorrido = 'las fechas', banda = null, estado = null, nota = '' }) {
   const W = ancho, H = ancho < 240 ? 110 : 140, iz = 34, de = 10, ar = 12, ab = 22;
-  let min = Math.floor(Math.min(...valores) / paso) * paso - paso, max = Math.ceil(Math.max(...valores) / paso) * paso;
+  const bordes = banda ? [banda.lo, banda.hi].filter(v => v != null && Number.isFinite(+v)).map(Number) : [];
+  // Con la banda abierta por un lado (la cintura: solo «menos de»), se enseña al menos 3 pasos de ella.
+  const aire = banda && bordes.length === 1 ? [banda.lo == null ? bordes[0] - 3 * paso : bordes[0] + 3 * paso] : [];
+  const conBanda = [...valores, ...bordes, ...aire];
+  let min = Math.floor(Math.min(...conBanda) / paso) * paso - paso, max = Math.ceil(Math.max(...conBanda) / paso) * paso;
+  if (bordes.length && max <= Math.max(...bordes)) max += paso; // aire por encima del borde de arriba
   if (max <= min) max = min + paso;
   const X = i => iz + i * ((W - iz - de) / Math.max(1, valores.length - 1));
   const Y = v => ar + (1 - (v - min) / (max - min)) * (H - ar - ab);
@@ -36,22 +49,37 @@ export function linea({ titulo, cifra = null, cifraTexto = '', unidad, valores, 
   const id = `g${++uid}`;
   const textos = valores.map(v => `${num(v)} ${unidad}`);
   const ult = pts[pts.length - 1];
-  return `<div class="grafico" data-grafico>
+  const rango = banda && banda.texto ? banda.texto : '';
+  const yb = v => Math.max(ar, Math.min(H - ab, Y(v)));
+  const bandaSvg = bordes.length ? (() => {
+    const arriba = banda.hi != null ? yb(+banda.hi) : ar, abajo = banda.lo != null ? yb(+banda.lo) : H - ab;
+    return `<g class="g-banda" aria-hidden="true"><rect class="g-banda-zona" x="${iz}" y="${arriba.toFixed(1)}" width="${W - iz - de}" height="${Math.max(0, abajo - arriba).toFixed(1)}"/>${bordes.map(v => `<line class="g-banda-borde" x1="${iz}" x2="${W - de}" y1="${yb(v).toFixed(1)}" y2="${yb(v).toFixed(1)}"/>`).join('')}</g>`;
+  })() : '';
+  return `<div class="grafico" data-grafico${bordes.length ? ' data-banda' : ''}>
     ${cabecera(id, titulo, cifra, cifraTexto)}
-    <svg viewBox="0 0 ${W} ${H}" ${atributosSvg(id, titulo, etiquetas, textos, recorrido)}>
+    ${estadoRango(estado, '')}
+    <svg viewBox="0 0 ${W} ${H}" ${atributosSvg(id, titulo, etiquetas, textos, recorrido, rango)}>
+      ${bandaSvg}
       ${marcas.map(m => `<line class="g-rejilla" x1="${iz}" x2="${W - de}" y1="${Y(m).toFixed(1)}" y2="${Y(m).toFixed(1)}"/><text class="g-eje" x="${iz - 6}" y="${(Y(m) + 4).toFixed(1)}" text-anchor="end">${h(num(m))}</text>`).join('')}
       <text class="g-eje" x="${X(0)}" y="${H - 4}" text-anchor="start">${h(etiquetas[0])}</text>
       <text class="g-eje" x="${X(valores.length - 1)}" y="${H - 4}" text-anchor="end">${h(etiquetas[etiquetas.length - 1])}</text>
-      <path class="g-area" d="${d} L${X(valores.length - 1).toFixed(1)} ${Y(min).toFixed(1)} L${iz} ${Y(min).toFixed(1)} Z"/>
+      ${bordes.length ? '' : `<path class="g-area" d="${d} L${X(valores.length - 1).toFixed(1)} ${Y(min).toFixed(1)} L${iz} ${Y(min).toFixed(1)} Z"/>`}
       <path class="g-linea" d="${d}"/>
       <circle class="g-punto" cx="${ult[0].toFixed(1)}" cy="${ult[1].toFixed(1)}" r="4"/>
       <line class="g-guia" x1="0" x2="0" y1="${ar}" y2="${H - ab}" hidden/>
       ${puntos(pts.map(p => p[0]), pts.map(p => p[1]), etiquetas, textos)}
     </svg>
+    ${rango ? leyenda(rango) : ''}${nota ? `<p class="grafico-nota">${h(nota)}</p>` : ''}
     <p class="solo-lector" id="${id}-r" aria-live="polite"></p>
     <div class="burbuja" hidden></div>
-    ${tabla(etiquetas, valores, cab, unidad)}
+    ${tabla(etiquetas, valores, cab, unidad, rango)}
   </div>`;
+}
+
+// Una sola medida: la cifra con su rango en texto (sin gráfico).
+export function cifraSola({ titulo, cifra, unidad, estado = null, rango = '', nota = '' }) {
+  return `<div class="grafico"><p class="grafico-titulo">${h(titulo)}</p><p class="grafico-cifra"><b>${h(cifra)}</b><span>${h(unidad)}</span></p>
+    ${estadoRango(estado, '')}${rango ? `<p class="grafico-nota">${h(rango)}</p>` : ''}${nota ? `<p class="grafico-nota">${h(nota)}</p>` : ''}</div>`;
 }
 
 // Barras; la última, en el color de la persona (lo de ahora). valores: números ≥ 0.

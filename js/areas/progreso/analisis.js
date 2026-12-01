@@ -71,7 +71,7 @@ export function fuerza(S, semanas = 12) {
 }
 
 // ── Salud ──
-// Índice cintura/altura (< 0,5 saludable; 0,5-0,6 riesgo aumentado; ≥ 0,6 riesgo alto), % de grasa (apuntado o
+// Índice cintura/altura (< 0,5 saludable; 0,5-0,6 riesgo aumentado; ≥ 0,6 riesgo alto; C-ANA-8), % de grasa (apuntado o
 // estimado con la fórmula de la Marina de EE. UU. si hay cuello, cintura, cadera y altura), tendencia del peso,
 // minutos de cardio frente a los 150 semanales que recomienda la OMS, y evolución del dolor.
 export function grasaMarina(sexo, altura, cuello, cintura, cadera) {
@@ -108,6 +108,16 @@ function minutosCardio(s) {
   return min;
 }
 
+function serieDeGrasa(S, sexo, altura) {
+  const mujer = sexo === 'm' || sexo === 'mujer';
+  return S.medidas.slice().sort((a, b) => a.fecha.localeCompare(b.fecha)).map(x => {
+    if (x.grasa != null) return { fecha: x.fecha, v: +x.grasa, fuente: 'apuntada' };
+    if (!x.cuello || !x.cintura || (mujer && !x.cadera)) return null;
+    const v = grasaMarina(sexo, altura, +x.cuello, +x.cintura, +x.cadera);
+    return v == null ? null : { fecha: x.fecha, v, fuente: 'estimada' };
+  }).filter(Boolean);
+}
+
 export function salud(S) {
   const p = S.perfil, d = p.datos || {};
   const altura = +d.altura || null;
@@ -115,9 +125,9 @@ export function salud(S) {
   const cin = ult('cintura'), peso = ult('peso');
   const ich = altura && cin ? Math.round(cin.v / altura * 100) / 100 : null;
   const ichNivel = ich == null ? null : ich < 0.5 ? 'bien' : ich < 0.6 ? 'aviso' : 'peligro';
-  const apuntada = ult('grasa');
-  const m = S.medidas.slice().sort((a, b) => b.fecha.localeCompare(a.fecha)).find(x => x.cuello && x.cintura && (!(d.sexo === 'm' || d.sexo === 'mujer') || x.cadera));
-  const estimada = m ? grasaMarina(d.sexo, altura, +m.cuello, +m.cintura, +m.cadera) : null;
+  // % de grasa por fecha: la apuntada ese día o, si no, la estimada con las medidas de ese día. La de la cifra es la
+  // más reciente de las dos (antes ganaba siempre la apuntada aunque fuera más vieja).
+  const serieGrasa = serieDeGrasa(S, d.sexo, altura);
   const imc = altura && peso ? r1(peso.v / (altura / 100) ** 2) : null;
   // Cardio de los últimos 7 días.
   const hace7 = Date.now() - 7 * DIA;
@@ -126,9 +136,9 @@ export function salud(S) {
     altura, ich, ichNivel, imc,
     peso: peso && { ...peso, tendencia: tendenciaDe(S, 'peso') },
     cintura: cin && { ...cin, tendencia: tendenciaDe(S, 'cintura') },
-    grasa: apuntada ? { v: apuntada.v, fecha: apuntada.fecha, fuente: 'apuntada' } : estimada ? { v: estimada, fecha: m.fecha, fuente: 'estimada' } : null,
+    grasa: serieGrasa.length ? serieGrasa[serieGrasa.length - 1] : null,
     cardio, cardioObjetivo: 150,
-    series: { peso: serieMedida(S, 'peso'), cintura: serieMedida(S, 'cintura') },
+    series: { peso: serieMedida(S, 'peso'), cintura: serieMedida(S, 'cintura'), grasa: serieGrasa },
   };
 }
 
