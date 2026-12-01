@@ -16,8 +16,9 @@ import { h, ICONOS, fechaLarga, confirmar, aviso, hayHojaAbierta, abrirHoja, $ }
 import { sesionDeHoy, diaSemana, trabajoHecho, esSuelta } from '../../nucleo/modelo.js';
 import { enLinea } from '../../nucleo/api.js';
 import { PERSONAS, LUGARES, DIAS, DIAS_CORTOS } from '../../datos/constantes.js';
-import { tarjetaPlan, planDeHoy, planDeLaSemana, estadoDias, notaFallo, minutosDe, plural, focoTexto } from '../entrenador/indice.js';
+import { tarjetaPlan, planDeHoy, planDeLaSemana, estadoDias, notaFallo, minutosDe, plural, focoTexto, lugarDia } from '../entrenador/indice.js';
 import { siguientePendiente, sinEntrenarHoy, T2, misSesiones, MAX_MIAS } from '../entrenador/entrenador.js';
+import { miaVetada, motivoMiaVetada } from '../../reglas/ayudante.js';
 import { info as cronometro, parar as pararCronometro } from '../sesion/temporizador.js';
 import * as progreso from '../progreso/indice.js';
 import { minusNombre } from '../entrenador/dia.js';
@@ -138,7 +139,7 @@ function deHoy(S) {
   const dia = planDeHoy(S);
   if (dia) {
     return {
-      tarjeta: tarjeta('Hoy toca', h(dia.nombre), `<p class="datos">${h(LUGARES[dia.lugar] || '')}, ${plural(dia.ejercicios.length, 'ejercicio', 'ejercicios')}, unos ${minutosDe(dia)} min.${dia.foco ? ' ' + h(focoTexto(dia.foco)) + '.' : ''}</p>${porque(dia)}`),
+      tarjeta: tarjeta('Hoy toca', h(dia.nombre), `<p class="datos">${h(lugarDia(S, dia))}, ${plural(dia.ejercicios.length, 'ejercicio', 'ejercicios')}, unos ${minutosDe(dia)} min.${dia.foco ? ' ' + h(focoTexto(dia.foco)) + '.' : ''}</p>${porque(dia)}`),
       accion: '<button type="button" class="boton boton--ancho" data-act="entrenador.prepararHoy">Empezar</button><p class="nota-accion">Antes te pregunto cómo estás y lo ajusto.</p>',
     };
   }
@@ -149,9 +150,11 @@ function deHoy(S) {
 
 // ── Mis sesiones ──
 const MIAS_EN_HOY = 3;
-const filaMia = m => `<li class="fila-mia"><button type="button" class="fila" data-act="entrenador.prepararMia" data-v="${h(m.id)}">
+// C-AYUDA-6 · La de piscina con epilepsia y sin acompañante sale desactivada, con el motivo.
+const filaMia = (m, S = estado()) => `<li class="fila-mia">${miaVetada(S, m) ? `<button type="button" class="fila" disabled aria-disabled="true" data-mia-no="${h(m.id)}">
+    <span class="crece"><b>${h(m.nombre)}</b><span>${h(motivoMiaVetada(m))}</span></span></button>` : `<button type="button" class="fila" data-act="entrenador.prepararMia" data-v="${h(m.id)}">
     <span class="crece"><b>${h(m.nombre)}</b><span>${plural(m.ejercicios.length, 'ejercicio', 'ejercicios')}, ${h(minus(LUGARES[m.lugar] || ''))}${m.minutos ? `, unos ${+m.minutos} min` : ''}</span></span>
-    <span class="fila-accion">Hacerla${ICONOS.sig}</span></button>
+    <span class="fila-accion">Hacerla${ICONOS.sig}</span></button>`}
   <button type="button" class="boton-icono boton-icono--sin-borde" data-act="hoy.editarMia" data-v="${h(m.id)}" aria-label="Editar «${h(m.nombre)}»">${ICONOS.editar}</button></li>`;
 function tarjetaMias(S) {
   const s = sesionDeHoy(S);
@@ -164,14 +167,14 @@ function tarjetaMias(S) {
   }
   const mas = mias.length > MIAS_EN_HOY;
   return `<section class="tarjeta mis-sesiones-hoy" aria-labelledby="t-mias"><h2 id="t-mias">Mis sesiones</h2>
-    <ul class="lista lista-mias-hoy">${mias.slice(0, MIAS_EN_HOY).map(filaMia).join('')}</ul>
+    <ul class="lista lista-mias-hoy">${mias.slice(0, MIAS_EN_HOY).map(m => filaMia(m, S)).join('')}</ul>
     <div class="mias-pie">${mas ? `<button type="button" class="boton boton--texto" data-act="hoy.todasMias">Ver las ${+mias.length}</button>` : ''}
       ${mias.length < MAX_MIAS ? `<button type="button" class="boton boton--texto" data-act="hoy.crearMia">${ICONOS.mas}<span>Crear otra</span></button>` : ''}</div></section>`;
 }
 function hojaMias() {
   const mias = misSesiones(estado());
   abrirHoja(`<h2>Mis sesiones</h2>
-    <ul class="lista lista-mias-hoy">${mias.map(filaMia).join('')}</ul>
+    <ul class="lista lista-mias-hoy">${mias.map(m => filaMia(m)).join('')}</ul>
     ${mias.length < MAX_MIAS ? `<button type="button" class="boton boton--secundario boton--ancho" data-act="hoy.crearMia">${ICONOS.mas}<span>Crear otra</span></button>` : `<p class="ayuda">Ya tienes ${MAX_MIAS}: para crear otra, borra alguna (en Editar).</p>`}`, { clase: 'hoja-pf' });
 }
 

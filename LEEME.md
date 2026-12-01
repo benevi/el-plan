@@ -104,6 +104,10 @@ Decisión de Víctor (29-11-2026): llevar la producción de Vercel a Netlify ent
 - Uno a medias sale en Ejercicios («A medias», hasta 3) y la ficha ofrece «Seguir con él». Con una señal de alarma o dolor ≥ 7 hoy no se sigue: «A medias» y su pantalla lo dicen y solo dejan terminar con lo hecho o descartarlo; al confirmar una alarma, los sueltos abiertos se cierran como con «Algo va mal» (lo hecho, con `parada: 'alarma'`; sin nada, se borran). Un ejercicio parado hoy con «Algo va mal» no se puede hacer suelto ese día, y el «dolor durante» cuenta como dolor de esa zona. En Progreso sale en «Lo último que has hecho» como «ejercicio suelto».
 - **Marcha atrás:** la versión anterior (antes del 24-11-2026) no conoce `origen: { tipo: 'suelto' }`: trata los sueltos como sesiones normales (uno de hoy pasaría a ser «la sesión de hoy» y contarían para la constancia) y su normalizador quita la marca al cargar una copia, así que, aunque se vuelva a esta versión, esos sueltos se quedan como sesiones.
 
+## Entreno con alguien que puede ayudarme
+- Interruptor de **Perfil › Mi entreno** (clave `perfil.acompañado`, la de siempre). Decisión de Víctor del 01-12-2026; criterio en `docs/criterio.md` § 23 (C-AYUDA-1 a C-AYUDA-6); lógica en `js/reglas/ayudante.js`, aplicada por las reglas (`dia.js`), el validador único (paso 9), `salud.js`, el check-in, el plan, el ejercicio suelto y el prompt de la IA (`entrenaAcompañado`).
+- Press de banca, sentadilla y press francés con barra: sin acompañante, 2 repeticiones de margen con su nota y, en series pesadas (rango que baja de 7), su alternativa segura si la hay (no en «Mis sesiones» ni en el suelto); acompañado, dosis normal y «Pide a tu compañero…». Con epilepsia o anticoagulantes, esa barra solo acompañado; con epilepsia, la piscina solo acompañado (sin él no se programa ni se ofrece).
+
 ## Mapa por áreas
 
 | Área | Archivos | Qué hace |

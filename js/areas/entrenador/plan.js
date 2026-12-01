@@ -9,6 +9,7 @@ import { sesionesHechas, semanaDescarga, seriesDescarga, lesionNueva, topeSeries
 import { ex, ZONAS, disponibles, nivelesZona, riesgo } from '../../reglas/catalogo.js';
 import { MUSCULOS, OBJETIVOS, DIAS } from '../../datos/constantes.js';
 import { validarSesion, topeMinutos } from './validar.js';
+import { lugaresPosibles, piscinaVetada, lugarSinPiscina } from '../../reglas/ayudante.js';
 import { montarDia, objetivosDe, tiene, lista, minus, minusNombre, sincronizarDosis, contextoDia, valePrincipal, dosis, porQueEjercicio, tiempoEj, tiempoSesionExacto, riesgoHoy } from './dia.js';
 
 const GRANDES = ['pecho', 'espalda', 'cuadriceps', 'gluteo', 'isquios', 'hombro'];
@@ -328,7 +329,8 @@ function completarPrincipales(S, out, obj) {
 
 // semana: { dias [1..7], minutos, lugares }
 export function planReglas(S, semana, { hechas = [] } = {}) {
-  const lugares = semana.lugares && semana.lugares.length ? semana.lugares : S.perfil.lugares;
+  // Sin la piscina si con epilepsia no hay acompañante (C-AYUDA-6).
+  const lugares = lugaresPosibles(S, semana.lugares && semana.lugares.length ? semana.lugares : S.perfil.lugares);
   const pedidos = [...new Set(semana.dias)].sort((a, b) => a - b);
   const dias = pedidos.slice(0, 6); // siempre al menos 1 día de descanso completo
   const seco = lugares.find(l => l !== 'piscina') || lugares[0];
@@ -479,7 +481,8 @@ export function reorganizar(libres, { quitarHoy = false } = {}) {
     const huecos = [...faltan, ...GRANDES.filter(m => trabajado.has(m)), 'core'];
     const usados = {};
     nuevos = libres.map((d, i) => {
-      const lugar = pendientes[i] ? pendientes[i].lugar : (S.perfil.lugares.find(l => l !== 'piscina') || S.perfil.lugares[0]);
+      const lugar0 = pendientes[i] ? pendientes[i].lugar : (S.perfil.lugares.find(l => l !== 'piscina') || S.perfil.lugares[0]);
+      const lugar = lugar0 === 'piscina' && piscinaVetada(S) ? lugarSinPiscina(S) : lugar0; // C-AYUDA-6
       const dia = montarDia(S, { lugar, minutos: (pendientes[0] && pendientes[0].minutos) || S.perfil.disponibilidad.minutos, tipo: lugar === 'piscina' ? 'piscina' : 'fullA', huecos: lugar === 'piscina' ? null : huecos, k: i + 3, usados, futuro: true });
       return { diaSemana: d, nombre: libres.length === 1 ? 'Cuerpo completo (resumen de la semana)' : dia.nombre, foco: dia.foco, lugar, minutos: dia.minutos, tipo: 'fullA', explicacion: [`Rehecho al reorganizar la semana: prioriza ${lista(faltan.map(m => minus(MUSCULOS[m])))}, que aún no has trabajado.`, ...dia.explicacion], calentamiento: dia.calentamiento, ejercicios: dia.ejercicios, vuelta: dia.vuelta };
     });

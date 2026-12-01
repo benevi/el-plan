@@ -9,6 +9,7 @@ import { ex, riesgo, hayMaterial, EJERCICIOS, ZONAS, fasesDe, dosisRehab, notaRe
 import { LUGARES, MUSCULOS, OBJETIVOS } from '../../datos/constantes.js';
 import { semanaISO } from '../../nucleo/modelo.js';
 import { restriccionesSalud } from './salud.js';
+import { acompañado, pideAyudante, esPesada, conNotaAyudante, BARRA_CON_AYUDANTE } from '../../reglas/ayudante.js';
 import { validarSesion, problemasSesion } from './validar.js';
 
 // ── Plantillas de día: huecos por músculo principal, del más importante al menos ──
@@ -221,7 +222,8 @@ export function ejercicioCambiado(S, viejo, n, ctx) {
     if (z) { const r = ejercicioRehab(S, n, z, ctx); return { id: n.id, rol: 'rehab', series: r.series, reps: r.reps, descanso: r.descanso }; }
   }
   if (viejo.rol === 'cardio') return { id: n.id, rol: 'cardio', series: 1, reps: viejo.reps, descanso: 0 };
-  return { id: n.id, rol: viejo.rol, series: viejo.series, reps: ve && n.t === ve.t ? viejo.reps : n.d[1], descanso: viejo.descanso };
+  // La barra libre que pide ayudante lleva su nota (C-AYUDA-2, C-AYUDA-4).
+  return conNotaAyudante(S, { id: n.id, rol: viejo.rol, series: viejo.series, reps: ve && n.t === ve.t ? viejo.reps : n.d[1], descanso: viejo.descanso });
 }
 // Lo que vale de un ejercicio en un lugar con el dolor de hoy (para el catálogo que se manda a la IA).
 // Además, quien no sabe nadar no recibe largos ni nado continuo, y la movilidad (que la IA usa en el calentamiento y la
@@ -320,7 +322,7 @@ export function notaCardio(S, ctx, e, min, regla, extra = 0, opciones = []) {
   const otroLugar = c => Object.entries(EN_LUGAR).some(([l, re]) => l !== ctx.lugar && re.test(c));
   const cond = Object.keys(ctx.bandas).map(z => (((ZONAS[z] || {}).cardio || {}).condiciones || {})[e.id]).find(c => c && !otroLugar(c));
   if (cond) partes.push(cond);
-  if (S.perfil.lugares.includes('piscina') && ctx.lugar === 'gym') partes.push('Si te apetece, hazlo en la piscina: nado suave o aquajogging');
+  if (S.perfil.lugares.includes('piscina') && ctx.lugar === 'gym' && !ctx.salud.sinPiscina) partes.push('Si te apetece, hazlo en la piscina: nado suave o aquajogging');
   return partes.map(frase).join(' ');
 }
 
@@ -688,6 +690,14 @@ export function elegirPrincipales(S, ctx, op) {
     if (ctx.pool.some(e => e.niv <= ctx.nivel && valePrincipal(S, e, ctx, m))) return [];
     return c.filter(e => e.niv === Math.min(...c.map(x => x.niv)));
   };
+  // C-AYUDA-3 · Sin nadie que ayude, en series pesadas la barra libre que pide ayudante cede su sitio a su
+  // alternativa segura (la primera de su lista que vale hoy); si ninguna vale, se queda (con la nota de C-AYUDA-2).
+  // Con la dosis de primer ejercicio: el orden final (multiarticulares primero) puede ponerla ahí.
+  const altSinAyuda = e => {
+    if (acompañado(S) || !pideAyudante(e.id) || !esPesada((rango(dosis(S, e, 0, ctx.lugar).reps) || {}).lo)) return null;
+    return BARRA_CON_AYUDANTE[e.id].alternativas.map(id => ctx.pool.find(a => a.id === id)).find(a => a && !elegidos.includes(a) && !excluir.includes(a.id)
+      && a.niv <= Math.max(ctx.nivel, e.niv) && valePrincipal(S, a, ctx) && Object.keys(ctx.bandas).every(z => !(a.r || {})[z] || conRiesgo(z) < 2)) || null;
+  };
   const maximo = op.maximo || 9;
   for (let i = 0; i < huecos.length * 2 && elegidos.length < maximo; i++) {
     const m = huecos[i % huecos.length];
@@ -696,7 +706,8 @@ export function elegirPrincipales(S, ctx, op) {
     const nota = e => preferencia(an, e.id) + extraBase(m, e.id) - (usados[e.id] || 0) * 6 + (elegidos.length < 2 ? (e.s || []).length * 1.5 : 0)
       + (riesgoHoy(e, ctx.niveles, ctx.bandas) === 'precaucion' ? -3 : 0) + (e.t === 'reps' || ctx.lugar === 'piscina' ? 1 : 0)
       - (carga[e.m[0]] && carga[e.m[0]].estado === 'cargado' ? 4 : 0) + ((e.id.length * 7 + k * 13) % 5) / 10;
-    const e = c.sort((a, b) => nota(b) - nota(a) || a.id.localeCompare(b.id))[0];
+    const e0 = c.sort((a, b) => nota(b) - nota(a) || a.id.localeCompare(b.id))[0];
+    const e = altSinAyuda(e0) || e0;
     const d = dosis(S, e, elegidos.length, ctx.lugar);
     const t = tiempoEj({ ...d, id: e.id });
     if (elegidos.length >= 3 && gastado + t > op.presupuesto) break;

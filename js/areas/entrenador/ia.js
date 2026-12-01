@@ -18,6 +18,7 @@ import { validarSesion, esUltimoRecurso, topeMinutos } from './validar.js';
 import { alarmaPendiente, preguntaAlarma, respondidasNo, normalizarTexto, T2 } from './alarma.js';
 import { etiquetasSalud } from './salud.js';
 import { miaDe, ejerciciosMia } from './mias.js';
+import { lugaresPosibles } from '../../reglas/ayudante.js';
 
 // ── Petición a la IA ──
 // Sin el nombre de la persona, lugares con sus ids, textos libres recortados y salud solo como etiquetas
@@ -231,6 +232,8 @@ export async function crearSesionHoy(ci, op = {}) {
   const minutos = minutosSesion(ci.minutos);
   const dia = ci.mia && !ci.ocuparDia ? null : diaElegido(S, ci.diaPlan);
   const local = ajustarAlCheckin(S, dia, ci);
+  // C-AYUDA-6 · Si el check-in no deja la piscina (epilepsia sin acompañante), la IA trabaja con el lugar de la app.
+  if (local.datos.lugar && local.datos.lugar !== ci.lugar) ci = { ...ci, lugar: local.datos.lugar };
   const decide = motivoIA(S, ci, dia);
   let datos = local.datos, aviso = '', fallo = '';
   const inicio = new Date().toISOString();
@@ -326,7 +329,8 @@ export async function crearPlanSemana(semana, { conIA = true, signal, alProgreso
   const S = estado();
   const creadoAntes = (S.plan && S.plan.creado) || '';
   const cambiadoMientras = () => ((estado().plan && estado().plan.creado) || '') !== creadoAntes;
-  const lugares = semana.lugares && semana.lugares.length ? semana.lugares : S.perfil.lugares;
+  // Sin la piscina si con epilepsia no hay acompañante (C-AYUDA-6).
+  const lugares = lugaresPosibles(S, semana.lugares && semana.lugares.length ? semana.lugares : S.perfil.lugares);
   const hoy = diaSemana();
   const est = estadoDias(S);
   const hechas = est.filter(d => d.estado === 'hecho');
