@@ -21,6 +21,9 @@
 //     aislamientos ≥ 8 (≥ 12 en hombro, C-DOSIS-3), descanso mínimo (C-PAUSA-1), kg nulo sin historial (C-PROG-1).
 //  7. Calentamiento (≥ 2 tareas con nombre, C-CAL-2) y vuelta (≥ 2 tareas y un estiramiento, C-VUELTA-1),
 //     cada tarea con id válida para el lugar y el dolor (C-EST-4).
+//  9. Barra libre que pide ayudante (C-AYUDA-1 a 4): sin acompañante, en series pesadas, su alternativa segura si la
+//     hay (no en «Mis sesiones», C-MIA-1); y siempre su nota (margen de 2 sin ayudante, o pedir ayuda).
+//  Antes de todo, la piscina con epilepsia y sin acompañante pasa a otro lugar (C-AYUDA-6).
 //  8. Tiempo ≤ pedido (C-TIEMPO-1, decisión de Víctor del 23-11-2026) con el orden de C-TIEMPO-2, incluido el último recurso (decisión 8).
 //     Tras quitar la fuerza, 1 principal que no cargue la zona si quedan 4 min o más (C-TIEMPO-5, decisión A del 24-11-2026).
 
@@ -33,6 +36,7 @@ import {
   sincronizarDosis, techoDolor, noSabeNadar, CARDIO_ULTIMO, minCardioBloque, cardioEnTareas, conMinimosSalud,
 } from './dia.js';
 import { diaDolorAlto, tablaDolorAlto } from './dolor-alto.js';
+import { acompañado, pideAyudante, esPesada, BARRA_CON_AYUDANTE, conNotaAyudante, tieneNotaAyudante, sinNotasAyudante, piscinaVetada, lugarSinPiscina, MOTIVO_PISCINA } from '../../reglas/ayudante.js';
 
 const copia = x => JSON.parse(JSON.stringify(x));
 const nombre = e => minus(e.n);
@@ -95,7 +99,7 @@ function motivoNoVale(S, e, ctx) {
     const z = Object.keys(ctx.niveles).find(z => (e.r || {})[z]);
     return `carga tu ${nombreZona(z)}${ctx.bandas[z] ? `, que hoy está a ${ctx.bandas[z].dolor}/10` : ''}`;
   }
-  if (ctx.salud.excluir.has(e.id)) return 'no va con tus datos de salud';
+  if (ctx.salud.excluir.has(e.id)) return ctx.salud.porQue[e.id] || 'no va con tus datos de salud';
   if (ctx.lugar === 'piscina' && noSabeNadar(S, e)) return 'aún no nadas 2 × 25 m seguidos: hoy, donde hagas pie y con tabla'; // C-PISC-2, S3
   return null;
 }
@@ -169,6 +173,7 @@ export function problemasSesion(S, sesion, ctxIn = {}) {
   const alto = !ctx.futuro && maxDolorHoy(ctx.dolorHoy) >= 7;
   const suave = !alto && !!ctx.salud.soloSuave;
   if (alto || suave) { Object.keys(ctx.niveles).forEach(z => { ctx.niveles[z] = 3; }); out.push(...problemasDolorAlto(S, sesion, ctx)); }
+  if (ctx.lugar === 'piscina' && piscinaVetada(S)) out.push('piscina con epilepsia y sin acompañante'); // C-AYUDA-6
   const ids = ejs.map(x => x.id);
   if (new Set(ids).size !== ids.length) out.push('ids repetidos');
   const conKg = idsConKg(S);
@@ -184,6 +189,12 @@ export function problemasSesion(S, sesion, ctxIn = {}) {
     if (x.kg != null && +x.kg > 0 && !conKg.has(x.id)) out.push(`${x.id}: kilos sin historial`);
     const rp = rango(x.reps);
     if (e.t === 'reps' && rp && rp.u === '' && zonasPrecaucion(e, ctx).length && rp.lo < minPrecaucion(tipoEj(e))) out.push(`${x.id}: con precaución, ${x.reps} repeticiones (mínimo ${minPrecaucion(tipoEj(e))})`);
+    // C-AYUDA-2 a 4 · Barra libre que pide ayudante: con su nota y, sin acompañante, sin series pesadas si hay alternativa segura.
+    if (x.rol === 'principal' && pideAyudante(e.id)) {
+      if (!tieneNotaAyudante(S, x)) out.push(`${x.id}: sin la nota del ayudante`);
+      const mia = !!ctxIn.mia || !!(sesion.origen && sesion.origen.tipo === 'mia');
+      if (!mia && !acompañado(S) && rp && esPesada(rp.lo) && alternativaAyudante(S, ctx, e, ejs)) out.push(`${x.id}: series pesadas sin ayudante`);
+    }
   });
   const cardio = ejs.filter(x => x.rol === 'cardio' && esCardioValido(ex(x.id), ctx.lugar));
   if (!cardio.length && opcionesCardio(S, ctx, { sinRiesgo: alto || suave }).length) out.push('sin cardio');
@@ -241,11 +252,17 @@ export function validarSesion(S, sesion, ctxIn = {}) {
   sesion = sesion && typeof sesion === 'object' ? sesion : {};
   const lista0 = v => (Array.isArray(v) ? v.filter(x => x && typeof x === 'object') : []);
   sesion = { ...sesion, ejercicios: lista0(sesion.ejercicios), calentamiento: lista0(sesion.calentamiento), vuelta: lista0(sesion.vuelta || sesion.vueltaCalma) };
-  const lugar = ctxIn.lugar || sesion.lugar || S.perfil.lugares[0] || 'gym';
+  let lugar = ctxIn.lugar || sesion.lugar || S.perfil.lugares[0] || 'gym';
+  const cambios = [];
+  // C-AYUDA-6 · Con epilepsia y sin acompañante no se programa piscina: la sesión pasa a otro de sus lugares.
+  if (lugar === 'piscina' && piscinaVetada(S)) {
+    lugar = lugarSinPiscina(S);
+    cambios.push(`hoy en ${LUGAR_TXT[lugar] || lugar} en vez de la piscina: ${MOTIVO_PISCINA}`);
+    ctxIn = { ...ctxIn, lugar };
+  }
   const minutos = minutosSesion(ctxIn.minutos || sesion.minutos);
   const dolorHoy = ctxIn.dolorHoy || {};
   const ctx = contextoDia(S, { lugar, minutos, dolorHoy, energia: ctxIn.energia, futuro: ctxIn.futuro });
-  const cambios = [];
   let s = copia(sesion);
   s.lugar = lugar; s.minutos = minutos;
   s.explicacion = Array.isArray(s.explicacion) ? s.explicacion : s.explicacion ? [String(s.explicacion)] : [];
@@ -627,11 +644,39 @@ export function validarSesion(S, sesion, ctxIn = {}) {
     const m = minDe(cardioDespues.reps);
     s.explicacion = s.explicacion.map(t => String(t).replace(/^Cardio de \d+ min:/, `Cardio de ${m} min más el suave del calentamiento y la vuelta:`).replace(/\b\d+ min de cardio\b/, `${m} min de cardio`));
   }
+  // 9. Barra libre que pide ayudante (C-AYUDA-1 a 4), al final: ni el tiempo ni la superserie le quitan la nota.
+  ayudante(S, s, ctx, cambios, { mia: !!ctxIn.mia || !!(s.origen && s.origen.tipo === 'mia') });
   sincronizarDosis(s);
   // El margen depende de que queden principales (el último recurso sin fuerza los quita).
   if (!s.ejercicios.some(x => x.rol === 'principal')) { const fuera = notas.filter(n => /de margen en cada serie/.test(n)); s.explicacion = s.explicacion.filter(t => !fuera.includes(t)); notas = notas.filter(n => !fuera.includes(n)); }
   const valida = problemasSesion(S, s, { ...ctxIn, lugar, minutos, dolorHoy }).length === 0;
   return { sesion: s, cambios, valida, ultimoRecurso: !!ultimo, notasSalud: notas };
+}
+
+// C-AYUDA-3 · Alternativa segura de una barra libre que pide ayudante: la primera de su lista que vale hoy como
+// principal (lugar, material, «No lo quiero», dolor, salud), no está ya en la sesión y no es de más nivel.
+export function alternativaAyudante(S, ctx, e, ejs = []) {
+  const b = BARRA_CON_AYUDANTE[e && e.id]; if (!b) return null;
+  return b.alternativas.map(ex).find(a => a && !ejs.some(y => y && y.id === a.id) && permitidoBase(S, a, ctx) && valePrincipal(S, a, ctx) && a.niv <= Math.max(ctx.nivel, e.niv)) || null;
+}
+// C-AYUDA-2 a 4 · Sin acompañante, una serie pesada (rango que baja de 7) de la barra libre que pide ayudante pasa a
+// su alternativa segura si la hay (en «Mis sesiones», no: C-MIA-1, se queda con la nota); y la que queda lleva su
+// nota: «Sin ayudante: deja 2 repeticiones de margen…» o «Pide a tu compañero que te ayude…».
+function ayudante(S, s, ctx, cambios, { mia = false } = {}) {
+  const solo = !acompañado(S);
+  s.ejercicios.forEach(x => {
+    if (x.rol !== 'principal' || !pideAyudante(x.id)) return;
+    const e = ex(x.id), r = rango(x.reps);
+    const alt = solo && !mia && r && esPesada(r.lo) ? alternativaAyudante(S, ctx, e, s.ejercicios) : null;
+    if (alt) {
+      cambios.push(`cambio ${nombre(e)} por ${nombre(alt)}: son series pesadas (${x.reps}) y entrenas sin nadie que te ayude`);
+      x.id = alt.id; delete x.kg;
+      x.nota = `Hoy en lugar de ${nombre(e)}: series pesadas sin nadie que te ayude. ${sinNotasAyudante(x.nota)}`.trim().slice(0, 300);
+      conPrecaucion(S, x, ctx, cambios);
+      return;
+    }
+    conNotaAyudante(S, x);
+  });
 }
 
 // Un ejercicio de equilibrio con apoyo en cada sesión con 60 años o más o por salud (C-EDAD-1, C-SALUD-0).

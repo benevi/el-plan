@@ -9,6 +9,7 @@ import { ex, riesgo, hayMaterial, EJERCICIOS, ZONAS, fasesDe, dosisRehab, notaRe
 import { LUGARES, MUSCULOS, OBJETIVOS } from '../../datos/constantes.js';
 import { semanaISO } from '../../nucleo/modelo.js';
 import { restriccionesSalud } from './salud.js';
+import { acompañado, pideAyudante, esPesada, conNotaAyudante } from '../../reglas/ayudante.js';
 import { validarSesion, problemasSesion } from './validar.js';
 
 // ── Plantillas de día: huecos por músculo principal, del más importante al menos ──
@@ -221,7 +222,8 @@ export function ejercicioCambiado(S, viejo, n, ctx) {
     if (z) { const r = ejercicioRehab(S, n, z, ctx); return { id: n.id, rol: 'rehab', series: r.series, reps: r.reps, descanso: r.descanso }; }
   }
   if (viejo.rol === 'cardio') return { id: n.id, rol: 'cardio', series: 1, reps: viejo.reps, descanso: 0 };
-  return { id: n.id, rol: viejo.rol, series: viejo.series, reps: ve && n.t === ve.t ? viejo.reps : n.d[1], descanso: viejo.descanso };
+  // La barra libre que pide ayudante lleva su nota (C-AYUDA-2, C-AYUDA-4).
+  return conNotaAyudante(S, { id: n.id, rol: viejo.rol, series: viejo.series, reps: ve && n.t === ve.t ? viejo.reps : n.d[1], descanso: viejo.descanso });
 }
 // Lo que vale de un ejercicio en un lugar con el dolor de hoy (para el catálogo que se manda a la IA).
 // Además, quien no sabe nadar no recibe largos ni nado continuo, y la movilidad (que la IA usa en el calentamiento y la
@@ -320,7 +322,7 @@ export function notaCardio(S, ctx, e, min, regla, extra = 0, opciones = []) {
   const otroLugar = c => Object.entries(EN_LUGAR).some(([l, re]) => l !== ctx.lugar && re.test(c));
   const cond = Object.keys(ctx.bandas).map(z => (((ZONAS[z] || {}).cardio || {}).condiciones || {})[e.id]).find(c => c && !otroLugar(c));
   if (cond) partes.push(cond);
-  if (S.perfil.lugares.includes('piscina') && ctx.lugar === 'gym') partes.push('Si te apetece, hazlo en la piscina: nado suave o aquajogging');
+  if (S.perfil.lugares.includes('piscina') && ctx.lugar === 'gym' && !ctx.salud.sinPiscina) partes.push('Si te apetece, hazlo en la piscina: nado suave o aquajogging');
   return partes.map(frase).join(' ');
 }
 
@@ -682,6 +684,11 @@ export function elegirPrincipales(S, ctx, op) {
     const c = ctx.pool.filter(e => valePrincipal(S, e, ctx, m) && !elegidos.includes(e) && !excluir.includes(e.id)
       && Object.keys(ctx.bandas).every(z => !(e.r || {})[z] || conRiesgo(z) < 2)); // C-DOSIS-4: como mucho 2 con r por zona
     const nivelOk = c.filter(e => e.niv <= ctx.nivel || ctx.lugar === 'piscina'); // C-DOSIS-10
+    // C-AYUDA-3 · Sin nadie que ayude, para series pesadas mejor otro del mismo músculo que la barra libre que pide
+    // ayudante. Con la dosis de primer ejercicio: el orden final (multiarticulares primero) puede ponerlo ahí.
+    const pesadaSinAyuda = e => !acompañado(S) && pideAyudante(e.id) && esPesada((rango(dosis(S, e, 0, ctx.lugar).reps) || {}).lo);
+    const seguras = nivelOk.filter(e => !pesadaSinAyuda(e));
+    if (seguras.length) return seguras;
     if (nivelOk.length) return nivelOk;
     // Uno de nivel superior solo si no hay NINGUNO de su nivel para ese músculo aquí (C-DOSIS-10, D-B): si ya
     // se ha elegido el de su nivel, el hueco se queda vacío (S19).

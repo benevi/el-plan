@@ -31,6 +31,7 @@ Lo escribe el preparador físico (fuerza y acondicionamiento, con formación de 
 20. [Decisiones para el dueño](#20-decisiones-para-el-dueño)
 21. [Sesiones guardadas («Mis sesiones»)](#21-sesiones-guardadas-mis-sesiones)
 22. [Ejercicio suelto](#22-ejercicio-suelto)
+23. [Entrenar con alguien que puede ayudar](#23-entrenar-con-alguien-que-puede-ayudar)
 
 ---
 
@@ -446,7 +447,8 @@ Hoy salen 6-8 repeticiones con 45 s (fuerza + perder grasa). Excepción: superse
 - con precaución: 3;
 - 60 años o más: 2;
 - descarga: 4;
-- primera vez con un ejercicio: 3.
+- primera vez con un ejercicio: 3;
+- barra libre que pide ayudante sin nadie que ayude: 2 (C-AYUDA-2).
 
 **C-SERIES-1 [Objetivo] [PR 8]** Validador: **máximo 6 series** por ejercicio, salvo `t: 'distancia'` en piscina, con **máximo 10**. Criterio: 5 en fuerza.
 
@@ -1169,12 +1171,12 @@ Vale igual para las reglas, la IA (el validador lo aplica a todo) y los días de
 | **Hipertensión** | Controlada: como «con visto bueno». **Sin controlar o no lo sabe: sin fuerza; solo caminar suave (RPE ≤ 3) y movilidad hasta que esté controlada** | Sin apnea (soltar el aire al empujar); margen ≥ 2 en compuestos; nada cabeza abajo (`pike-pushup`); isométricos ≤ 45 s; descanso ≥ 60 s; sin intervalos salvo que el médico lo permita |
 | **Embarazo** (semanas) | Caminar suave, movilidad y fuerza ligera hasta el visto bueno de matrona o ginecología | RPE ≤ 6 («puedes hablar»). Desde la semana 16: nada boca arriba > 2 min seguidos y nada boca abajo (`superman`, `curl-femoral-tumbado`, `ytw-tumbado`). Sin abdominales en flexión (`crunch`, `crunch-maquina`, `elevacion-piernas`, `rueda-abdominal`, `mountain-climbers`). Sin impacto ni riesgo de caída (`comba`, `carrera-suave`, `boxeo-sombra`). Sin apnea; piscina preferente. Alarmas propias: sangrado, pérdida de líquido, contracciones, mareo, dolor de cabeza, dolor o hinchazón de pantorrilla, falta de aire antes del esfuerzo |
 | **Posparto** (semanas; parto o cesárea) | Hasta 6 semanas (8 tras cesárea): caminar, respiración, suelo pélvico y movilidad | Sin impacto hasta las 12 semanas y la valoración del suelo pélvico; sin abdominales en flexión hasta descartar diástasis; vuelta como parón > 84 días |
-| **Medicación**: betabloqueantes, anticoagulantes, insulina u otros para el azúcar, corticoides largos | — | Betabloqueantes: el pulso no vale, solo RPE. Anticoagulantes: sin riesgo de golpe o caída (`comba`, `boxeo-sombra`, barra libre pesada). Corticoides largos: como osteoporosis |
+| **Medicación**: betabloqueantes, anticoagulantes, insulina u otros para el azúcar, corticoides largos | — | Betabloqueantes: el pulso no vale, solo RPE. Anticoagulantes: sin riesgo de golpe o caída (`comba`, `boxeo-sombra`; barra libre pesada solo acompañado, C-AYUDA-5). Corticoides largos: como osteoporosis |
 | **Cardiopatía** | Caminar o bici suave (RPE ≤ 3) y movilidad | RPE ≤ 5, sin intervalos ni apnea; calentamiento y vuelta ≥ 10 min, con cardio muy suave dentro (subida y bajada de pulsaciones) que cuenta como parte del cardio del día y nunca se recortan por tiempo (C-TIEMPO-2 paso 5b, 24-11-2026); casilla de alarma destacada |
 | **Diabetes** | Igual que con visto bueno y RPE ≤ 5 | «**Sigue la pauta de tu médico para medirte antes y después de entrenar y lleva azúcar encima.**» Sin cifras en la app. Si la persona marca problemas de vista por la diabetes: sin apnea, sin cabeza abajo, sin intervalos. Si marca falta de sensibilidad en los pies: sin impacto y revisarse los pies tras la piscina |
 | **Osteoporosis** (con / sin fracturas) | Sin fracturas: fuerza ligera y caminar. Con fracturas: solo movilidad y caminar | Sin flexión de columna con carga ni rotación forzada (`crunch`, `crunch-maquina`, `rueda-abdominal`, `elevacion-piernas`, `lenador-polea`, `estiramiento-gluteo-rodilla-pecho`); fuerza progresiva 2-3 días (es terapéutica); equilibrio en cada sesión; impacto moderado solo sin fracturas |
 | **Prótesis de cadera o rodilla** | Movilidad, bici suave y piscina | «Sigue las precauciones de tu cirujano.» Por defecto: sin cruzar las piernas, sin flexión profunda de cadera ni de rodilla, sin impacto ni carrera |
-| **Epilepsia** | — | Piscina **solo acompañado** y con socorrista; sin apnea ni buceo; sin barra libre pesada sin ayudante |
+| **Epilepsia** | — | Piscina **solo acompañado** y con socorrista (C-AYUDA-6: sin acompañante no se programa); sin apnea ni buceo; sin barra libre pesada sin ayudante (C-AYUDA-5) |
 | **Asma** | — | Calentamiento +3 min y progresivo; inhalador a mano; si aparecen pitidos o tos que no ceden, parar (A1 si es falta de aire grave); la piscina climatizada suele ir bien |
 | **Equilibrio o caídas** | — | Ejercicio de equilibrio con apoyo en cada sesión; sin ejercicios de pie inestables sin apoyo (`zancadas`, `sentadilla-bulgara`, `peso-muerto-rumano-una-pierna`, `comba`); preferir máquinas |
 
@@ -1374,6 +1376,7 @@ Historiales sintéticos para el PR 10 (además de los vectores de C-PROG-8 y C-A
 
 25. **Rangos sanos en Progreso › Salud** (C-ANA-8 a C-ANA-12): marcar en los gráficos el rango óptimo de peso, % de grasa y cintura y decir cuánto se está fuera. Fuentes: NICE 2022 (cintura/altura), Gallagher y otros 2000 (% de grasa por sexo y edad; se usan los cortes del artículo, 8-20 %, 11-22 %, 13-25 % y 21-33 %, 23-34 %, 24-36 %, con los extremos dentro; algunas tablas los dan como «8-19,9 %»), OMS (IMC 18,5-24,9). Peso por masa magra si hay % de grasa reciente; si no, por IMC con nota: **aprobada**.
 26. **Nada de comida en la app** (CLAUDE.md: la nutrición va en otra app): los textos de Progreso › Salud, el plan (C-ANA-3 «Revisa también la comida» y C-ANA-6 «come algo más») y la IA no hablan de comida, dietas, calorías ni suplementos; hablan de ritmo y de qué medir. El prompt de la IA lo pide expresamente: **aprobada**.
+27. **«Entreno con alguien que puede ayudarme»** (sección 23, C-AYUDA-1 a C-AYUDA-6): el interruptor de Perfil › Mi entreno (antes «Entreno a la vez que otra persona», misma clave `acompañado`) pasa de dato para la IA a regla comprobable. Sin acompañante, la barra libre en la que fallar es peligroso (press de banca, sentadilla y press francés con barra) va con 2 repeticiones de margen y la nota de los topes del rack, y en series pesadas se cambia por su alternativa segura si la hay; acompañado, dosis normal y «Pide a tu compañero…». Con epilepsia o anticoagulantes, esa barra solo acompañado; con epilepsia, la piscina pasa de nota a regla: sin acompañante no se programa. Lo aplican las reglas, el validador (también a la IA), «Mis sesiones» (solo nota y salud, C-MIA-1) y el ejercicio suelto: **aprobada**.
 
 ---
 
@@ -1422,3 +1425,31 @@ Un suelto a medias sigue estas reglas: con una señal de alarma o dolor ≥ 7 no
 **C-SUELTO-4 [Objetivo] [aprobada por Víctor el 24-11-2026]** **Cuenta para el progreso de ese ejercicio**: sus series entran en «Tus últimas veces», en la fuerza de Progreso, en los kilos que propone la próxima vez (en una sesión o suelto), en la recuperación de cada músculo (C-REC-1, C-REC-2) y en el análisis por ejercicio que se manda a la IA (comentarios incluidos). Las palabras de alarma de sus comentarios se leen igual (C-ALAR-4). La lista de sesiones de los últimos 14 días que se manda a la IA no lo incluye (no es una sesión).
 
 **C-SUELTO-5 [Objetivo] [aprobada por Víctor el 24-11-2026]** **Cronómetro y dolor**: el mismo de la sesión (descanso con alarma visual y vibración, ejercicios por tiempo). El dolor de partida de «Algo va mal» y de la regla de las 24 horas es el de C-SUELTO-2; al terminar se apunta solo el dolor de después (el de partida no lo dijo la persona y no se guarda como dato nuevo), y no cuenta como check-in para rellenar el siguiente (C-DOLOR-0).
+
+---
+
+## 23. Entrenar con alguien que puede ayudar
+
+Decisión de Víctor del 01-12-2026 (sección 20, decisión 27). En Perfil › Mi entreno, **«Entreno con alguien que puede ayudarme»** (`perfil.acompañado`; antes «Entreno a la vez que otra persona», la clave no cambia), con la ayuda «Con barra libre pesada te deja ir más cerca del fallo con su ayuda; sin nadie, la app deja margen y te propone alternativas seguras». Lo implementan `js/reglas/ayudante.js`, el validador único (`js/areas/entrenador/validar.js`, paso 9), las reglas (`dia.js`, `elegirPrincipales`), los datos de salud (`salud.js`), el check-in y el plan, el ejercicio suelto y el prompt de la IA (`entrenaAcompañado`). Fuera de estas reglas, el resto del documento se aplica igual.
+
+**C-AYUDA-1 [Criterio] [aprobada por Víctor el 01-12-2026]** **Barra libre que pide ayudante**: los ejercicios de barra libre en los que una repetición fallada te deja atrapado bajo la barra: `press-banca-barra` (sobre el pecho), `sentadilla-barra` (sobre la espalda) y `press-frances` (sobre la cara). No entran el remo y el curl con barra (la barra se suelta sin peligro), el `hip-thrust` (la barra se queda en la cadera), los `buenos-dias` (un ayudante no los salva: se hacen siempre lejos del fallo, C-PRIN-7) ni la `sentadilla-smith` (lleva sus topes). El catálogo no tiene press inclinado con barra. Un ejercicio nuevo de este tipo se añade a la lista (sección 18).
+
+**C-AYUDA-2 [Criterio] [aprobada por Víctor el 01-12-2026]** **Sin acompañante**: en esos ejercicios, margen mínimo de **2 repeticiones** (sin llegar al fallo; C-RIR-1) y la nota, delante de cualquier otra: «Sin ayudante: deja 2 repeticiones de margen y usa los topes de seguridad del rack.» En el press francés: «Sin ayudante: deja 2 repeticiones de margen y, si una no sale, baja la barra hacia el pecho, nunca hacia la cara.»
+
+**C-AYUDA-3 [Criterio] [aprobada por Víctor el 01-12-2026]** **Series pesadas sin acompañante** (el número más bajo del rango es 6 o menos: 3-6, 4-6, 5-6, 6-8, 6-10): si hay una **alternativa equivalente segura** que valga hoy como principal (lugar, material, «No lo quiero», dolor, salud, de su nivel o menos y no repetida en la sesión), va ella con la misma dosis:
+
+| Barra libre | Alternativas, por orden |
+|---|---|
+| `press-banca-barra` | `press-banca-mancuernas`, `press-pecho-maquina` |
+| `sentadilla-barra` | `sentadilla-smith`, `prensa-piernas`, `sentadilla-goblet` |
+| `press-frances` | `extension-triceps-polea`, `triceps-maquina` (como aislamiento nunca baja de 8, así que en la práctica no se cambia) |
+
+Las reglas ya eligen la alternativa al montar el día (con la dosis de primer ejercicio, por si el orden lo pone ahí); en lo que viene de la IA o del plan lo cambia el validador, con «Ajustado por la app: cambio X por Y: son series pesadas (4-6) y entrenas sin nadie que te ayude» y la nota «Hoy en lugar de X: series pesadas sin nadie que te ayude.». Si no hay ninguna alternativa, se queda con C-AYUDA-2. «Cambiar por otro» no ofrece la barra libre para series pesadas sin acompañante.
+
+**C-AYUDA-4 [Criterio] [aprobada por Víctor el 01-12-2026]** **Acompañado**: dosis normal (C-DOSIS-2, C-RIR-1) y la nota «Pide a tu compañero que te ayude en las últimas repeticiones.» (sin la de C-AYUDA-2). La nota la pone y la cambia la app al validar (también si la IA pone la contraria), en «Cambiar por otro» y en el ejercicio suelto.
+
+**C-AYUDA-5 [Objetivo] [aprobada por Víctor el 01-12-2026]** **Epilepsia o anticoagulantes** (C-SALUD-0, «sin barra libre pesada sin ayudante»): sin acompañante, los ejercicios de C-AYUDA-1 se **excluyen** como dato de salud (las reglas no los eligen, la IA no los recibe en el catálogo, el validador los cambia con el motivo «con tu epilepsia, la barra libre pesada solo si entrenas con alguien que te ayude», también en «Mis sesiones», y el ejercicio suelto no se ofrece y dice por qué y dónde marcarlo). Acompañado, se permiten con C-AYUDA-4. La explicación lleva la nota de salud de cada caso.
+
+**C-AYUDA-6 [Objetivo] [aprobada por Víctor el 01-12-2026]** **Piscina con epilepsia**: «piscina solo acompañado» pasa de nota a regla. Sin acompañante **no se programa piscina**: el plan (reglas e IA) no la usa (si era el único lugar, el gimnasio del centro), el check-in y «Tu semana» no la ofrecen y lo dicen («Sin piscina: con epilepsia, solo si entrenas con alguien»), una sesión o un día del plan en la piscina pasa a otro de sus lugares con el motivo, la IA recibe sus lugares sin la piscina y un catálogo sin ejercicios del agua, y la natación suelta no se ofrece. Acompañado, la piscina vale con la nota «en la piscina, con tu acompañante cerca y el socorrista avisado, sin aguantar la respiración ni bucear».
+
+Excepciones: en **«Mis sesiones»** (C-MIA-1) la barra libre que la persona guardó se respeta (no se cambia por series pesadas: solo la nota de C-AYUDA-2 o C-AYUDA-4); C-AYUDA-5 y C-AYUDA-6 sí mandan, porque son datos de salud. En el **ejercicio suelto** (C-SUELTO-3) lo ha elegido la persona: se queda con su nota, salvo C-AYUDA-5 y C-AYUDA-6.

@@ -18,6 +18,7 @@ import { avisosConsulta, T8 } from './alarma.js';
 import { restriccionesSalud } from './salud.js';
 import { planDeLaSemana, diaElegido } from './plan.js';
 import { miaDe, miaComoDia } from './mias.js';
+import { piscinaVetada, lugarSinPiscina } from '../../reglas/ayudante.js';
 
 // Avisos del dolor de hoy: dolor nuevo sin lesión (C-LES-3), lesión nueva (T8, C-LES-2), peor que de costumbre
 // y consulta no urgente (T4, C-ALAR-2, C-DOLOR-5).
@@ -66,7 +67,12 @@ export function guardarDolorComoLesion(zona, dolor, fecha = hoyISO()) {
 // Devuelve { datos (para crearSesion), cambios [texto] }.
 export function ajustarAlCheckin(S, dia, ci) {
   const mia = miaDe(S, ci.mia);
-  const cambios = [];
+  const cambios = [], avisoLugar = [];
+  // C-AYUDA-6 · Con epilepsia y sin acompañante no se programa piscina: otro de sus lugares, y se dice por qué.
+  if (ci.lugar === 'piscina' && piscinaVetada(S)) {
+    ci = { ...ci, lugar: lugarSinPiscina(S) };
+    avisoLugar.push(`Hoy en ${minus(LUGARES[ci.lugar])} y no en la piscina: con epilepsia, la piscina solo si entrenas con alguien (Perfil › Mi entreno).`);
+  }
   const energia = +ci.energia || 3;
   const dolorHoy = ci.dolorHoy || {};
   const minutos = minutosSesion(ci.minutos);
@@ -79,7 +85,7 @@ export function ajustarAlCheckin(S, dia, ci) {
   // Dolor de hoy ≥ 7 (D2, C-DOLOR-4) o día «solo suave» por salud: plantilla fija, sin progresión ni IA.
   if (maxDolor >= 7 || salud.soloSuave) {
     const base = diaDolorAlto(S, { lugar: ci.lugar, minutos, dolorHoy }, { motivo: maxDolor >= 7 ? undefined : salud.soloSuave });
-    cambios.push(base.explicacion[0], ...avisosDolor(S, dolorHoy));
+    cambios.push(base.explicacion[0], ...avisoLugar, ...avisosDolor(S, dolorHoy));
     const v = validarSesion(S, base, ctxV);
     // Una sesión guardada no se salta la seguridad: hoy manda el día de dolor alto (o el suave por salud).
     const noMia = mia ? `Hoy no haces «${mia.nombre}»: ${maxDolor >= 7 ? 'con dolor de 7 o más toca la sesión suave del día de dolor alto' : 'por tus datos de salud hoy toca la sesión suave'}.` : '';
@@ -92,6 +98,7 @@ export function ajustarAlCheckin(S, dia, ci) {
   const tipoDe = d => (d && d.tipo) || 'fullA';
   // Petición concreta que las reglas entienden (con una sesión guardada no hay petición).
   let tipo = tipoDe(base);
+  cambios.push(...avisoLugar);
   const peticion = leerPeticion(mia ? '' : ci.peticion);
   if (peticion.tipo === 'torso') { tipo = 'torso'; cambios.push('Pides tren superior: hoy torso.'); }
   else if (peticion.tipo === 'pierna') { tipo = 'pierna'; cambios.push('Pides tren inferior: hoy pierna y glúteo.'); }

@@ -758,11 +758,12 @@ acciones({
       const yaHechas = viejo.dolorDurante ? 0 : viejo.sets.filter(z => z.hecha).length;
       const series = yaHechas ? Math.max(1, viejo.sets.length - yaHechas) : viejo.series;
       const d = ejercicioCambiado(estado(), viejo, n, contextoDia(estado(), { lugar: s.lugar, dolorHoy: dolorDeCambio(s, viejo) }));
-      const nuevo = crearEjercicio({ ...d, series: yaHechas ? series : d.series, nota });
+      // La nota del ayudante de la barra libre (C-AYUDA-2, C-AYUDA-4) va delante de «En lugar de…».
+      const nuevo = crearEjercicio({ ...d, series: yaHechas ? series : d.series, nota: [d.nota, nota].filter(Boolean).join(' ') });
       // Uno parado por dolor se queda (con su «dolor durante» apuntado) y el nuevo va detrás (C-DOLOR-6).
       // Si ya se había cambiado (el siguiente es su sustituto sin nada hecho), se cambia ese: no se van sumando.
       const sustituto = s.ejercicios[i + 1];
-      const yaCambiado = viejo.dolorDurante && sustituto && sustituto.nota === nota && !sustituto.sets.some(z => z.hecha);
+      const yaCambiado = viejo.dolorDurante && sustituto && String(sustituto.nota || '').endsWith(nota) && !sustituto.sets.some(z => z.hecha);
       if (yaCambiado) s.ejercicios[i + 1] = nuevo;
       else if (viejo.dolorDurante) s.ejercicios.splice(i + 1, 0, nuevo);
       else if (yaHechas) {
