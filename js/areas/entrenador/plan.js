@@ -85,11 +85,11 @@ export function ajustesPorTendencia(S) {
   // C-ANA-3 y C-ANA-4 · Cardio extra solo con datos suficientes, constancia ≥ 75 % y sin que la cintura baje.
   if (tiene(S, 'perder') && t.peso.suficiente && t.peso.noBaja) {
     if (t.cintura.baja) out.notas.push(`Tu peso no baja, pero la cintura sí (${es(t.cintura.cambio)} cm): vas bien, no cambio el cardio.`);
-    else if (t.constancia != null && t.constancia >= 75) { out.cardioExtra = 5; out.notas.push(`Tu peso no ha bajado en ${t.peso.dias} días (${t.peso.cambio >= 0 ? '+' : ''}${es(t.peso.cambio)} kg): subo 5 minutos el cardio. Revisa también la comida.`); }
+    else if (t.constancia != null && t.constancia >= 75) { out.cardioExtra = 5; out.notas.push(`Tu peso no ha bajado en ${t.peso.dias} días (${t.peso.cambio >= 0 ? '+' : ''}${es(t.peso.cambio)} kg): subo 5 minutos el cardio. Mira también la cintura: si baja, vas bien.`); }
     else out.notas.push('Tu peso no baja, pero antes de añadir cardio toca cumplir las sesiones previstas.');
   }
   // C-ANA-6 · Pérdida de más de un 1 % por semana durante 3 semanas.
-  if (t.perdidaRapida) out.notas.push('Estás bajando más de un 1 % de tu peso por semana: prioriza la fuerza y come algo más para no perder músculo.');
+  if (t.perdidaRapida) out.notas.push('Estás bajando más de un 1 % de tu peso por semana: a ese ritmo se suele perder músculo. Prioriza la fuerza y busca un ritmo más suave, de 0,5 a 1 % por semana.');
   const sube = t.dolor.filter(d => d.tendencia === 'sube');
   if (sube.length) { out.rehabExtra = true; out.notas.push(`El dolor de ${lista(sube.map(d => minus(d.nombre)))} ha subido estas dos semanas: más rehabilitación y menos carga en esa zona.`); }
   if (t.constancia != null && t.constancia < 50 && sesionesHechas(S).length >= 4) out.notas.push(`Estas 4 semanas has hecho ${es(t.sesionesPorSemana)} ${+t.sesionesPorSemana === 1 ? 'sesión' : 'sesiones'} por semana de ${S.perfil.disponibilidad.dias} previstas: mejor un plan realista que uno que no se cumple.`);
