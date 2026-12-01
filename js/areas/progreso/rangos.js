@@ -41,40 +41,48 @@ export function rangoGrasa(sexo, edad) {
   return f ? { lo: f[2], hi: f[3] } : { falta: 'edad-fuera' };
 }
 
-// Límite de la zona sana de cintura (cm) para una altura: por debajo de 0,5 × altura. null sin altura.
+// Límite de la zona sana de cintura (cm) para una altura: por debajo de 0,5 × altura, sin redondear (se compara
+// con el valor exacto, como el índice de analisis.js; solo se redondea al mostrarlo). null sin altura.
 export function rangoCintura(altura) {
   if (!altura) return null;
-  return { hi: r1(altura * ICH_SANO), alto: r1(altura * ICH_ALTO) };
+  return { hi: altura * ICH_SANO, alto: altura * ICH_ALTO };
 }
 
-// Rango de peso (kg, redondeado al kilo):
+// Rango de peso (kg, a la décima: lo que se enseña es lo que se compara):
 // - con grasa reciente y su rango: masa magra / (1 − grasa del rango), el peso con el que se estaría dentro del
 //   rango de grasa manteniendo la masa magra (base 'grasa');
 // - si no, IMC 18,5-24,9 con la altura (base 'imc');
 // - sin altura ni grasa útil: { falta: 'altura' }.
-// Al caer al IMC, `motivo` dice por qué: 'sin-grasa', 'grasa-vieja' o 'sin-rango-grasa'.
+// Al caer al IMC, `motivo` dice por qué: 'sin-grasa', 'sin-rango-grasa', 'grasa-vieja' (de más de 90 días antes del
+// último peso) o 'sin-peso-cerca' (grasa reciente, pero sin peso apuntado a ±14 días).
+// Por IMC, los extremos son los pesos (a la décima) con los que el IMC que se enseña (a la décima) queda en 18,5-24,9:
+// así el rango de peso y la fila del IMC nunca se contradicen.
 export function rangoPeso({ altura, grasa, rg, pesos = [] }) {
-  let motivo = grasa ? (rg && rg.lo != null ? 'grasa-vieja' : 'sin-rango-grasa') : 'sin-grasa';
+  let motivo = grasa ? (rg && rg.lo != null ? 'sin-peso-cerca' : 'sin-rango-grasa') : 'sin-grasa';
   if (grasa && rg && rg.lo != null && pesos.length) {
     const ultimo = pesos[pesos.length - 1];
     const reciente = new Date(grasa.fecha + 'T12:00') >= new Date(ultimo.fecha + 'T12:00') - GRASA_RECIENTE_DIAS * DIA;
     const ref = pesos.filter(p => dias(p.fecha, grasa.fecha) <= PESO_CERCA_DIAS).sort((a, b) => dias(a.fecha, grasa.fecha) - dias(b.fecha, grasa.fecha))[0];
+    if (!reciente) motivo = 'grasa-vieja';
     if (reciente && ref && grasa.v > 0 && grasa.v < 100) {
       const magra = ref.v * (1 - grasa.v / 100);
-      return { lo: Math.round(magra / (1 - rg.lo / 100)), hi: Math.round(magra / (1 - rg.hi / 100)), base: 'grasa', magra: r1(magra) };
+      return { lo: r1(magra / (1 - rg.lo / 100)), hi: r1(magra / (1 - rg.hi / 100)), base: 'grasa', magra: r1(magra) };
     }
   }
   if (altura) {
     const m2 = (altura / 100) ** 2;
-    return { lo: Math.round(IMC_SANO[0] * m2), hi: Math.round(IMC_SANO[1] * m2), base: 'imc', motivo };
+    const lo = Math.ceil((IMC_SANO[0] - 0.05) * m2 * 10 - 1e-9) / 10;
+    const hi = Math.floor((IMC_SANO[1] + 0.05) * m2 * 10 - 1e-9) / 10;
+    return { lo, hi, base: 'imc', motivo };
   }
   return { falta: 'altura', motivo };
 }
 
-// Dónde queda un valor frente a [lo, hi] (cualquiera de los dos puede faltar): { donde, cuanto } con cuanto ≥ 0.
+// Dónde queda un valor frente a [lo, hi] (cualquiera de los dos puede faltar): { donde, cuanto } con cuanto ≥ 0,1.
+// Si lo que sobra o falta, a la décima, es 0, cuenta como dentro (nunca «0 kg por encima»).
 export function posicion(v, lo, hi) {
-  if (lo != null && v < lo) return { donde: 'debajo', cuanto: r1(lo - v) };
-  if (hi != null && v > hi) return { donde: 'encima', cuanto: r1(v - hi) };
+  if (lo != null && r1(lo - v) > 0) return { donde: 'debajo', cuanto: r1(lo - v) };
+  if (hi != null && r1(v - hi) > 0) return { donde: 'encima', cuanto: r1(v - hi) };
   return { donde: 'dentro', cuanto: 0 };
 }
 
@@ -83,9 +91,9 @@ const puntos = n => `${es(n)} ${n === 1 ? 'punto' : 'puntos'}`;
 // Línea de «cuánto está fuera» bajo cada cifra. { texto, donde }.
 export function textoPeso(v, r) {
   const p = posicion(v, r.lo, r.hi);
-  const texto = p.donde === 'dentro' ? `Dentro del rango sano (${r.lo}-${r.hi} kg)`
-    : p.donde === 'encima' ? `${es(p.cuanto)} kg por encima del rango (hasta ${r.hi} kg)`
-      : `${es(p.cuanto)} kg por debajo del rango (desde ${r.lo} kg)`;
+  const texto = p.donde === 'dentro' ? `Dentro del rango sano (${es(r.lo)}-${es(r.hi)} kg)`
+    : p.donde === 'encima' ? `${es(p.cuanto)} kg por encima del rango (hasta ${es(r.hi)} kg)`
+      : `${es(p.cuanto)} kg por debajo del rango (desde ${es(r.lo)} kg)`;
   return { texto, donde: p.donde };
 }
 export function textoGrasa(v, r) {
@@ -110,15 +118,17 @@ export function textoFalta(que, sexo) {
   if (que === 'sexo') return 'Para ver tu rango de grasa falta tu sexo (Perfil › Mis datos).';
   if (que === 'edad') return 'Para ver tu rango de grasa falta tu año de nacimiento (Perfil › Mis datos).';
   if (que === 'edad-fuera') return 'El rango de grasa de referencia es para 20 a 79 años.';
-  const medidas = `cintura y cuello${sexo === 'm' ? ' y cadera' : sexo === 'h' ? '' : ' (y cadera, en mujeres)'}`;
-  if (que === 'imc') return `Rango según el IMC. Con mucho músculo el IMC engaña: apunta ${medidas} para calcularlo con tu % de grasa.`;
+  const medidas = sexo === 'm' ? 'cintura, cuello y cadera' : sexo === 'h' ? 'cintura y cuello' : 'cintura y cuello (y cadera, en mujeres)';
+  const sinSexo = sexo === 'm' || sexo === 'h' ? '' : ' indica tu sexo en Perfil › Mis datos y';
+  if (que === 'imc') return `Rango según el IMC. Con mucho músculo el IMC engaña:${sinSexo} apunta ${medidas} para calcularlo con tu % de grasa.`;
   if (que === 'grasa-vieja') return `Rango según el IMC: tu último % de grasa es de hace más de 3 meses. Apunta ${medidas} para afinarlo.`;
+  if (que === 'sin-peso-cerca') return `Rango según el IMC: apunta el peso el mismo día que ${medidas} para calcularlo con tu % de grasa.`;
   return '';
 }
 // Nota bajo el rango de peso: de dónde sale.
 function notaPeso(rp, rg, sexo) {
   if (rp.base === 'grasa') return 'Calculado con tu % de grasa: el peso con el que estarías en el rango sano de grasa manteniendo tu masa magra.';
-  if (rp.motivo === 'grasa-vieja') return textoFalta('grasa-vieja', sexo);
+  if (rp.motivo === 'grasa-vieja' || rp.motivo === 'sin-peso-cerca') return textoFalta(rp.motivo, sexo);
   if (rp.motivo === 'sin-rango-grasa') return `Rango según el IMC. ${textoFalta(rg.falta, sexo)}`;
   return textoFalta('imc', sexo);
 }

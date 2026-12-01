@@ -105,27 +105,35 @@ function hojaEjercicio(id) {
 }
 
 // ── Salud ──
+// Una medida de hace más de 90 días dice de cuándo es («de hace 4 meses»); si no, nada.
+function antiguedad(fecha) {
+  const dias = Math.floor((new Date(hoyISO() + 'T12:00') - new Date(String(fecha).slice(0, 10) + 'T12:00')) / 864e5);
+  if (!(dias > 90)) return '';
+  const meses = Math.floor(dias / 30.44);
+  return meses >= 12 ? 'de hace más de un año' : `de hace ${meses} meses`;
+}
 // Cada medida con su rango sano sombreado en el gráfico y una línea de cuánto se está fuera (C-ANA-8 a C-ANA-12):
 // cintura frente a la altura, % de grasa por sexo y edad y peso por masa magra (o por IMC). El IMC, solo en la lista.
 function seccionSalud(S) {
   const sa = salud(S), rs = rangosSalud(sa, S.perfil.datos || {});
   const ichTxt = { bien: 'saludable', aviso: 'riesgo aumentado', peligro: 'riesgo alto' };
   const t = sa.peso && sa.peso.tendencia;
-  const medida = ({ titulo, serie, ult, u, tend, rango, banda, falta }) => {
+  const medida = ({ titulo, serie, ult, u, tend, rango, banda, falta, conFuente = false }) => {
     const p = puntosFecha(serie);
     const estado = rango && rango.texto ? rango : null;
     const nota = falta ? textoFalta(falta, (S.perfil.datos || {}).sexo) : rango && rango.nota ? rango.nota : '';
     const fuente = ult.fuente === 'estimada' ? ' (estimado)' : '';
+    const vieja = antiguedad(ult.fecha);
     if (p.length >= 2) {
-      return linea({ titulo: titulo + fuente, cifra: es(ult.v), cifraTexto: `${u}${tend ? `, ${signo(tend.delta)} desde ${fechaCorta(tend.desde)}` : ''}`, unidad: u, valores: p.map(x => x.v), etiquetas: p.map(x => x.etiqueta), cab: 'Fecha', paso: 1, recorrido: 'las fechas', banda, estado, nota });
+      return linea({ titulo: titulo + fuente, cifra: es(ult.v), cifraTexto: `${u}${vieja ? `, ${vieja}` : tend ? `, ${signo(tend.delta)} desde ${fechaCorta(tend.desde)}` : ''}`, unidad: u, valores: p.map(x => x.v), etiquetas: p.map(x => x.etiqueta), cab: 'Fecha', paso: 1, recorrido: 'las fechas', banda, estado, nota, fuentes: conFuente ? p.map(x => x.fuente) : null });
     }
-    return cifraSola({ titulo: titulo + fuente, cifra: es(ult.v), unidad: u, estado, rango: banda ? banda.texto : '', nota });
+    return cifraSola({ titulo: titulo + fuente, cifra: es(ult.v), unidad: `${u}${vieja ? `, ${vieja}` : ''}`, estado, rango: banda ? banda.texto : '', nota });
   };
   const bloques = [];
   if (sa.peso) {
     const r = rs.peso;
     bloques.push(medida({ titulo: 'Peso', serie: sa.series.peso, ult: sa.peso, u: 'kg', tend: t, rango: r.falta ? null : r, falta: r.falta,
-      banda: r.falta ? null : { lo: r.lo, hi: r.hi, texto: `Rango sano: ${r.lo}-${r.hi} kg` } }));
+      banda: r.falta ? null : { lo: r.lo, hi: r.hi, texto: `Rango sano: ${es(r.lo)}-${es(r.hi)} kg` } }));
   }
   if (sa.cintura) {
     const r = rs.cintura;
@@ -134,7 +142,7 @@ function seccionSalud(S) {
   }
   if (sa.grasa) {
     const r = rs.grasa;
-    bloques.push(medida({ titulo: '% de grasa', serie: sa.series.grasa, ult: sa.grasa, u: '%', rango: r.falta ? null : r, falta: r.falta,
+    bloques.push(medida({ titulo: '% de grasa', serie: sa.series.grasa, ult: sa.grasa, u: '%', rango: r.falta ? null : r, falta: r.falta, conFuente: true,
       banda: r.falta ? null : { lo: r.lo, hi: r.hi, texto: `Rango sano: ${r.lo}-${r.hi} %` } }));
   }
   const hay = sa.peso || sa.cintura;
@@ -146,7 +154,7 @@ function seccionSalud(S) {
         ${rs.imc ? `<li><span>IMC</span><b class="cifra imc">${h(es(rs.imc.v))} <span class="texto-2">· OMS ${h(es(rs.imc.lo))}-${h(es(rs.imc.hi))}</span></b></li>` : ''}
       </ul>` : ''}
       ${t ? `<p class="lectura prog-lectura">${h(lecturaPeso(S, t))}</p>` : ''}`
-    : '<p class="texto-2">Apunta peso y cintura cada una o dos semanas, por la mañana y en ayunas. Con eso se ve si la comida y el entrenamiento van en la dirección de tus objetivos.</p>'}
+    : '<p class="texto-2">Apunta peso y cintura cada una o dos semanas, por la mañana y en ayunas. Con eso se ve si vas en la dirección de tus objetivos.</p>'}
     ${hay ? '<p class="meta">Rangos: cintura por debajo de la mitad de la altura (NICE, 2022); % de grasa por sexo y edad (Gallagher y otros, 2000); IMC sano de la OMS, 18,5-24,9. Son referencias para adultos, no un diagnóstico.</p>' : ''}
     <div class="bloque-fila bloque"><span class="pequeno">Cardio, últimos 7 días</span><b class="cifra pequeno">${+sa.cardio} de ${+sa.cardioObjetivo} min</b></div>
     <div class="barra-cardio" role="img" aria-label="${+sa.cardio} de ${+sa.cardioObjetivo} minutos de cardio en los últimos 7 días"><i data-v="${cardioV.toFixed(3)}"></i></div>

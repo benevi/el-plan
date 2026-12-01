@@ -9,17 +9,18 @@ import { h, es, ICONOS, plural } from '../../nucleo/ui.js';
 const num = n => es(n, 1);
 let uid = 0;
 
-function tabla(etqs, vals, cab, unidad, rango = '') {
-  return `<details class="ver-tabla"><summary>Ver como tabla</summary><table class="tabla-datos">${rango ? `<caption>${h(rango)}</caption>` : ''}<thead><tr><th scope="col">${h(cab)}</th><th scope="col">${h(unidad)}</th></tr></thead>
-    <tbody>${vals.map((v, i) => `<tr><td>${h(etqs[i])}</td><td>${v == null ? '—' : h(num(v))}</td></tr>`).join('')}</tbody></table></details>`;
+// fuentes (opcional): «apuntado» / «estimado» de cada valor, en una columna más.
+function tabla(etqs, vals, cab, unidad, rango = '', fuentes = null) {
+  return `<details class="ver-tabla"><summary>Ver como tabla</summary><table class="tabla-datos">${rango ? `<caption>${h(rango)}</caption>` : ''}<thead><tr><th scope="col">${h(cab)}</th><th scope="col">${h(unidad)}</th>${fuentes ? '<th scope="col">Cómo</th>' : ''}</tr></thead>
+    <tbody>${vals.map((v, i) => `<tr><td>${h(etqs[i])}</td><td>${v == null ? '—' : h(num(v))}</td>${fuentes ? `<td>${h(fuentes[i])}</td>` : ''}</tr>`).join('')}</tbody></table></details>`;
 }
 
 // Puntos del gráfico: cada uno con sus datos en data-* para la burbuja.
 function puntos(xs, ys, etiquetas, textos) {
   return `<g class="g-puntos">${xs.map((x, i) => `<circle class="g-foco" data-x="${x.toFixed(1)}" data-y="${ys[i].toFixed(1)}" data-t="${h(etiquetas[i])}" data-v="${h(textos[i])}" cx="${x.toFixed(1)}" cy="${ys[i].toFixed(1)}" r="7" hidden/>`).join('')}</g>`;
 }
-const atributosSvg = (id, titulo, etiquetas, textos, paso = 'los puntos', rango = '') =>
-  `tabindex="0" role="img" aria-label="${h(`${titulo}: de ${textos[0]} (${etiquetas[0]}) a ${textos[textos.length - 1]} (${etiquetas[etiquetas.length - 1]}).${rango ? ` ${rango}.` : ''} Flechas para recorrer ${paso}.`)}"`;
+const atributosSvg = (id, titulo, etiquetas, textos, paso = 'los puntos', rango = '', extra = '') =>
+  `tabindex="0" role="img" aria-label="${h(`${titulo}: de ${textos[0]} (${etiquetas[0]}) a ${textos[textos.length - 1]} (${etiquetas[etiquetas.length - 1]}).${rango ? ` ${rango}.` : ''}${extra ? ` ${extra}.` : ''} Flechas para recorrer ${paso}.`)}"`;
 const cabecera = (id, titulo, cifra, cifraTexto) => `<p class="grafico-titulo" id="${id}">${h(titulo)}</p>
     ${cifra != null ? `<p class="grafico-cifra"><b>${h(cifra)}</b><span>${h(cifraTexto)}</span></p>` : ''}`;
 // Línea de estado bajo la cifra («Dentro del rango sano (80-92 kg)», «2,5 kg por encima del rango…»). donde:
@@ -31,8 +32,10 @@ const leyenda = texto => `<p class="g-leyenda"><i class="g-muestra" aria-hidden=
 // Línea con área suave y el último punto marcado. valores: números (≥ 2).
 // banda: { lo, hi, texto } dibuja el rango sano sombreado detrás de la línea (lo o hi pueden faltar: la banda llega
 // hasta el borde del eje). La escala del eje incluye los bordes de la banda para que se vea aunque los datos estén
-// fuera; con banda no se pinta el área bajo la línea, para que la banda se lea. estado y nota: la línea de «cuánto está fuera» bajo la cifra (estadoRango).
-export function linea({ titulo, cifra = null, cifraTexto = '', unidad, valores, etiquetas, cab = 'Fecha', paso = 2.5, ancho = 320, recorrido = 'las fechas', banda = null, estado = null, nota = '' }) {
+// fuera; con banda no se pinta el área bajo la línea, para que la banda se lea.
+// fuentes: 'apuntada' | 'estimada' de cada valor (el % de grasa): punto relleno si es apuntado, hueco si es estimado,
+// con leyenda, columna en la tabla, en la burbuja y en el texto alternativo (no depende del color). estado y nota: la línea de «cuánto está fuera» bajo la cifra (estadoRango).
+export function linea({ titulo, cifra = null, cifraTexto = '', unidad, valores, etiquetas, cab = 'Fecha', paso = 2.5, ancho = 320, recorrido = 'las fechas', banda = null, estado = null, nota = '', fuentes = null }) {
   const W = ancho, H = ancho < 240 ? 110 : 140, iz = 34, de = 10, ar = 12, ab = 22;
   const bordes = banda ? [banda.lo, banda.hi].filter(v => v != null && Number.isFinite(+v)).map(Number) : [];
   // Con la banda abierta por un lado (la cintura: solo «menos de»), se enseña al menos 3 pasos de ella.
@@ -47,9 +50,12 @@ export function linea({ titulo, cifra = null, cifraTexto = '', unidad, valores, 
   const d = pts.map(([x, y], i) => `${i ? 'L' : 'M'}${x.toFixed(1)} ${y.toFixed(1)}`).join(' ');
   const marcas = [min, (min + max) / 2, max];
   const id = `g${++uid}`;
-  const textos = valores.map(v => `${num(v)} ${unidad}`);
+  const tipos = Array.isArray(fuentes) && fuentes.length === valores.length ? fuentes.map(f => (f === 'estimada' ? 'estimado' : 'apuntado')) : null;
+  const textos = valores.map((v, i) => `${num(v)} ${unidad}${tipos ? ` (${tipos[i]})` : ''}`);
   const ult = pts[pts.length - 1];
   const rango = banda && banda.texto ? banda.texto : '';
+  const nAp = tipos ? tipos.filter(t => t === 'apuntado').length : 0;
+  const resumenTipos = tipos ? `Puntos rellenos, apuntados (${nAp}); huecos, estimados con las medidas (${tipos.length - nAp})` : '';
   const yb = v => Math.max(ar, Math.min(H - ab, Y(v)));
   const bandaSvg = bordes.length ? (() => {
     const arriba = banda.hi != null ? yb(+banda.hi) : ar, abajo = banda.lo != null ? yb(+banda.lo) : H - ab;
@@ -58,21 +64,23 @@ export function linea({ titulo, cifra = null, cifraTexto = '', unidad, valores, 
   return `<div class="grafico" data-grafico${bordes.length ? ' data-banda' : ''}>
     ${cabecera(id, titulo, cifra, cifraTexto)}
     ${estadoRango(estado, '')}
-    <svg viewBox="0 0 ${W} ${H}" ${atributosSvg(id, titulo, etiquetas, textos, recorrido, rango)}>
+    <svg viewBox="0 0 ${W} ${H}" ${atributosSvg(id, titulo, etiquetas, textos, recorrido, rango, resumenTipos)}>
       ${bandaSvg}
       ${marcas.map(m => `<line class="g-rejilla" x1="${iz}" x2="${W - de}" y1="${Y(m).toFixed(1)}" y2="${Y(m).toFixed(1)}"/><text class="g-eje" x="${iz - 6}" y="${(Y(m) + 4).toFixed(1)}" text-anchor="end">${h(num(m))}</text>`).join('')}
       <text class="g-eje" x="${X(0)}" y="${H - 4}" text-anchor="start">${h(etiquetas[0])}</text>
       <text class="g-eje" x="${X(valores.length - 1)}" y="${H - 4}" text-anchor="end">${h(etiquetas[etiquetas.length - 1])}</text>
       ${bordes.length ? '' : `<path class="g-area" d="${d} L${X(valores.length - 1).toFixed(1)} ${Y(min).toFixed(1)} L${iz} ${Y(min).toFixed(1)} Z"/>`}
       <path class="g-linea" d="${d}"/>
-      <circle class="g-punto" cx="${ult[0].toFixed(1)}" cy="${ult[1].toFixed(1)}" r="4"/>
+      ${tipos ? `<g aria-hidden="true">${pts.map(([x, y], i) => `<circle class="g-punto g-punto--${tipos[i]}" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${i === pts.length - 1 ? 4 : 3}"/>`).join('')}</g>`
+    : `<circle class="g-punto" cx="${ult[0].toFixed(1)}" cy="${ult[1].toFixed(1)}" r="4"/>`}
       <line class="g-guia" x1="0" x2="0" y1="${ar}" y2="${H - ab}" hidden/>
       ${puntos(pts.map(p => p[0]), pts.map(p => p[1]), etiquetas, textos)}
     </svg>
+    ${tipos ? `<p class="g-leyenda g-leyenda--tipos"><span><i class="g-tipo g-tipo--apuntado" aria-hidden="true"></i>apuntado</span><span aria-hidden="true">·</span><span><i class="g-tipo g-tipo--estimado" aria-hidden="true"></i>estimado</span></p>` : ''}
     ${rango ? leyenda(rango) : ''}${nota ? `<p class="grafico-nota">${h(nota)}</p>` : ''}
     <p class="solo-lector" id="${id}-r" aria-live="polite"></p>
     <div class="burbuja" hidden></div>
-    ${tabla(etiquetas, valores, cab, unidad, rango)}
+    ${tabla(etiquetas, valores, cab, unidad, rango, tipos)}
   </div>`;
 }
 

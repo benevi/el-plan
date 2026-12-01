@@ -74,8 +74,10 @@ export function fuerza(S, semanas = 12) {
 // Índice cintura/altura (< 0,5 saludable; 0,5-0,6 riesgo aumentado; ≥ 0,6 riesgo alto; C-ANA-8), % de grasa (apuntado o
 // estimado con la fórmula de la Marina de EE. UU. si hay cuello, cintura, cadera y altura), tendencia del peso,
 // minutos de cardio frente a los 150 semanales que recomienda la OMS, y evolución del dolor.
+// Sin sexo en el perfil no se estima (cada sexo tiene su fórmula; antes se usaba la de hombre).
 export function grasaMarina(sexo, altura, cuello, cintura, cadera) {
   if (!altura || !cuello || !cintura) return null;
+  if (!['h', 'hombre', 'm', 'mujer'].includes(sexo)) return null;
   const L = Math.log10;
   if (sexo === 'm' || sexo === 'mujer') { if (!cadera || cintura + cadera - cuello <= 0) return null; return r1(495 / (1.29579 - 0.35004 * L(cintura + cadera - cuello) + 0.221 * L(altura)) - 450); }
   if (cintura - cuello <= 0) return null;
@@ -123,8 +125,11 @@ export function salud(S) {
   const altura = +d.altura || null;
   const ult = k => { const s = serieMedida(S, k); return s.length ? s[s.length - 1] : null; };
   const cin = ult('cintura'), peso = ult('peso');
-  const ich = altura && cin ? Math.round(cin.v / altura * 100) / 100 : null;
-  const ichNivel = ich == null ? null : ich < 0.5 ? 'bien' : ich < 0.6 ? 'aviso' : 'peligro';
+  // El nivel se mira con el índice sin redondear (C-ANA-8) y la cifra se trunca a 2 decimales, así nunca se
+  // contradicen (87,5 cm con 176 cm es 0,497: «0,49 saludable», no «0,5 riesgo aumentado»).
+  const ichExacto = altura && cin ? cin.v / altura : null;
+  const ich = ichExacto == null ? null : Math.floor(ichExacto * 100 + 1e-9) / 100;
+  const ichNivel = ich == null ? null : ich < 0.5 ? 'bien' : ich < 0.6 ? 'aviso' : 'peligro'; // truncado: igual que sin redondear
   // % de grasa por fecha: la apuntada ese día o, si no, la estimada con las medidas de ese día. La de la cifra es la
   // más reciente de las dos (antes ganaba siempre la apuntada aunque fuera más vieja).
   const serieGrasa = serieDeGrasa(S, d.sexo, altura);
@@ -148,16 +153,16 @@ export function lecturaPeso(S, t) {
   if (!t || t.pctSemana == null) return '';
   const obj = S.perfil.objetivos || [], x = t.pctSemana;
   if (obj.includes('perder')) {
-    if (x <= -1.2) return 'Bajas muy rápido: más de un 1 % por semana suele llevarse músculo. Come algo más.';
+    if (x <= -1.2) return 'Bajas muy rápido: más de un 1 % por semana suele llevarse músculo. Mejor un ritmo más suave, sin aflojar la fuerza.';
     if (x <= -0.25) return 'Buen ritmo para perder grasa sin perder músculo.';
-    if (x < 0.25) return 'Peso estable. Si la cintura baja, vas bien; si no, toca ajustar la comida.';
-    return 'El peso sube y tu objetivo es perder grasa: revisa la comida de estas semanas.';
+    if (x < 0.25) return 'Peso estable. Si la cintura baja, vas bien: mira la cintura, no solo la báscula.';
+    return 'El peso sube y tu objetivo es perder grasa: fíjate en si la cintura también sube en las próximas medidas.';
   }
   if (obj.includes('musculo')) {
     if (x > 0.6) return 'Subes rápido: por encima de 0,5 % por semana se gana más grasa que músculo.';
     if (x >= 0.1) return 'Buen ritmo para ganar músculo.';
-    if (x > -0.25) return 'Peso estable. Para ganar músculo suele hacer falta comer un poco más.';
-    return 'Estás bajando de peso y tu objetivo es ganar músculo: come más.';
+    if (x > -0.25) return 'Peso estable. Al ganar músculo el peso suele subir despacio, hasta un 0,5 % por semana.';
+    return 'Estás bajando de peso y tu objetivo es ganar músculo: vigila que no bajen los kilos de tus ejercicios.';
   }
   return Math.abs(x) < 0.3 ? 'Peso estable.' : x < 0 ? 'Tu peso baja.' : 'Tu peso sube.';
 }
@@ -242,7 +247,7 @@ export function sesionesPorMes(S, n = 12, ahora = new Date()) {
 
 // Puntos para una línea: los `max` últimos, con su etiqueta de fecha (para la burbuja y la tabla).
 export function puntosFecha(serie, max = 12) {
-  return serie.slice(-max).map(p => ({ v: r1(p.v), etiqueta: etiquetaDia(new Date(String(p.fecha).slice(0, 10) + 'T12:00')) }));
+  return serie.slice(-max).map(p => ({ v: r1(p.v), etiqueta: etiquetaDia(new Date(String(p.fecha).slice(0, 10) + 'T12:00')), ...(p.fuente ? { fuente: p.fuente } : {}) }));
 }
 
 // Dolor de una zona por mes (media de lo apuntado después de entrenar y en el día a día), solo los meses con
