@@ -9,7 +9,7 @@ import { ex, riesgo, hayMaterial, EJERCICIOS, ZONAS, fasesDe, dosisRehab, notaRe
 import { LUGARES, MUSCULOS, OBJETIVOS } from '../../datos/constantes.js';
 import { semanaISO } from '../../nucleo/modelo.js';
 import { restriccionesSalud } from './salud.js';
-import { acompañado, pideAyudante, esPesada, conNotaAyudante } from '../../reglas/ayudante.js';
+import { acompañado, pideAyudante, esPesada, conNotaAyudante, BARRA_CON_AYUDANTE } from '../../reglas/ayudante.js';
 import { validarSesion, problemasSesion } from './validar.js';
 
 // ── Plantillas de día: huecos por músculo principal, del más importante al menos ──
@@ -684,16 +684,19 @@ export function elegirPrincipales(S, ctx, op) {
     const c = ctx.pool.filter(e => valePrincipal(S, e, ctx, m) && !elegidos.includes(e) && !excluir.includes(e.id)
       && Object.keys(ctx.bandas).every(z => !(e.r || {})[z] || conRiesgo(z) < 2)); // C-DOSIS-4: como mucho 2 con r por zona
     const nivelOk = c.filter(e => e.niv <= ctx.nivel || ctx.lugar === 'piscina'); // C-DOSIS-10
-    // C-AYUDA-3 · Sin nadie que ayude, para series pesadas mejor otro del mismo músculo que la barra libre que pide
-    // ayudante. Con la dosis de primer ejercicio: el orden final (multiarticulares primero) puede ponerlo ahí.
-    const pesadaSinAyuda = e => !acompañado(S) && pideAyudante(e.id) && esPesada((rango(dosis(S, e, 0, ctx.lugar).reps) || {}).lo);
-    const seguras = nivelOk.filter(e => !pesadaSinAyuda(e));
-    if (seguras.length) return seguras;
     if (nivelOk.length) return nivelOk;
     // Uno de nivel superior solo si no hay NINGUNO de su nivel para ese músculo aquí (C-DOSIS-10, D-B): si ya
     // se ha elegido el de su nivel, el hueco se queda vacío (S19).
     if (ctx.pool.some(e => e.niv <= ctx.nivel && valePrincipal(S, e, ctx, m))) return [];
     return c.filter(e => e.niv === Math.min(...c.map(x => x.niv)));
+  };
+  // C-AYUDA-3 · Sin nadie que ayude, en series pesadas la barra libre que pide ayudante cede su sitio a su
+  // alternativa segura (la primera de su lista que vale hoy); si ninguna vale, se queda (con la nota de C-AYUDA-2).
+  // Con la dosis de primer ejercicio: el orden final (multiarticulares primero) puede ponerla ahí.
+  const altSinAyuda = e => {
+    if (acompañado(S) || !pideAyudante(e.id) || !esPesada((rango(dosis(S, e, 0, ctx.lugar).reps) || {}).lo)) return null;
+    return BARRA_CON_AYUDANTE[e.id].alternativas.map(id => ctx.pool.find(a => a.id === id)).find(a => a && !elegidos.includes(a) && !excluir.includes(a.id)
+      && a.niv <= Math.max(ctx.nivel, e.niv) && valePrincipal(S, a, ctx) && Object.keys(ctx.bandas).every(z => !(a.r || {})[z] || conRiesgo(z) < 2)) || null;
   };
   const maximo = op.maximo || 9;
   for (let i = 0; i < huecos.length * 2 && elegidos.length < maximo; i++) {
@@ -703,7 +706,8 @@ export function elegirPrincipales(S, ctx, op) {
     const nota = e => preferencia(an, e.id) + extraBase(m, e.id) - (usados[e.id] || 0) * 6 + (elegidos.length < 2 ? (e.s || []).length * 1.5 : 0)
       + (riesgoHoy(e, ctx.niveles, ctx.bandas) === 'precaucion' ? -3 : 0) + (e.t === 'reps' || ctx.lugar === 'piscina' ? 1 : 0)
       - (carga[e.m[0]] && carga[e.m[0]].estado === 'cargado' ? 4 : 0) + ((e.id.length * 7 + k * 13) % 5) / 10;
-    const e = c.sort((a, b) => nota(b) - nota(a) || a.id.localeCompare(b.id))[0];
+    const e0 = c.sort((a, b) => nota(b) - nota(a) || a.id.localeCompare(b.id))[0];
+    const e = altSinAyuda(e0) || e0;
     const d = dosis(S, e, elegidos.length, ctx.lugar);
     const t = tiempoEj({ ...d, id: e.id });
     if (elegidos.length >= 3 && gastado + t > op.presupuesto) break;

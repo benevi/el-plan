@@ -13,12 +13,12 @@ import { nivelesZona, ex, ZONAS } from '../../reglas/catalogo.js';
 import { LUGARES, MUSCULOS } from '../../datos/constantes.js';
 import { riesgoHoy, montarDia, tiempoSesion, lista, minus, frase, dosis, tipoParaLugar, bandasHoy, maxDolorHoy, nombreZona, contextoDia, valePrincipal, permitidoBase, minutosSesion, calentamientoDe, vueltaDe } from './dia.js';
 import { diaDolorAlto } from './dolor-alto.js';
-import { validarSesion, esUltimoRecurso, topeMinutos } from './validar.js';
+import { validarSesion, esUltimoRecurso, topeMinutos, LUGAR_TXT } from './validar.js';
 import { avisosConsulta, T8 } from './alarma.js';
 import { restriccionesSalud } from './salud.js';
 import { planDeLaSemana, diaElegido } from './plan.js';
 import { miaDe, miaComoDia } from './mias.js';
-import { piscinaVetada, lugarSinPiscina } from '../../reglas/ayudante.js';
+import { piscinaVetada, lugarSinPiscina, miaVetada } from '../../reglas/ayudante.js';
 
 // Avisos del dolor de hoy: dolor nuevo sin lesión (C-LES-3), lesión nueva (T8, C-LES-2), peor que de costumbre
 // y consulta no urgente (T4, C-ALAR-2, C-DOLOR-5).
@@ -66,12 +66,20 @@ export function guardarDolorComoLesion(zona, dolor, fecha = hoyISO()) {
 // no se rehace por lugar ni se rellena por tiempo; lo que no valga hoy lo cambia el validador y lo explica.
 // Devuelve { datos (para crearSesion), cambios [texto] }.
 export function ajustarAlCheckin(S, dia, ci) {
-  const mia = miaDe(S, ci.mia);
+  let mia = miaDe(S, ci.mia);
   const cambios = [], avisoLugar = [];
+  // C-AYUDA-6 · Una de «Mis sesiones» de piscina con epilepsia y sin acompañante no se hace: la del plan (o la de las
+  // reglas) en otro lugar, y se dice (en el gimnasio se quedaría sin principales: C-MIA-1 no la rellena).
+  if (miaVetada(S, mia)) {
+    const lugar = lugarSinPiscina(S);
+    avisoLugar.push(`Hoy no haces «${mia.nombre}»: es en la piscina, y con epilepsia la piscina solo si entrenas con alguien. Te preparo ${dia ? 'el día de tu plan' : 'una sesión'} en ${LUGAR_TXT[lugar] || minus(LUGARES[lugar])}.`);
+    ci = { ...ci, mia: null, lugar: ci.lugar === 'piscina' ? lugar : ci.lugar };
+    mia = null;
+  }
   // C-AYUDA-6 · Con epilepsia y sin acompañante no se programa piscina: otro de sus lugares, y se dice por qué.
   if (ci.lugar === 'piscina' && piscinaVetada(S)) {
     ci = { ...ci, lugar: lugarSinPiscina(S) };
-    avisoLugar.push(`Hoy en ${minus(LUGARES[ci.lugar])} y no en la piscina: con epilepsia, la piscina solo si entrenas con alguien (Perfil › Mi entreno).`);
+    avisoLugar.push(`Hoy en ${LUGAR_TXT[ci.lugar] || minus(LUGARES[ci.lugar])} y no en la piscina: con epilepsia, la piscina solo si entrenas con alguien (Perfil › Mi entreno).`);
   }
   const energia = +ci.energia || 3;
   const dolorHoy = ci.dolorHoy || {};
@@ -105,7 +113,7 @@ export function ajustarAlCheckin(S, dia, ci) {
   // Cambio de lugar: con la plantilla del destino (piscina ↔ seco, C-PISC-1).
   const tipoHoy = tipoParaLugar(tipo, ci.lugar);
   if (!mia && (!base || ci.lugar !== base.lugar || tipoHoy !== tipoDe(base))) {
-    if (base && ci.lugar !== base.lugar) cambios.push(`Hoy entrenas en ${minus(LUGARES[ci.lugar])} en vez de ${minus(LUGARES[base.lugar])}: ${(ci.lugar === 'piscina') !== (base.lugar === 'piscina') ? 'sesión de ese lugar' : 'misma idea, con lo que hay allí'}.`);
+    if (base && ci.lugar !== base.lugar && !avisoLugar.length) cambios.push(`Hoy entrenas en ${minus(LUGARES[ci.lugar])} en vez de ${minus(LUGARES[base.lugar])}: ${(ci.lugar === 'piscina') !== (base.lugar === 'piscina') ? 'sesión de ese lugar' : 'misma idea, con lo que hay allí'}.`);
     const mismoMedio = base && (base.lugar === 'piscina') === (ci.lugar === 'piscina');
     const huecos = mismoMedio && tipoHoy === tipoDe(base) && ci.lugar !== 'piscina' ? base.ejercicios.filter(x => x.rol === 'principal' && ex(x.id)).map(x => ex(x.id).m[0]) : null;
     base = montarDia(S, { lugar: ci.lugar, minutos, tipo: tipoHoy, huecos: huecos && huecos.length >= 3 ? huecos : null, dolorHoy, energia, k: diaSemana() });

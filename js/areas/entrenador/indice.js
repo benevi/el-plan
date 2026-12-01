@@ -14,7 +14,7 @@ import { LUGARES, DIAS, DIAS_CORTOS, MUSCULOS, NIVELES } from '../../datos/const
 import { ZONAS, ex } from '../../reglas/catalogo.js';
 import { analizarEjercicios, medidorNivel, tendencias } from '../../reglas/contexto.js';
 import { sesionesHechas } from '../../reglas/progresion.js';
-import { lugaresPosibles, piscinaVetada, lugarSinPiscina } from '../../reglas/ayudante.js';
+import { lugaresPosibles, piscinaVetada, lugarSinPiscina, miaVetada, motivoMiaVetada, lugarEfectivo } from '../../reglas/ayudante.js';
 import {
   crearSesionHoy, crearPlanSemana, planDeLaSemana, planDeHoy, estadoDias, siguientePendiente, reorganizar, noPuedoHoy,
   previaCheckin, diasPorDefecto, tiempoSesion, diaElegido, preguntaAntes, sinEntrenarHoy, SEÑALES, SEÑALES_CORTAS, T2, DESDE, misSesiones, miaDe,
@@ -88,10 +88,11 @@ function hojaCheckin({ arriba = false } = {}) {
   const panel = abrirHoja(`<h2>Antes de empezar</h2>
     ${enLinea() ? '' : `<p class="red ci-red" role="status">${ICONOS.sinred}Sin conexión: la prepara la app con sus reglas</p>`}
     <p class="ci-intro">${mia ? `Haces <b>${h(mia.nombre)}</b>${dia && ci.ocuparDia ? `, que cuenta como el día «${h(dia.nombre)}» de tu plan` : ''}. Dime cómo estás y la ajusto a hoy.`
-    : dia ? `Toca <b>${h(dia.nombre)}</b> en ${h(minus(LUGARES[dia.lugar]))}. Dime cómo estás y lo ajusto.` : 'Hoy no hay día en tu plan. Te preparo una sesión con lo que te falta esta semana.'}</p>
+    : dia ? `Toca <b>${h(dia.nombre)}</b> en ${h(minus(lugarDia(S, dia)))}. Dime cómo estás y lo ajusto.` : 'Hoy no hay día en tu plan. Te preparo una sesión con lo que te falta esta semana.'}</p>
     ${mias.length ? `<div class="grupo mis-sesiones-ci"><p class="grupo-et" id="ci-g-que">Qué sesión</p><div class="chips" role="group" aria-labelledby="ci-g-que">
       ${chip(!mia, dia ? 'La de mi plan' : 'La que me prepares', 'data-act="entrenador.ciMia" data-v=""')}
-      ${mias.map(m => chip(mia && mia.id === m.id, m.nombre, `data-act="entrenador.ciMia" data-v="${h(m.id)}"`)).join('')}</div>
+      ${mias.map(m => (miaVetada(S, m) ? chip(false, m.nombre, `disabled aria-disabled="true" aria-describedby="ci-mia-no-${h(m.id)}"`) : chip(mia && mia.id === m.id, m.nombre, `data-act="entrenador.ciMia" data-v="${h(m.id)}"`))).join('')}</div>
+      ${mias.filter(m => miaVetada(S, m)).map(m => `<p class="ayuda" id="ci-mia-no-${h(m.id)}" data-mia-no>${h(motivoMiaVetada(m))}</p>`).join('')}
       ${mia && dia ? `<div class="chips">${casilla('entrenador.ciOcupar', ci.ocuparDia, `Cuenta como el día «${h(dia.nombre)}» del plan`)}</div>` : ''}</div>` : ''}
     <div class="grupo"><p class="grupo-et" id="ci-g-lugar">Dónde</p>${segmento('ci-g-lugar', lugaresCi(S, mia).map(l => [l, LUGARES[l]]), ci.lugar, v => `data-act="entrenador.ci" data-k="lugar" data-v="${h(v)}"`)}${avisoSinPiscina(S)}</div>
     <div class="grupo"><p class="grupo-et" id="ci-g-min">Tiempo <small>minutos</small></p>${segmento('ci-g-min', opcionesMin(ci.minutos).map(m => [m, String(m)]), ci.minutos, v => `data-act="entrenador.ci" data-k="minutos" data-v="${+v}" aria-label="${+v} minutos"`)}</div>
@@ -209,6 +210,12 @@ export function abrirCheckin(diaPlan = null, op = {}) {
   hojaCheckin({ arriba: true });
 }
 // Lugares del check-in: los del perfil y, con una de «Mis sesiones», también el suyo (PR 16).
+// El lugar de un día del plan tal como se hará (C-AYUDA-6: un plan de antes de marcar la epilepsia o de quitar el
+// acompañante puede traer piscina), con el porqué si cambia.
+export const lugarDia = (S, d) => {
+  const l = lugarEfectivo(S, d.lugar);
+  return l === d.lugar ? LUGARES[d.lugar] || '' : `${LUGARES[l]} (sin piscina: con epilepsia, solo si entrenas con alguien)`;
+};
 // Sin la piscina si con epilepsia no hay acompañante (C-AYUDA-6), y se dice por qué.
 const lugaresCi = (S, mia) => lugaresPosibles(S, mia && LUGARES[mia.lugar] && !S.perfil.lugares.includes(mia.lugar) ? [...S.perfil.lugares, mia.lugar] : S.perfil.lugares);
 const avisoSinPiscina = S => (piscinaVetada(S) && S.perfil.lugares.includes('piscina') ? '<p class="ayuda" data-sin-piscina>Sin piscina: con epilepsia, solo si entrenas con alguien (márcalo en Perfil › Mi entreno).</p>' : '');
@@ -216,7 +223,7 @@ const avisoSinPiscina = S => (piscinaVetada(S) && S.perfil.lugares.includes('pis
 // Elegir (o dejar) una de «Mis sesiones» en el check-in: su lugar y su tiempo; sin petición ni IA.
 // Lo de antes (lugar, minutos, petición, IA) se aparta y vuelve al dejarla («La de mi plan»).
 function elegirMia(S, id) {
-  const m = miaDe(S, id);
+  const m0 = miaDe(S, id), m = miaVetada(S, m0) ? null : m0; // C-AYUDA-6: la de piscina, no
   if (!m) {
     if (ci.antesMia) Object.assign(ci, ci.antesMia);
     // Vuelve a «La de mi plan»: ya no se sustituye la sesión preparada (la sustitución era por la mía).
@@ -401,7 +408,7 @@ export function tarjetaPlan(S) {
     ${ultimoCambio ? `<p class="plan-cambio">${h(ultimoCambio.texto)}</p>` : ''}
     <ul class="lista dias-plan">${dias.map(d => `<li class="${d.estado === 'saltado' || d.estado === 'hecho' ? 'apagada' : ''}">
       <button type="button" class="fila" data-act="entrenador.verDia" data-v="${+d.diaSemana}">
-        <span class="grow"><b>${h(DIAS[d.diaSemana])}: ${h(d.nombre)}</b><span>${h(LUGARES[d.lugar])}, ${plural(d.ejercicios.length, 'ejercicio', 'ejercicios')}, unos ${minutosDe(d)} min</span></span>
+        <span class="grow"><b>${h(DIAS[d.diaSemana])}: ${h(d.nombre)}</b><span>${h(lugarDia(S, d))}, ${plural(d.ejercicios.length, 'ejercicio', 'ejercicios')}, unos ${minutosDe(d)} min</span></span>
         ${etiquetaDia(d) ? `<span class="estado-dia estado-dia--${h(d.estado)}">${d.estado === 'hecho' ? ICONOS.check : d.estado === 'saltado' || d.estado === 'noPuedo' ? ICONOS.x : ''}${etiquetaDia(d)}</span>` : ''}${ICONOS.sig}</button></li>`).join('')}</ul>
     <details class="tecnica"><summary>Por qué esta semana</summary>
       ${p.criterios ? `<p class="tecnica-texto">${h(p.criterios)}</p>` : ''}${p.progresion ? `<p class="tecnica-texto"><b>Progresión:</b> ${h(p.progresion)}</p>` : ''}
@@ -415,7 +422,7 @@ function hojaDia(n) {
   const S = estado(), d = estadoDias(S).find(x => x.diaSemana === n); if (!d) return;
   const fila = x => { const e = ex(x.id); return e ? `<li><b>${h(e.n)}</b> <span class="texto-2">${+x.series} × ${h(x.reps)}${x.rol === 'rehab' ? ', rehabilitación' : x.rol === 'cardio' ? ', cardio' : ''}</span>${x.nota ? `<br><small>${h(x.nota)}</small>` : ''}</li>` : ''; };
   abrirHoja(`<h2>${h(DIAS[n])}: ${h(d.nombre)}</h2>
-    <p class="hoja-texto">${h(LUGARES[d.lugar])}, unos ${minutosDe(d)} min${d.foco ? '. ' + h(focoTexto(d.foco)) : ''}.</p>
+    <p class="hoja-texto">${h(lugarDia(S, d))}, unos ${minutosDe(d)} min${d.foco ? '. ' + h(focoTexto(d.foco)) : ''}.</p>
     ${d.explicacion.length ? `<p class="porque porque-linea">${ICONOS.ia}<span>${h(d.explicacion[0])}</span></p>` : ''}
     <h3>Calentamiento</h3><ul class="lista-dia">${d.calentamiento.map(t => `<li>${h(t.nombre)} <span class="texto-2">${h(t.duracion || '')}</span></li>`).join('')}</ul>
     <h3>Trabajo</h3><ul class="lista-dia">${d.ejercicios.map(fila).join('')}</ul>

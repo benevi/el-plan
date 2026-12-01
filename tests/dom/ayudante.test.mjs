@@ -4,7 +4,7 @@
 // no ofrecen la piscina y dicen por qué.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { estadoBase } from '../ayuda/comun.mjs';
+import { estadoBase, semanaRef } from '../ayuda/comun.mjs';
 import { montar } from '../ayuda/dom.mjs';
 
 const a = await montar({ ls: { pipos4: estadoBase() }, hash: 'perfil' });
@@ -32,7 +32,7 @@ test('Perfil › Mi entreno: el interruptor dice para qué sirve, con su ayuda, 
   const c = $('[data-cambio="perfil.acompañado"]');
   assert.equal(c.closest('label').textContent.trim(), 'Entreno con alguien que puede ayudarme');
   assert.equal(c.getAttribute('aria-describedby'), 'p-acomp-ayuda');
-  assert.equal($('#p-acomp-ayuda').textContent, 'Con barra libre pesada te deja ir más cerca del fallo con su ayuda; sin nadie, la app deja margen y te propone alternativas seguras.');
+  assert.equal($('#p-acomp-ayuda').textContent, 'Si alguien puede ayudarte con la barra libre pesada, la app te deja trabajar con la dosis normal; sin nadie, deja margen y propone alternativas seguras.');
   assert.equal(c.checked, false);
   cambiar(c, true); await a.tic();
   assert.equal(a.estado.estado().perfil.acompañado, true);
@@ -118,4 +118,35 @@ test('«Tu semana» con epilepsia: sin acompañante no ofrece la piscina y lo di
   await reiniciar(conPerfil({ lugares: ['gym', 'piscina'], nadar25: true, salud: { epilepsia: true }, acompañado: true }));
   assert.deepEqual(await abrirSemana(), ['gym', 'piscina']);
   assert.equal($('.hoja [data-sin-piscina]'), null);
+});
+
+// ── Revisión del PR #62 ──
+const hoyDS = new Date().getDay() || 7;
+const conPiscinaHoy = p => {
+  const b = conPerfil(p);
+  b.plan = { semana: semanaRef(new Date()), creado: new Date().toISOString(), fuente: 'reglas', resumen: '', criterios: '', progresion: '', hechos: {},
+    dias: [{ diaSemana: hoyDS, nombre: 'Piscina', foco: '', lugar: 'piscina', minutos: 45, tipo: 'piscina', explicacion: [], calentamiento: [], ejercicios: [{ id: 'crol', rol: 'principal', series: 4, reps: '25 m', descanso: 30, nota: '' }], vuelta: [] }] };
+  b.misSesiones = [{ id: 'm1', nombre: 'Agua', lugar: 'piscina', minutos: 45, creada: '2026-11-01T10:00:00.000Z', ejercicios: [{ id: 'crol', rol: 'principal', series: 4, reps: '25 m', descanso: 30 }] }];
+  return b;
+};
+test('revisión #62: con epilepsia y sin acompañante, «Agua» (piscina) sale desactivada con el motivo en Hoy y en el check-in, y el día de piscina dice dónde se hará', async () => {
+  await reiniciar(conPiscinaHoy({ lugares: ['gym', 'piscina'], nadar25: true, salud: { epilepsia: true } }));
+  const fila = $('.mis-sesiones-hoy [data-mia-no="m1"]');
+  assert.ok(fila && fila.disabled, 'desactivada');
+  assert.match(fila.textContent, /«Agua» es en la piscina: con epilepsia, solo si entrenas con alguien\./);
+  assert.equal($('.mis-sesiones-hoy [data-act="entrenador.prepararMia"][data-v="m1"]'), null);
+  assert.ok($('.mis-sesiones-hoy [data-act="hoy.editarMia"][data-v="m1"]'), 'se puede editar');
+  assert.match($('.hoy-tarjeta').textContent, /Gimnasio \(sin piscina: con epilepsia, solo si entrenas con alguien\)/);
+  assert.match($('.plan-semana').textContent, /Gimnasio \(sin piscina/);
+  await abrirCheckin();
+  assert.match($('.ci-intro').textContent, /en gimnasio \(sin piscina/);
+  const chip = $$('.hoja.checkin .mis-sesiones-ci .chip').find(c => /Agua/.test(c.textContent));
+  assert.ok(chip && chip.disabled && !chip.dataset.act, 'chip desactivado');
+  assert.match($('.hoja.checkin [data-mia-no]').textContent, /«Agua» es en la piscina/);
+  // Acompañado: normal.
+  await reiniciar(conPiscinaHoy({ lugares: ['gym', 'piscina'], nadar25: true, salud: { epilepsia: true }, acompañado: true }));
+  assert.equal($('.mis-sesiones-hoy [data-mia-no="m1"]'), null);
+  assert.ok($('.mis-sesiones-hoy [data-act="entrenador.prepararMia"][data-v="m1"]'));
+  assert.doesNotMatch($('.hoy-tarjeta').textContent, /sin piscina/);
+  assert.ok(!a.pantallaRota());
 });

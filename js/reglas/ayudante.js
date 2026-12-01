@@ -12,6 +12,10 @@
 export const acompañado = S => !!(S && S.perfil && S.perfil.acompañado);
 
 const NOTA_RACK = 'Sin ayudante: deja 2 repeticiones de margen y usa los topes de seguridad del rack.';
+// Si la nota ya pide más margen (recuperación 3, descarga 4, con precaución 3), sin el «deja 2» (C-AYUDA-2).
+const NOTA_RACK_CORTA = 'Sin ayudante: usa los topes de seguridad del rack.';
+const NOTA_FRANCES = 'Sin ayudante: deja 2 repeticiones de margen y, si una no sale, baja la barra hacia el pecho, nunca hacia la cara.';
+const NOTA_FRANCES_CORTA = 'Sin ayudante: si una no sale, baja la barra hacia el pecho, nunca hacia la cara.';
 export const NOTA_CON_AYUDANTE = 'Pide a tu compañero que te ayude en las últimas repeticiones.';
 
 // C-AYUDA-1 · Los de barra libre en los que una repetición fallada te deja atrapado bajo la barra (sobre el pecho,
@@ -19,25 +23,32 @@ export const NOTA_CON_AYUDANTE = 'Pide a tu compañero que te ayude en las últi
 // queda en la cadera), los buenos días (un ayudante no los salva: se hacen siempre lejos del fallo) ni la
 // sentadilla en Smith (lleva sus topes). Alternativas: las equivalentes seguras, en orden de preferencia.
 export const BARRA_CON_AYUDANTE = {
-  'press-banca-barra': { sin: NOTA_RACK, alternativas: ['press-banca-mancuernas', 'press-pecho-maquina'] },
-  'sentadilla-barra': { sin: NOTA_RACK, alternativas: ['sentadilla-smith', 'prensa-piernas', 'sentadilla-goblet'] },
-  'press-frances': { sin: 'Sin ayudante: deja 2 repeticiones de margen y, si una no sale, baja la barra hacia el pecho, nunca hacia la cara.', alternativas: ['extension-triceps-polea', 'triceps-maquina'] },
+  'press-banca-barra': { sin: NOTA_RACK, corta: NOTA_RACK_CORTA, alternativas: ['press-banca-mancuernas', 'press-pecho-maquina'] },
+  'sentadilla-barra': { sin: NOTA_RACK, corta: NOTA_RACK_CORTA, alternativas: ['sentadilla-smith', 'prensa-piernas', 'sentadilla-goblet'] },
+  'press-frances': { sin: NOTA_FRANCES, corta: NOTA_FRANCES_CORTA, alternativas: ['extension-triceps-polea', 'triceps-maquina'] },
 };
 export const pideAyudante = id => Object.prototype.hasOwnProperty.call(BARRA_CON_AYUDANTE, String(id));
 // C-AYUDA-3 · Serie pesada: el número más bajo del rango es 6 o menos (4-6, 3-6, 5-6, 6-8).
 export const SERIE_PESADA = 6;
 export const esPesada = lo => +lo > 0 && +lo <= SERIE_PESADA;
 
-// La nota que toca (C-AYUDA-2, C-AYUDA-4) y la nota de un ejercicio con ella delante y sin la contraria.
-export const notaAyudante = (S, id) => (!pideAyudante(id) ? '' : acompañado(S) ? NOTA_CON_AYUDANTE : BARRA_CON_AYUDANTE[id].sin);
-const TODAS = [NOTA_CON_AYUDANTE, ...new Set(Object.values(BARRA_CON_AYUDANTE).map(b => b.sin))];
+// La nota que toca (C-AYUDA-2, C-AYUDA-4) y la nota de un ejercicio con ella delante y sin la contraria. Sin
+// acompañante, si el resto de la nota ya pide 3 o más de margen, la corta (sin «deja 2», que la contradiría).
+const TODAS = [NOTA_CON_AYUDANTE, ...new Set(Object.values(BARRA_CON_AYUDANTE).flatMap(b => [b.sin, b.corta]))];
 export const sinNotasAyudante = t => TODAS.reduce((n, x) => n.split(x).join(' '), String(t || '')).replace(/\s+/g, ' ').trim();
+const MAS_MARGEN = /\b[3-9] (?:repeticiones )?de margen/;
+export function notaAyudante(S, id, resto = '') {
+  if (!pideAyudante(id)) return '';
+  if (acompañado(S)) return NOTA_CON_AYUDANTE;
+  return MAS_MARGEN.test(sinNotasAyudante(resto)) ? BARRA_CON_AYUDANTE[id].corta : BARRA_CON_AYUDANTE[id].sin;
+}
 export function conNotaAyudante(S, x) {
   if (!x || !pideAyudante(x.id)) return x;
-  x.nota = `${notaAyudante(S, x.id)} ${sinNotasAyudante(x.nota)}`.trim().slice(0, 300);
+  const resto = sinNotasAyudante(x.nota);
+  x.nota = `${notaAyudante(S, x.id, resto)} ${resto}`.trim().slice(0, 300);
   return x;
 }
-export const tieneNotaAyudante = (S, x) => !pideAyudante(x && x.id) || String((x && x.nota) || '').includes(notaAyudante(S, x.id));
+export const tieneNotaAyudante = (S, x) => !pideAyudante(x && x.id) || String((x && x.nota) || '').includes(notaAyudante(S, x.id, x.nota));
 
 // C-AYUDA-6 · Piscina con epilepsia: solo acompañado.
 export const piscinaVetada = S => !!(((S && S.perfil) || {}).salud || {}).epilepsia && !acompañado(S);
@@ -50,3 +61,10 @@ export function lugaresPosibles(S, lugares) {
   const sin = l.filter(x => x !== 'piscina');
   return sin.length ? sin : [lugarSinPiscina(S)];
 }
+// Una de «Mis sesiones» de piscina con epilepsia y sin acompañante no se puede hacer (C-AYUDA-6): en el gimnasio se
+// quedaría sin principales, porque una sesión guardada no se rellena (C-MIA-1). Se enseña desactivada con el motivo.
+export const miaVetada = (S, m) => !!m && m.lugar === 'piscina' && piscinaVetada(S);
+export const motivoMiaVetada = m => `«${(m && m.nombre) || ''}» es en la piscina: con epilepsia, solo si entrenas con alguien.`;
+// El lugar en el que de verdad se hará un día del plan hecho antes de marcar la epilepsia o de quitar el acompañante
+// (Hoy, la semana y el check-in lo enseñan así; el check-in y el validador lo cambian igual, C-AYUDA-6).
+export const lugarEfectivo = (S, l) => (l === 'piscina' && piscinaVetada(S) ? lugarSinPiscina(S) : l);

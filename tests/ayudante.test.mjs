@@ -327,3 +327,73 @@ test('C-AYUDA: la clave del perfil sigue siendo `acompañado` (forma de pipos4) 
   assert.deepEqual(ay.lugaresPosibles(nuevoS({ lugares: ['casa', 'piscina'], salud: { epilepsia: true } }), ['casa', 'piscina']), ['casa']);
   assert.equal(ay.esPesada(6), true); assert.equal(ay.esPesada(7), false); assert.equal(ay.esPesada(0), false);
 });
+
+// ── Revisión del PR #62 ──
+const nombres = s => s.ejercicios.map(x => ex(x.id).n.toLowerCase());
+test('revisión #62, 1: el cambio por la alternativa va antes del calentamiento y del tiempo; validar dos veces no cambia nada', () => {
+  for (const minutos of [30, 60, 90]) {
+    const S = fuerte();
+    const ia = { ejercicios: [E('remo-barra', { reps: '6-8' }), E('press-banca-barra'), E('sentadilla-barra')], calentamiento: [], vuelta: [] };
+    const v = validar(S, ia, { minutos });
+    assert.ok(v.valida, `${minutos}: ${ent.problemasSesion(S, v.sesion, { lugar: 'gym', minutos }).join()}`);
+    const presentes = nombres(v.sesion);
+    // Ni la aproximación ni la superserie nombran un ejercicio que ya no está.
+    const textos = [...v.sesion.calentamiento.map(t => `${t.nombre} ${t.detalle}`), ...v.sesion.ejercicios.map(x => x.nota || '')].join(' ').toLowerCase();
+    assert.ok(!/press de banca con barra|sentadilla con barra/.test(textos.replace(/hoy en lugar de (press de banca|sentadilla) con barra/g, '')), `${minutos}: ${textos}`);
+    v.sesion.ejercicios.forEach(x => { const m = /En superserie con ([^:]+):/.exec(x.nota || ''); if (m) assert.ok(presentes.includes(m[1]), m[1]); });
+    // La segunda vez, como la valida la app (de la IA no se fía el texto del último recurso, IA-2).
+    const v2 = validar(S, v.sesion, { minutos, origen: 'plan' });
+    assert.deepEqual(v2.sesion.ejercicios, v.sesion.ejercicios, `${minutos} min`);
+    assert.deepEqual(v2.sesion.calentamiento, v.sesion.calentamiento, `${minutos} min`);
+    assert.ok(!v2.cambios.some(c => /cambio|ayud/.test(c)), v2.cambios.join(' | '));
+  }
+});
+
+test('revisión #62, 2: una de «Mis sesiones» de piscina con epilepsia y sin acompañante no se hace; se prepara otra en el gimnasio y se dice', async () => {
+  const S = nuevoS({ objetivos: ['natacion'], nivel: 2, lugares: ['gym', 'piscina'], nadar25: true, salud: { epilepsia: true } });
+  const mia = { id: 'm1', nombre: 'Agua', lugar: 'piscina', minutos: 45, creada: '2026-11-01T10:00:00.000Z', ejercicios: [{ id: 'crol', rol: 'principal', series: 6, reps: '25 m', descanso: 30 }, { id: 'aquajogging', rol: 'cardio', series: 1, reps: '15 min', descanso: 0 }] };
+  est.cambiar(X => { X.misSesiones = [mia]; }, 'perfil');
+  assert.equal(ay.miaVetada(est.estado(), mia), true);
+  assert.equal(ay.motivoMiaVetada(mia), '«Agua» es en la piscina: con epilepsia, solo si entrenas con alguien.');
+  const { sesion } = await ent.crearSesionHoy({ lugar: 'piscina', minutos: 45, energia: 3, dolorHoy: {}, peticion: '', mia: 'm1' });
+  assert.equal(sesion.lugar, 'gym');
+  assert.ok(!sesion.origen || sesion.origen.tipo !== 'mia');
+  assert.ok(principales(sesion).length >= 3, 'no se queda casi vacía');
+  assert.ok(sesion.explicacion.some(t => /Hoy no haces «Agua»: es en la piscina, y con epilepsia la piscina solo si entrenas con alguien\. Te preparo una sesión en el gimnasio\./.test(t)), sesion.explicacion.join(' | '));
+  assert.equal(sesion.explicacion.filter(t => /piscina/.test(t) && /check-in/.test(t)).length, 1, 'el motivo, una vez');
+  // Acompañado, sí se hace.
+  nuevoS({ objetivos: ['natacion'], nivel: 2, lugares: ['gym', 'piscina'], nadar25: true, salud: { epilepsia: true }, acompañado: true });
+  est.cambiar(X => { X.misSesiones = [mia]; }, 'perfil');
+  const r2 = await ent.crearSesionHoy({ lugar: 'piscina', minutos: 45, energia: 3, dolorHoy: {}, peticion: '', mia: 'm1' });
+  assert.equal(r2.sesion.lugar, 'piscina');
+  assert.deepEqual(r2.sesion.origen, { tipo: 'mia', id: 'm1' });
+  assert.ok(S);
+});
+
+test('revisión #62, 3: las reglas solo quitan la barra libre pesada si una de sus alternativas vale ese día; si no, se queda con la nota', () => {
+  const S = fuerte({ gustos: { 'press-banca-barra': 'gusta', 'press-banca-mancuernas': 'rechazo', 'press-pecho-maquina': 'rechazo' } });
+  const d = ent.montarDia(S, { lugar: 'gym', minutos: 90, tipo: 'torso' });
+  const b = de(d, 'press-banca-barra');
+  assert.ok(b, d.ejercicios.map(x => x.id).join());
+  assert.ok(b.nota.startsWith(SIN), b.nota);
+  assert.deepEqual(ent.problemasSesion(S, d, { lugar: 'gym', minutos: 90 }), []);
+});
+
+test('revisión #62, 4: con otra nota de más margen (precaución, recuperación, descarga), sin el «deja 2»; los textos del lugar llevan artículo', async () => {
+  const S = fuerte({ lesiones: [{ id: 'l1', zona: 'muñeca', dolor: 2, activa: true, desde: '2026-01-10', tipo: 'recurrente' }] });
+  const v = validar(S, { ejercicios: [E('press-banca-barra', { reps: '8-10' }), E('jalon-pecho', { reps: '8-12' }), E('prensa-piernas', { reps: '8-12' })] }, { dolorHoy: { 'muñeca': 2 } });
+  const b = de(v.sesion, 'press-banca-barra');
+  assert.ok(b, v.sesion.ejercicios.map(x => x.id).join());
+  assert.match(b.nota, /3 repeticiones de margen/);
+  assert.ok(b.nota.startsWith('Sin ayudante: usa los topes de seguridad del rack.'), b.nota);
+  assert.doesNotMatch(b.nota, /deja 2/);
+  assert.ok(v.valida);
+  assert.equal(ay.notaAyudante(fuerte(), 'press-frances', 'Semana de descarga: deja 4 repeticiones de margen.'), 'Sin ayudante: si una no sale, baja la barra hacia el pecho, nunca hacia la cara.');
+  assert.equal(ay.notaAyudante(fuerte(), 'press-frances', 'Básico.'), SIN_FRANCES);
+  // Cambio de lugar con artículo y una sola vez.
+  nuevoS({ objetivos: ['salud'], nivel: 2, lugares: ['gym', 'piscina'], nadar25: true, salud: { epilepsia: true } });
+  const plan = { semana: '2026-W47', creado: new Date().toISOString(), fuente: 'reglas', dias: [{ diaSemana: 3, nombre: 'Piscina', foco: '', lugar: 'piscina', minutos: 45, tipo: 'piscina', explicacion: ['x'], calentamiento: [], ejercicios: [E('crol', { reps: '25 m' })], vuelta: [] }], hechos: {} };
+  const { datos } = ent.ajustarAlCheckin(est.estado(), plan.dias[0], { lugar: 'piscina', minutos: 45, energia: 3, dolorHoy: {}, peticion: '' });
+  const sobreLugar = datos.explicacion.filter(t => /piscina/.test(t) && /^Por tu check-in/.test(t));
+  assert.deepEqual(sobreLugar, ['Por tu check-in: Hoy en el gimnasio y no en la piscina: con epilepsia, la piscina solo si entrenas con alguien (Perfil › Mi entreno).']);
+});

@@ -21,8 +21,9 @@
 //     aislamientos ≥ 8 (≥ 12 en hombro, C-DOSIS-3), descanso mínimo (C-PAUSA-1), kg nulo sin historial (C-PROG-1).
 //  7. Calentamiento (≥ 2 tareas con nombre, C-CAL-2) y vuelta (≥ 2 tareas y un estiramiento, C-VUELTA-1),
 //     cada tarea con id válida para el lugar y el dolor (C-EST-4).
-//  9. Barra libre que pide ayudante (C-AYUDA-1 a 4): sin acompañante, en series pesadas, su alternativa segura si la
-//     hay (no en «Mis sesiones», C-MIA-1); y siempre su nota (margen de 2 sin ayudante, o pedir ayuda).
+//  9. Barra libre que pide ayudante (C-AYUDA-1 a 4): tras la dosis (antes del calentamiento y del tiempo), sin
+//     acompañante y en series pesadas, su alternativa segura si la hay (no en «Mis sesiones», C-MIA-1); al final,
+//     siempre su nota (margen de 2 sin ayudante, o pedir ayuda).
 //  Antes de todo, la piscina con epilepsia y sin acompañante pasa a otro lugar (C-AYUDA-6).
 //  8. Tiempo ≤ pedido (C-TIEMPO-1, decisión de Víctor del 23-11-2026) con el orden de C-TIEMPO-2, incluido el último recurso (decisión 8).
 //     Tras quitar la fuerza, 1 principal que no cargue la zona si quedan 4 min o más (C-TIEMPO-5, decisión A del 24-11-2026).
@@ -53,7 +54,7 @@ export const NOTA_SIN_NIVEL = 'Aquí no hay otro de tu nivel para este músculo:
 export const esUltimoRecurso = t => /\(último recurso\)|no caben tu cardio/.test(String(t));
 // Negación justo delante de «a tope», «sprint»… (C-CARDIO-4): «nunca », «sin », «nada de ir », «no vayas »; nada en medio.
 const NEGADO_JUSTO_ANTES = /\b(?:nunca|sin|nada de|no)\s+(?:(?:ir|vayas|hacer|hagas|llegar|llegues)\s+)?$/;
-const LUGAR_TXT = { gym: 'el gimnasio', casa: 'casa', calle: 'la calle', piscina: 'la piscina' };
+export const LUGAR_TXT = { gym: 'el gimnasio', casa: 'casa', calle: 'la calle', piscina: 'la piscina' };
 
 // Zonas en las que un ejercicio va «con precaución» hoy: r=1 en una zona en B0-B1 (C-DOSIS-4).
 const zonasPrecaucion = (e, ctx) => (riesgoHoy(e, ctx.niveles, ctx.bandas) === 'precaucion' ? Object.keys(ctx.bandas).filter(z => (e.r || {})[z] === 1 && ctx.bandas[z].banda <= 1) : []);
@@ -525,6 +526,10 @@ export function validarSesion(S, sesion, ctxIn = {}) {
     delete x.zona;
   });
 
+  // 9a. Barra libre que pide ayudante (C-AYUDA-3): con la dosis ya puesta y antes del calentamiento (su aproximación
+  // es la del primer compuesto que queda) y del ajuste de tiempo (la superserie nombra lo que de verdad va).
+  cambiarSinAyudante(S, ejs, ctx, cambios, { mia: !!ctxIn.mia || !!(s.origen && s.origen.tipo === 'mia') });
+
   // 7. Calentamiento y vuelta a la calma: tareas válidas, ≥ 2 tareas y un estiramiento en la vuelta.
   const principales = () => ejs.filter(x => x.rol === 'principal').map(x => ex(x.id));
   const tareaValida = t => t && typeof t === 'object' && (t.nombre == null || typeof t.nombre === 'string') && (t.nombre || (t.id && ex(t.id)));
@@ -644,8 +649,8 @@ export function validarSesion(S, sesion, ctxIn = {}) {
     const m = minDe(cardioDespues.reps);
     s.explicacion = s.explicacion.map(t => String(t).replace(/^Cardio de \d+ min:/, `Cardio de ${m} min más el suave del calentamiento y la vuelta:`).replace(/\b\d+ min de cardio\b/, `${m} min de cardio`));
   }
-  // 9. Barra libre que pide ayudante (C-AYUDA-1 a 4), al final: ni el tiempo ni la superserie le quitan la nota.
-  ayudante(S, s, ctx, cambios, { mia: !!ctxIn.mia || !!(s.origen && s.origen.tipo === 'mia') });
+  // 9b. La nota de la barra libre que pide ayudante (C-AYUDA-2, C-AYUDA-4), al final: ni el tiempo ni la superserie se la quitan.
+  s.ejercicios.forEach(x => { if (x.rol === 'principal') conNotaAyudante(S, x); });
   sincronizarDosis(s);
   // El margen depende de que queden principales (el último recurso sin fuerza los quita).
   if (!s.ejercicios.some(x => x.rol === 'principal')) { const fuera = notas.filter(n => /de margen en cada serie/.test(n)); s.explicacion = s.explicacion.filter(t => !fuera.includes(t)); notas = notas.filter(n => !fuera.includes(n)); }
@@ -659,23 +664,19 @@ export function alternativaAyudante(S, ctx, e, ejs = []) {
   const b = BARRA_CON_AYUDANTE[e && e.id]; if (!b) return null;
   return b.alternativas.map(ex).find(a => a && !ejs.some(y => y && y.id === a.id) && permitidoBase(S, a, ctx) && valePrincipal(S, a, ctx) && a.niv <= Math.max(ctx.nivel, e.niv)) || null;
 }
-// C-AYUDA-2 a 4 · Sin acompañante, una serie pesada (rango que baja de 7) de la barra libre que pide ayudante pasa a
-// su alternativa segura si la hay (en «Mis sesiones», no: C-MIA-1, se queda con la nota); y la que queda lleva su
-// nota: «Sin ayudante: deja 2 repeticiones de margen…» o «Pide a tu compañero que te ayude…».
-function ayudante(S, s, ctx, cambios, { mia = false } = {}) {
-  const solo = !acompañado(S);
-  s.ejercicios.forEach(x => {
+// C-AYUDA-3 · Sin acompañante, una serie pesada (rango que baja de 7) de la barra libre que pide ayudante pasa a su
+// alternativa segura si la hay (en «Mis sesiones», no: C-MIA-1, se queda con la nota de C-AYUDA-2).
+function cambiarSinAyudante(S, ejs, ctx, cambios, { mia = false } = {}) {
+  if (acompañado(S) || mia) return;
+  ejs.forEach(x => {
     if (x.rol !== 'principal' || !pideAyudante(x.id)) return;
     const e = ex(x.id), r = rango(x.reps);
-    const alt = solo && !mia && r && esPesada(r.lo) ? alternativaAyudante(S, ctx, e, s.ejercicios) : null;
-    if (alt) {
-      cambios.push(`cambio ${nombre(e)} por ${nombre(alt)}: son series pesadas (${x.reps}) y entrenas sin nadie que te ayude`);
-      x.id = alt.id; delete x.kg;
-      x.nota = `Hoy en lugar de ${nombre(e)}: series pesadas sin nadie que te ayude. ${sinNotasAyudante(x.nota)}`.trim().slice(0, 300);
-      conPrecaucion(S, x, ctx, cambios);
-      return;
-    }
-    conNotaAyudante(S, x);
+    const alt = r && esPesada(r.lo) ? alternativaAyudante(S, ctx, e, ejs) : null;
+    if (!alt) return;
+    cambios.push(`cambio ${nombre(e)} por ${nombre(alt)}: son series pesadas (${x.reps}) y entrenas sin nadie que te ayude`);
+    x.id = alt.id; delete x.kg;
+    x.nota = `Hoy en lugar de ${nombre(e)}: series pesadas sin nadie que te ayude. ${sinNotasAyudante(x.nota)}`.trim().slice(0, 300);
+    conPrecaucion(S, x, ctx, cambios);
   });
 }
 
