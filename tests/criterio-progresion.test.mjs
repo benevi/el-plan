@@ -430,7 +430,10 @@ test('C-ANA-6: perder más de un 1 % por semana durante 3 semanas da el aviso de
   const S = nuevoS({ objetivos: ['perder'] });
   S.medidas = [[24, 90], [17, 88.5], [8, 86.5], [1, 85.5]].map(([d, p]) => ({ fecha: dia(d), peso: p }));
   assert.equal(ctx.tendencias(S).perdidaRapida, true);
-  assert.ok(ctxPlan().ajustesPorTendencia(S).notas.some(n => /prioriza la fuerza/.test(n)));
+  const notas = ctxPlan().ajustesPorTendencia(S).notas;
+  assert.ok(notas.some(n => /prioriza la fuerza/i.test(n)));
+  // Decisión 26 (01-12-2026): sin comida ni dietas
+  assert.doesNotMatch(notas.join(' '), /comid|\bcome\b|comer|dieta|calor[ií]a|aliment/i);
 });
 
 test('C-ANA-7: la primera semana de uso no cuenta como incumplida', () => {

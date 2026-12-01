@@ -126,7 +126,27 @@ test('cintura/altura e IMC en el borde no se contradicen con las líneas de cint
 test('un % de grasa de hace más de 90 días dice de cuándo es', async () => {
   await ver({ sexo: 'h', altura: 178, nacimiento: String(año - 41) }, [{ fecha: hace(130), peso: 85, cintura: 92, cuello: 40 }, { fecha: hace(2), peso: 84, cintura: 91 }]);
   assert.match(graficoDe('% de grasa').querySelector('.grafico-cifra').textContent, /de hace 4 meses/);
-  assert.match(graficoDe('Peso').textContent, /hace más de 3 meses/);
+  assert.match(graficoDe('Peso').textContent, /de más de 3 meses antes que tu último peso/);
+});
+
+test('antigüedad: a los 91 días dice «más de 3 meses», igual que la nota del peso', async () => {
+  await ver({ sexo: 'h', altura: 178, nacimiento: String(año - 41) }, [{ fecha: hace(91), peso: 85, cintura: 92, cuello: 40 }, { fecha: hace(0), peso: 84, cintura: 91 }]);
+  assert.match(graficoDe('% de grasa').querySelector('.grafico-cifra').textContent, /de hace más de 3 meses/);
+  assert.match(graficoDe('Peso').textContent, /de más de 3 meses antes que tu último peso/);
+  const I = await import(modulo('js/areas/progreso/indice.js'));
+  assert.equal(I.antiguedad(hace(90)), '');
+  for (const d of [91, 100, 121]) assert.equal(I.antiguedad(hace(d)), 'de hace más de 3 meses', String(d));
+  assert.equal(I.antiguedad(hace(122)), 'de hace 4 meses');
+  assert.equal(I.antiguedad(hace(400)), 'de hace más de un año');
+});
+
+test('cintura con un límite que no cabe en una décima (175,9 cm): «hasta 87,9 cm», sin contradicción', async () => {
+  await ver({ sexo: 'h', altura: 175.9, nacimiento: String(año - 41) }, [{ fecha: hace(20), cintura: 88.5 }, { fecha: hace(2), cintura: 87.96 }]);
+  const c = graficoDe('Cintura');
+  assert.equal(c.querySelector('.grafico-estado').textContent, 'Te sobran 0,1 cm para la zona sana (hasta 87,9 cm)');
+  assert.match(c.querySelector('.g-leyenda').textContent, /Zona sana: hasta 87,9 cm/);
+  await ver({ sexo: 'h', altura: 175.9, nacimiento: String(año - 41) }, [{ fecha: hace(20), cintura: 88 }, { fecha: hace(2), cintura: 87.9 }]);
+  assert.equal(graficoDe('Cintura').querySelector('.grafico-estado').textContent, 'Dentro de la zona sana (hasta 87,9 cm)');
 });
 
 test('toda la sección Salud, sin comida ni dietas (en todos los casos de lectura del peso)', async () => {

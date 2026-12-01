@@ -14,7 +14,7 @@ import { medidorNivel } from '../../reglas/contexto.js';
 import { estadoDias } from '../entrenador/plan.js';
 import { constancia, fuerza, salud, lecturaPeso, dolor, constanciaSemanas, rachaSemanas, sesionesPorMes, puntosFecha, dolorPorMes } from './analisis.js';
 import { linea, barras, vasos, activar, cifraSola } from './graficos.js';
-import { rangosSalud, textoFalta } from './rangos.js';
+import { rangosSalud, textoFalta, limiteCintura } from './rangos.js';
 import { cuenta, listaY } from '../perfil/controles.js';
 
 // [clave, nombre, unidad, se ve sin abrir «Más medidas», mínimo, máximo]. Fuera de esos márgenes es un error al
@@ -105,12 +105,13 @@ function hojaEjercicio(id) {
 }
 
 // ── Salud ──
-// Una medida de hace más de 90 días dice de cuándo es («de hace 4 meses»); si no, nada.
-function antiguedad(fecha) {
+// Una medida de hace más de 90 días (desde hoy) dice de cuándo es («de hace 4 meses»); si no, nada. Exportada para las pruebas.
+export function antiguedad(fecha) {
   const dias = Math.floor((new Date(hoyISO() + 'T12:00') - new Date(String(fecha).slice(0, 10) + 'T12:00')) / 864e5);
   if (!(dias > 90)) return '';
   const meses = Math.floor(dias / 30.44);
-  return meses >= 12 ? 'de hace más de un año' : `de hace ${meses} meses`;
+  // De 91 a 121 días, «más de 3 meses», como la nota del peso (nunca «2 meses» con más de 90 días).
+  return meses >= 12 ? 'de hace más de un año' : meses <= 3 ? 'de hace más de 3 meses' : `de hace ${meses} meses`;
 }
 // Cada medida con su rango sano sombreado en el gráfico y una línea de cuánto se está fuera (C-ANA-8 a C-ANA-12):
 // cintura frente a la altura, % de grasa por sexo y edad y peso por masa magra (o por IMC). El IMC, solo en la lista.
@@ -138,7 +139,7 @@ function seccionSalud(S) {
   if (sa.cintura) {
     const r = rs.cintura;
     bloques.push(medida({ titulo: 'Cintura', serie: sa.series.cintura, ult: sa.cintura, u: 'cm', tend: sa.cintura.tendencia, rango: r.falta ? null : r, falta: r.falta,
-      banda: r.falta ? null : { lo: null, hi: r.hi, texto: `Zona sana: menos de ${es(r.hi)} cm (la mitad de tu altura)` } }));
+      banda: r.falta ? null : { lo: null, hi: r.hi, texto: `Zona sana: ${limiteCintura(r.hi).texto} (por debajo de la mitad de tu altura)` } }));
   }
   if (sa.grasa) {
     const r = rs.grasa;

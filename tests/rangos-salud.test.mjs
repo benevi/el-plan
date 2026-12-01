@@ -211,3 +211,19 @@ test('lectura del peso sin comida ni dietas', () => {
   }
   assert.doesNotMatch(textos.join(' '), /comid|comer|\bcome\b|dieta|calor|aliment/i);
 });
+
+test('limiteCintura: «menos de» si el límite cabe en una décima; si no, «hasta» la última décima dentro', () => {
+  assert.deepEqual(R.limiteCintura(89), { texto: 'menos de 89 cm', ref: 89 });
+  assert.deepEqual(R.limiteCintura(82.5), { texto: 'menos de 82,5 cm', ref: 82.5 });
+  assert.deepEqual(R.limiteCintura(175.9 * 0.5), { texto: 'hasta 87,9 cm', ref: 87.9 });
+  // Barrido: con cinturas a la décima, «Dentro» si y solo si la cintura no pasa del límite enseñado
+  for (let alt = 150; alt <= 200; alt = Math.round((alt + 0.1) * 10) / 10) {
+    const r = R.rangoCintura(alt), { ref } = R.limiteCintura(r.hi), hasta = /^hasta/.test(R.limiteCintura(r.hi).texto);
+    for (let c = Math.round((ref - 0.3) * 10) / 10; c <= ref + 0.3; c = Math.round((c + 0.1) * 10) / 10) {
+      const t = R.textoCintura(c, r);
+      const dentroEnseñado = hasta ? c <= ref : c < ref;
+      assert.equal(t.donde === 'dentro', dentroEnseñado, `altura ${alt}, cintura ${c}: ${t.texto}`);
+      assert.doesNotMatch(t.texto, /sobran 0 cm/);
+    }
+  }
+});

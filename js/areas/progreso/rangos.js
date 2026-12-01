@@ -104,10 +104,18 @@ export function textoGrasa(v, r) {
   return { texto, donde: p.donde };
 }
 // Cintura: la zona sana es por debajo del límite (índice < 0,5); en el límite justo ya no lo es.
+// Cómo se enseña el límite sin que parezca contradictorio: si 0,5 × altura cabe en una décima, «menos de 89 cm»;
+// si no (175,9 cm → 87,95), la última décima que sí está dentro, «hasta 87,9 cm». { texto, ref }: ref es la cifra
+// enseñada con la que se cuenta lo que sobra.
+export function limiteCintura(hi) {
+  if (Math.abs(hi * 10 - Math.round(hi * 10)) < 1e-9) return { texto: `menos de ${es(hi)} cm`, ref: hi };
+  const ref = Math.floor(hi * 10) / 10;
+  return { texto: `hasta ${es(ref)} cm`, ref };
+}
 export function textoCintura(v, r) {
-  const limite = `menos de ${es(r.hi)} cm`;
+  const { texto: limite, ref } = limiteCintura(r.hi);
   if (v < r.hi) return { texto: `Dentro de la zona sana (${limite})`, donde: 'dentro' };
-  const sobra = r1(v - r.hi);
+  const sobra = r1(v - ref);
   if (!sobra) return { texto: `Justo en el límite de la zona sana (${limite})`, donde: 'encima' };
   return { texto: `Te sobran ${es(sobra)} cm para la zona sana (${limite})`, donde: 'encima' };
 }
@@ -121,7 +129,7 @@ export function textoFalta(que, sexo) {
   const medidas = sexo === 'm' ? 'cintura, cuello y cadera' : sexo === 'h' ? 'cintura y cuello' : 'cintura y cuello (y cadera, en mujeres)';
   const sinSexo = sexo === 'm' || sexo === 'h' ? '' : ' indica tu sexo en Perfil › Mis datos y';
   if (que === 'imc') return `Rango según el IMC. Con mucho músculo el IMC engaña:${sinSexo} apunta ${medidas} para calcularlo con tu % de grasa.`;
-  if (que === 'grasa-vieja') return `Rango según el IMC: tu último % de grasa es de hace más de 3 meses. Apunta ${medidas} para afinarlo.`;
+  if (que === 'grasa-vieja') return `Rango según el IMC: tu último % de grasa es de más de 3 meses antes que tu último peso. Apunta ${medidas} para afinarlo.`;
   if (que === 'sin-peso-cerca') return `Rango según el IMC: apunta el peso el mismo día que ${medidas} para calcularlo con tu % de grasa.`;
   return '';
 }
