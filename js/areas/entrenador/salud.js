@@ -8,6 +8,9 @@
 //   cardiopatia, diabetes, diabetesVista, diabetesPies, osteoporosis: ''|'sin_fracturas'|'con_fracturas',
 //   protesis, epilepsia, asma, equilibrio: bool, vistoBueno: { campo: true } }
 
+import { EJERCICIOS } from '../../datos/ejercicios.js';
+import { BARRA_CON_AYUDANTE, acompañado } from '../../reglas/ayudante.js';
+
 export const CAMPOS_SALUD = {
   hipertension: 'Tensión alta',
   embarazo: 'Embarazo',
@@ -34,6 +37,9 @@ const CAIDA = ['comba', 'boxeo-sombra'];
 const COLUMNA = ['crunch', 'crunch-maquina', 'rueda-abdominal', 'elevacion-piernas', 'lenador-polea', 'estiramiento-gluteo-rodilla-pecho'];
 const INESTABLES = ['zancadas', 'sentadilla-bulgara', 'peso-muerto-rumano-una-pierna', 'comba'];
 const CABEZA_ABAJO = ['pike-pushup'];
+// Barra libre en la que fallar es peligroso sin ayudante (C-AYUDA-1) y todo lo que se hace en el agua (C-AYUDA-6).
+const BARRA_LIBRE = Object.keys(BARRA_CON_AYUDANTE);
+const EN_EL_AGUA = EJERCICIOS.filter(e => e.l.length && e.l.every(l => l === 'piscina')).map(e => e.id);
 // Notas del perfil que hablan de salud cuando aún no hay datos de salud (C-SALUD-1, C-CARDIO-4).
 const NOTAS_SALUD = /tension|hipertens|corazon|arritmia|marcapasos|infarto|stent|diabet|embaraz|epileps|protesis/;
 const sinTildes = t => String(t || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
@@ -41,10 +47,11 @@ const sinTildes = t => String(t || '').toLowerCase().normalize('NFD').replace(/[
 export const tieneSalud = s => !!s && Object.entries(s).some(([k, v]) => k !== 'vistoBueno' && (Array.isArray(v) ? v.length : !!v));
 
 // Restricciones del día. { excluir: Set(ids), sinTumbado (respiración sentado), soloSuave: motivo|null (sin fuerza: caminar suave y movilidad),
-//   sinIntervalos, sinImpacto, rpeMax, calentamientoExtra, calentamientoMin, vueltaMin, equilibrio, notas: [texto] }
+//   sinIntervalos, sinImpacto, rpeMax, calentamientoExtra, calentamientoMin, vueltaMin, equilibrio, notas: [texto],
+//   porQue: { id: motivo } (por qué se excluye, cuando no basta con «tus datos de salud»), sinPiscina: motivo|null }
 export function restriccionesSalud(S) {
   const p = S.perfil || {}, s = p.salud || {}, vb = s.vistoBueno || {};
-  const r = { excluir: new Set(), sinTumbado: false, soloSuave: null, sinIntervalos: false, sinImpacto: false, rpeMax: null, calentamientoExtra: 0, calentamientoMin: 0, vueltaMin: 0, equilibrio: false, margenMin: 0, isoMax: null, descansoMin: 0, notas: [] };
+  const r = { excluir: new Set(), sinTumbado: false, soloSuave: null, sinIntervalos: false, sinImpacto: false, rpeMax: null, calentamientoExtra: 0, calentamientoMin: 0, vueltaMin: 0, equilibrio: false, margenMin: 0, isoMax: null, descansoMin: 0, notas: [], porQue: {}, sinPiscina: null };
   const fuera = ids => ids.forEach(id => r.excluir.add(id));
   const rpe = n => { r.rpeMax = r.rpeMax ? Math.min(r.rpeMax, n) : n; };
   const suave = m => { r.soloSuave = r.soloSuave || m; };
@@ -76,6 +83,14 @@ export function restriccionesSalud(S) {
   const med = Array.isArray(s.medicacion) ? s.medicacion : [];
   if (med.includes('betabloqueantes')) r.notas.push('Con betabloqueantes el pulso no sirve de guía: usa el esfuerzo de 0 a 10.');
   if (med.includes('anticoagulantes')) fuera(CAIDA);
+  // C-AYUDA-5 · Con epilepsia o anticoagulantes, la barra libre pesada solo con alguien que ayude.
+  const conAyuda = acompañado(S);
+  const barra = [s.epilepsia && 'tu epilepsia', med.includes('anticoagulantes') && 'los anticoagulantes'].filter(Boolean);
+  if (barra.length && !conAyuda) {
+    fuera(BARRA_LIBRE);
+    BARRA_LIBRE.forEach(id => { r.porQue[id] = `con ${barra.join(' y ')}, la barra libre pesada solo si entrenas con alguien que te ayude`; });
+  }
+  if (med.includes('anticoagulantes')) r.notas.push(conAyuda ? 'Anticoagulantes: nada con riesgo de golpe o caída; con barra libre pesada, siempre con tu compañero ayudándote y los topes del rack puestos.' : 'Anticoagulantes: nada con riesgo de golpe o caída; sin nadie que te ayude, la app no te pone press de banca, sentadilla ni press francés con barra.');
   if (s.cardiopatia) {
     if (!vb.cardiopatia) suave('Enfermedad del corazón sin el visto bueno de tu médico: caminar o bici muy suave y movilidad.');
     rpe(vb.cardiopatia ? 5 : 3); r.sinIntervalos = true; r.calentamientoMin = 10; r.vueltaMin = 10;
@@ -98,7 +113,13 @@ export function restriccionesSalud(S) {
     r.sinImpacto = true; fuera(IMPACTO);
     r.notas.push('Sigue las precauciones de tu cirujano: sin cruzar las piernas ni flexión profunda de cadera o rodilla.');
   }
-  if (s.epilepsia) r.notas.push('Epilepsia: piscina solo acompañado y con socorrista, sin aguantar la respiración ni bucear; con barra pesada, siempre con alguien que te ayude.');
+  // C-AYUDA-6 · Epilepsia: piscina solo acompañado (y con socorrista); sin acompañante no se programa.
+  if (s.epilepsia && !conAyuda) {
+    r.sinPiscina = 'Con epilepsia, la piscina solo si entrenas con alguien: hoy la app no te la programa.';
+    fuera(EN_EL_AGUA);
+    EN_EL_AGUA.forEach(id => { r.porQue[id] = 'con epilepsia, la piscina solo si entrenas con alguien'; });
+    r.notas.push('Epilepsia: sin nadie contigo, la app no te programa piscina ni barra libre pesada. Si entrenas con alguien, márcalo en Perfil › Mi entreno.');
+  } else if (s.epilepsia) r.notas.push('Epilepsia: en la piscina, con tu acompañante cerca y el socorrista avisado, sin aguantar la respiración ni bucear; con barra libre pesada, que tu compañero te ayude.');
   if (s.asma) { r.calentamientoExtra += 3; r.notas.push('Asma: calentamiento más largo y progresivo, inhalador a mano; si aparecen pitidos o tos que no ceden, para.'); }
   if (s.equilibrio) { fuera(INESTABLES); r.equilibrio = true; }
   return r;

@@ -18,7 +18,8 @@ import { estado, cambiar, hoyISO } from '../../nucleo/estado.js';
 import { crearSesion, esSuelta, trabajoHecho } from '../../nucleo/modelo.js';
 import { ex, ZONAS, riesgoDetalle } from '../../reglas/catalogo.js';
 import { sugerir, cargaMuscular } from '../../reglas/progresion.js';
-import { contextoDia, dosis, noSabeNadar, nombreZona, lista } from './dia.js';
+import { contextoDia, dosis, noSabeNadar, nombreZona, lista, frase } from './dia.js';
+import { conNotaAyudante } from '../../reglas/ayudante.js';
 import { conPrecaucion, NOTA_NIVEL } from './validar.js';
 import { sinEntrenarHoy } from './ia.js';
 import { rolMia, topeSeriesMia } from './mias.js';
@@ -88,6 +89,8 @@ export function evaluarSuelto(S, id) {
   // C-SUELTO-2 · Datos de salud (C-SALUD-0): lo que excluyen y, con «solo suave», nada de fuerza.
   const salud = ctx.salud;
   if (salud.soloSuave && e.m[0] !== 'movilidad') return bloquear('salud', `${salud.soloSuave} Por eso ahora no deja hacer este ejercicio suelto.`);
+  // C-AYUDA-5, C-AYUDA-6 · La barra libre pesada con epilepsia o anticoagulantes y la piscina con epilepsia, solo acompañado.
+  if (salud.excluir.has(e.id) && salud.porQue[e.id]) return bloquear('salud', `${frase(salud.porQue[e.id])} Si entrenas con alguien, márcalo en Perfil › Mi entreno («Entreno con alguien que puede ayudarme»).`);
   if (salud.excluir.has(e.id)) return bloquear('salud', 'Por tus datos de salud (Perfil › Salud), la app no te lo propone ahora.');
   // C-SUELTO-2 · Carga una zona dolorida: r=2 en cualquier zona activa, o r=1 con la zona en B2 o más (C-DOLOR-1).
   const zonas = Object.keys(ctx.niveles).filter(z => riesgoDetalle(e, z, ((ctx.bandas[z] || {}).lesion || {}).detalle));
@@ -130,7 +133,8 @@ export function propuestaSuelto(S, id, ev = evaluarSuelto(S, id)) {
   }
   if (ev.ctx) conPrecaucion(S, x, ev.ctx);
   if (e.niv > (ev.ctx ? ev.ctx.nivel : 1)) x.nota = `${NOTA_NIVEL} ${x.nota || ''}`.trim().slice(0, 300);
-  return x;
+  // C-AYUDA-2, C-AYUDA-4 · La barra libre que pide ayudante, con su nota (la ha elegido la persona: no se cambia).
+  return x.rol === 'principal' ? conNotaAyudante(S, x) : x;
 }
 
 // El suelto abierto (sin terminar) de un ejercicio, el más reciente.
