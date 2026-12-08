@@ -6,6 +6,7 @@ import { acciones } from '../../nucleo/router.js';
 import { cambiar } from '../../nucleo/estado.js';
 import { h, ICONOS } from '../../nucleo/ui.js';
 import { segmento } from './controles.js';
+import { esLibre } from '../../modo.js';
 import { T1, CAMPOS_SALUD, MEDICACION, AVISO_VISTO_BUENO } from '../entrenador/entrenador.js';
 
 const CON_VISTO_BUENO = ['hipertension', 'embarazo', 'posparto', 'cardiopatia', 'diabetes', 'osteoporosis', 'protesis'];
@@ -23,7 +24,7 @@ export function grupoSalud(S) {
   return `<section class="tarjeta perfil-sec" aria-labelledby="p-salud">
     <h2 id="p-salud">Salud</h2>
     ${T1.map(t => `<p>${h(t)}</p>`).join('')}
-    <div class="aviso aviso-linea aviso--info" role="note">${ICONOS.info}<div class="aviso-texto"><b>Es opcional</b><p>Se guarda en este móvil y en tu copia privada. Al entrenador IA solo le llegan como etiquetas (por ejemplo «tensión alta controlada»), nunca lo que escribas.</p></div></div>
+    <div class="aviso aviso-linea aviso--info" role="note">${ICONOS.info}<div class="aviso-texto"><b>Es opcional</b><p>Se guarda en este móvil y en tu copia privada.${esLibre() ? ' La app lo usa para adaptar tus sesiones.' : ' Al entrenador IA solo le llegan como etiquetas (por ejemplo «tensión alta controlada»), nunca lo que escribas.'}</p></div></div>
     ${fila('hipertension', opciones('hipertension', [['controlada', 'Controlada'], ['sin_controlar', 'Sin controlar o no lo sé']]))}
     ${embarazo ? `${fila('embarazo', semanas('embarazo'))}
     ${fila('posparto', semanas('posparto') + casilla('cesarea', s.cesarea, 'Fue por cesárea'))}` : ''}

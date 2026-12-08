@@ -7,10 +7,12 @@ import { errorPara, categoria, registrarError, ErrorIA } from '../../api/_comun.
 import { devolverCupo } from '../../api/_freno.js';
 import { prepararEntorno } from '../comun/entorno.mjs';
 import { correrTrabajo, firmaValida } from '../comun/trabajos.mjs';
+import { sitioLibre, noExiste } from '../comun/libre.mjs';
 
 export const DEPS = { ejecutar, progresoDe, usoDe, SIN_COSTE, errorPara, categoria, registrarError, devolverCupo, ErrorIA, limite: LIMITE_MS };
 
 export default async (request, context) => {
+  if (sitioLibre(context)) return noExiste(); // versión libre: sin servidor (netlify/comun/libre.mjs)
   const store = prepararEntorno(context);
   let id;
   try { id = String((await request.json()).id || ''); } catch { return new Response(null, { status: 400 }); }

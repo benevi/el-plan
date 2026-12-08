@@ -18,6 +18,7 @@ import { LUGARES } from '../../datos/constantes.js';
 import { tiempoSesion, dosis } from './dia.js';
 import { ajustarAlCheckin } from './checkin.js'; // solo dentro de funciones (checkin.js también importa de aquí)
 import { topeMinutos } from './validar.js';
+import { esLibre } from '../../modo.js';
 
 export const MAX_MIAS = 30;
 export const LARGO_NOMBRE_MIA = 40;
@@ -84,7 +85,7 @@ export function miaComoDia(mia) {
   return {
     fuente: 'reglas', nombre: mia.nombre, foco: 'Tu sesión guardada', lugar: mia.lugar, minutos: mia.minutos,
     ...(mia.tipo === 'suave' ? { tipo: 'suave' } : {}),
-    explicacion: [`Tu sesión «${mia.nombre}», ajustada a hoy por la app (sin IA): calentamiento, cardio y estiramientos siempre, y lo que no valga hoy se cambia.`],
+    explicacion: [`Tu sesión «${mia.nombre}», ajustada a hoy por la app${esLibre() ? '' : ' (sin IA)'}: calentamiento, cardio y estiramientos siempre, y lo que no valga hoy se cambia.`],
     calentamiento: [], vuelta: [],
     ejercicios: ejerciciosMia(mia).map(x => ({ ...x })),
   };

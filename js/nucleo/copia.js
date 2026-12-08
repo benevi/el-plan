@@ -32,6 +32,7 @@
 
 import { estado, exportar, escuchar, estadoGuardado } from './estado.js';
 import { PALABRAS } from '../datos/palabras.js';
+import { esLibre } from '../modo.js';
 
 export const MAGIA = [0x50, 0x49, 0x50, 0x43]; // 'PIPC'
 export const VERSION_FORMATO = 2;
@@ -353,6 +354,8 @@ export async function cargarClave(persona = estado() && estado().dueño) {
 
 // Para la interfaz: { activada, cargada, ultima, error, inactiva, subiendo, retenida, pausada, desactivada, avisar }.
 export function estadoNube() {
+  // Versión libre (js/modo.js): sin nube; nada que avisar ni enseñar.
+  if (esLibre()) return { activada: false, cargada: true, ultima: null, error: null, inactiva: false, avisar: false };
   const n = nube(), S = estado();
   const dueño = S && S.dueño;
   const activada = !!(claveActual && dueño && claveActual.persona === dueño);
@@ -378,6 +381,7 @@ export function metadatos(S) {
   return { sesiones: h.length, ultima };
 }
 async function pedir({ json, binario, cabeceras = {}, codigo }) {
+  if (esLibre()) throw new ErrorNube('Esta versión de la app no tiene copias en la nube.', 'libre'); // nunca llama a /api
   if (!dep.enLinea()) throw new ErrorNube('Sin conexión.', 'sin-red');
   const S = estado();
   const headers = { 'x-app-code': codigo != null ? codigo : (S && S.ajustes && S.ajustes.codigo) || '', ...cabeceras };
@@ -767,6 +771,7 @@ export async function revisarApertura() {
   return copiarAhora('apertura');
 }
 export function iniciarCopias() {
+  if (esLibre()) return Promise.resolve(); // la versión libre no tiene copias en la nube
   if (iniciado) return revisarApertura();
   iniciado = true;
   sesionesVistas = hechas(estado()).length;

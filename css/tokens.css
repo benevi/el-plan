@@ -22,6 +22,10 @@
   --p-gris-100: #EDF3F7;
   --p-lima-300: #C9E77E;    --p-lima-400: #ADC76C;    --p-lima-tinte: #2B3F3B;
   --p-rosa-300: #F29BC2;    --p-rosa-400: #D085A7;    --p-rosa-tinte: #323346;
+  /* Versión libre (08-12-2026): más colores para elegir; AA sobre todas las superficies y con el texto oscuro encima */
+  --p-agua-300: #7EDCE3;    --p-agua-400: #6CBDC3;    --p-agua-tinte: #1F3D4B;
+  --p-lavanda-300: #BBA8F5; --p-lavanda-400: #A190D4; --p-lavanda-tinte: #29354E;
+  --p-melocoton-300: #F7B990; --p-melocoton-400: #D59F7C; --p-melocoton-tinte: #32383E;
   --p-verde-300: #93DDB8;   /* bien */
   --p-ambar-300: #F5C76B;   /* aviso */
   --p-coral-300: #FF8A80;   /* error */
@@ -126,6 +130,17 @@
   --acento-pulsado: var(--p-rosa-400);
   --acento-tinte: var(--p-rosa-tinte);
 }
+
+/* Versión libre: cada persona elige su color (data-color en <html> y en las muestras de la bienvenida y Ajustes).
+   Lima es el de partida (el de :root). */
+[data-color="rosa"] { --acento: var(--p-rosa-300); --acento-pulsado: var(--p-rosa-400); --acento-tinte: var(--p-rosa-tinte); }
+[data-color="agua"] { --acento: var(--p-agua-300); --acento-pulsado: var(--p-agua-400); --acento-tinte: var(--p-agua-tinte); }
+[data-color="lavanda"] { --acento: var(--p-lavanda-300); --acento-pulsado: var(--p-lavanda-400); --acento-tinte: var(--p-lavanda-tinte); }
+[data-color="melocoton"] { --acento: var(--p-melocoton-300); --acento-pulsado: var(--p-melocoton-400); --acento-tinte: var(--p-melocoton-tinte); }
+[data-color="lima"] { --acento: var(--p-lima-300); --acento-pulsado: var(--p-lima-400); --acento-tinte: var(--p-lima-tinte); }
+/* Los tokens de componente que salen del acento se resuelven donde se declaran: se repiten aquí para que una
+   muestra o la bienvenida con su data-color pinten su propio color (no el de <html>). */
+[data-color] { --boton-fondo: var(--acento); --boton-fondo-pulsado: var(--acento-pulsado); }
 
 /* ---------- 4. De la app (PR 13): marco y capas ----------
    El orden de las capas, de abajo arriba. Lo demás de la app sale de los tokens de arriba. */

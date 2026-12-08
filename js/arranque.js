@@ -97,7 +97,9 @@
     var borrar = caches.keys().then(function (ks) {
       return Promise.all(ks.filter(function (k) { return k.indexOf('pipos-app-') === 0; }).map(function (k) { return caches.delete(k); }));
     });
-    var baja = sw.getRegistrations().then(function (rs) { return Promise.all(rs.map(function (r) { return r.unregister(); })); });
+    // Solo el registro de esta app (su ámbito es esta carpeta): en un origen compartido (GitHub Pages) puede haber otros.
+    var ambito = new URL('./', location.href).href;
+    var baja = sw.getRegistrations().then(function (rs) { return Promise.all(rs.filter(function (r) { return r.scope === ambito; }).map(function (r) { return r.unregister(); })); });
     Promise.all([borrar, baja]).catch(function () {}).then(function () { location.reload(); });
   }
 

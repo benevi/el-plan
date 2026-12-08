@@ -9,7 +9,7 @@
 .saludo { margin: var(--e-2) 0 var(--e-6); }
 .saludo p { margin: 0; color: var(--texto-2); font-size: var(--t-secundario); }
 .saludo p::first-letter { text-transform: uppercase; }
-.saludo h1 { margin: 0; font-size: var(--t-portada); line-height: var(--t-portada-alto); font-weight: var(--f-peso-medio); letter-spacing: var(--f-titulo-tracking); }
+.saludo h1 { overflow-wrap: anywhere; margin: 0; font-size: var(--t-portada); line-height: var(--t-portada-alto); font-weight: var(--f-peso-medio); letter-spacing: var(--f-titulo-tracking); }
 
 /* ---------- Bloques de Hoy ---------- */
 .semana-hoy { margin: 0 0 var(--e-bloque); }
