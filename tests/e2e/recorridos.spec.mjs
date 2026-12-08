@@ -606,7 +606,7 @@ for (const persona of ['victor', 'virginia']) {
       for (const [buscar, id] of [['crunch', 'crunch'], ['flexiones', 'flexiones'], ['plancha frontal', 'plancha']]) {
         await page.fill('#mia-buscar', buscar);
         await hoja.locator(`[data-act="mia.anadir"][data-id="${id}"]`).click();
-        await expect(hoja.locator(`[data-act="mia.anadir"][data-id="${id}"]`)).toHaveAttribute('aria-disabled', 'true');
+        await expect(hoja.locator(`[data-act="mia.anadir"][data-id="${id}"]`)).toHaveAttribute('aria-pressed', 'true');
       }
       await expect(hoja.locator('.meta-lista')).toContainText('3 en la sesión');
       await page.click('[data-act="mia.listo"]');

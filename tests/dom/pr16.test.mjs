@@ -111,7 +111,13 @@ test('editor de Mis sesiones: crear, errores junto al campo, añadir, subir, baj
   for (const id of ['crunch', 'plancha']) a.clic(`.hoja [data-act="mia.anadir"][data-id="${id}"]`);
   a.clic('.hoja [data-act="mia.filtro"][data-k="musculo"][data-v=""]');
   a.clic('.hoja [data-act="mia.anadir"][data-id="flexiones"]');
-  assert.equal($('.hoja [data-act="mia.anadir"][data-id="flexiones"]').getAttribute('aria-disabled'), 'true');
+  assert.equal($('.hoja [data-act="mia.anadir"][data-id="flexiones"]').getAttribute('aria-pressed'), 'true');
+  assert.match($('.hoja .meta-lista').textContent, /3 en la sesión/);
+  // Tocar uno ya añadido lo quita, y volver a tocarlo lo añade otra vez
+  a.clic('.hoja [data-act="mia.anadir"][data-id="flexiones"]');
+  assert.equal($('.hoja [data-act="mia.anadir"][data-id="flexiones"]').getAttribute('aria-pressed'), 'false');
+  assert.match($('.hoja .meta-lista').textContent, /2 en la sesión/);
+  a.clic('.hoja [data-act="mia.anadir"][data-id="flexiones"]');
   assert.match($('.hoja .meta-lista').textContent, /3 en la sesión/);
   a.clic('[data-act="mia.listo"]'); await a.espera(60);
   const orden = () => $$('.mia-ej').map(x => x.dataset.ej);

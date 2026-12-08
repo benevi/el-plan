@@ -124,7 +124,7 @@ test('editor de Mis sesiones: crear una de abdominales y flexiones, editarla, re
   await page.fill('#mia-buscar', 'crunch');
   await expect(hoja.locator('[data-act="mia.anadir"]').first()).toContainText('Crunch');
   await hoja.locator('[data-act="mia.anadir"][data-id="crunch"]').click();
-  await expect(hoja.locator('[data-act="mia.anadir"][data-id="crunch"]')).toHaveAttribute('aria-disabled', 'true');
+  await expect(hoja.locator('[data-act="mia.anadir"][data-id="crunch"]')).toHaveAttribute('aria-pressed', 'true');
   await page.fill('#mia-buscar', 'plancha');
   await hoja.locator('[data-act="mia.anadir"][data-id="plancha"]').click();
   await hoja.locator('[data-act="mia.filtro"][data-k="musculo"][data-v="pecho"]').click();
