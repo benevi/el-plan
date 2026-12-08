@@ -5,7 +5,9 @@ import { test, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { modulo, ruta, estadoBase, viejoDemo } from '../ayuda/comun.mjs';
+import * as nodo from '../ayuda/node.mjs';
 import { est, ent, cargarCon, ponerRed } from '../ayuda/node.mjs';
+const almacenDatos = () => nodo.almacen.datos;
 
 const modo = await import(modulo('js/modo.js'));
 const P = await import(modulo('js/nucleo/persona.js'));
@@ -112,4 +114,43 @@ test('libre: con red, ni la sesión ni la semana llaman al servidor, y la API y 
   assert.equal(copia.estadoNube().avisar, false);
   await copia.iniciarCopias();
   assert.deepEqual(llamadas, []);
+});
+
+test('nombre: se corta por caracteres que se ven (nunca a mitad de un emoji) y conserva los emojis compuestos', () => {
+  const emoji = '👩‍👩‍👧';
+  const largo = 'a'.repeat(29) + emoji + 'b';
+  assert.equal(P.limpiarNombre(largo), 'a'.repeat(29) + emoji);
+  assert.equal(P.limpiarNombre('🏋️'.repeat(40)), '🏋️'.repeat(30));
+  assert.ok(!/[\ud800-\udbff]$/.test(P.limpiarNombre('x'.repeat(29) + '😀😀')), 'sin medio emoji al final');
+});
+
+test('M1 · libre: unos datos de Víctor o Virginia en este móvil no se adoptan: rescate «otra versión», apartados', () => {
+  modo.usarModo('libre');
+  const crudo = JSON.stringify(estadoBase({ ajustes: { codigo: 'secreto', vibrar: true, sonido: true } }));
+  const S = cargarCon({ pipos4: crudo });
+  const g = est.estadoGuardado();
+  assert.equal(g.rescate && g.rescate.motivo, 'otra-version');
+  assert.equal(S.dueño, null, 'no se adopta como libre');
+  assert.equal(S.ajustes.codigo, '');
+  assert.equal(Object.keys(S.sesiones).length, 0);
+  const apartado = Object.keys(almacenDatos()).find(k => k.startsWith(est.PREFIJO_ROTO));
+  assert.equal(almacenDatos()[apartado], crudo, 'los datos quedan apartados tal cual');
+  assert.equal(almacenDatos().pipos4, crudo, 'no se escribe nada hasta que la persona elija');
+  assert.ok(est.textoRoto(), 'se pueden descargar');
+  assert.equal(est.descartarRescate(), true);
+  assert.equal(est.estado().dueño, null, 'empezar de cero: a la bienvenida');
+});
+
+test('M1 · completo: unos datos de la versión libre tampoco se adoptan («Hola, » vacío)', () => {
+  const S = cargarCon({ pipos4: libre() });
+  assert.equal(est.estadoGuardado().rescate.motivo, 'otra-version');
+  assert.equal(S.dueño, null);
+});
+
+test('M1 · libre: el código de acceso nunca se guarda (ni de un pipos4 viejo ni de una copia)', () => {
+  modo.usarModo('libre');
+  const S = cargarCon({ pipos4: libre({ ajustes: { codigo: 'secreto', vibrar: true, sonido: true } }) });
+  assert.equal(S.ajustes.codigo, '');
+  est.importar(JSON.stringify(libre({ ajustes: { codigo: 'otro' } })), { interno: true });
+  assert.equal(est.estado().ajustes.codigo, '');
 });

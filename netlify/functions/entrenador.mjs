@@ -65,7 +65,7 @@ export function manejador({ store, lanzar, tiempos = TIEMPOS }) {
 }
 
 export default async (request, context) => {
-  if (sitioLibre()) return noExiste(); // versión libre: sin servidor (netlify/comun/libre.mjs)
+  if (sitioLibre(context)) return noExiste(); // versión libre: sin servidor (netlify/comun/libre.mjs)
   const store = prepararEntorno(context);
   return aWeb(manejador({ store, lanzar: id => lanzarPorRed(request.url, id) }), request, context);
 };

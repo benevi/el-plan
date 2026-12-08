@@ -4,7 +4,7 @@ Léelo entero antes de tocar nada. Los detalles técnicos (guardado, copias, ser
 
 ## Qué es
 - App **privada** de entrenamiento de **Víctor y Virginia** (pareja). No se vende.
-- Desde el 08-12-2026, el mismo código y la misma rama publican además una **versión libre** para otras personas (otro sitio de Netlify con `PIPOS_MODO=libre`): sin IA ni servidor, nombre y color propios, copias solo a archivo. Ver «Versión libre» en `LEEME.md`.
+- Desde el 08-12-2026, el mismo código y la misma rama publican además una **versión libre** para otras personas (GitHub Pages, https://benevi.github.io/el-plan/, con `PIPOS_MODO=libre`): sin IA ni servidor, nombre y color propios, copias solo a archivo. Ver «Versión libre» en `LEEME.md`.
 - Cada uno la usa en **su móvil**, con **sus datos** y **su color** (`data-persona` en `<html>`, que cambia `--acento` en `css/tokens.css`). No hay datos compartidos entre ellos ni base de datos propia: todo vive en el navegador de cada móvil (más copias cifradas opcionales en Vercel Blob).
 - Entrenan en un **centro deportivo con gimnasio y piscina climatizada**; a veces en casa o en la calle.
 - PWA sin paso de compilación (HTML + módulos ES + CSS), alojada en Vercel. La IA va en funciones del servidor (`api/`) con la clave de Anthropic, que nunca sale de Vercel.

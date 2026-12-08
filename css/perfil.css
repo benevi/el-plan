@@ -191,6 +191,8 @@ fieldset.salud-med legend { padding: 0; margin-bottom: var(--e-1); }
 .bienvenida-nombre .mensaje { margin-top: 0; }
 .bienvenida-libre .quien { margin-top: var(--e-6); }
 .bienvenida-empezar { margin-top: var(--e-6); }
+.bienvenida-copia { margin: var(--e-3) 0 0; color: var(--texto-2); text-align: center; }
+.bienvenida-copia .boton--texto { display: inline-flex; vertical-align: baseline; }
 .muestras { display: flex; flex-wrap: wrap; gap: var(--toque-separacion); margin-top: var(--e-3); }
 .muestra {
   display: inline-flex; align-items: center; gap: var(--e-2); min-height: var(--toque-min); padding: 0 var(--e-4) 0 var(--e-3); white-space: nowrap;
@@ -208,3 +210,5 @@ fieldset.salud-med legend { padding: 0; margin-bottom: var(--e-1); }
 .objetivo-manda { margin-top: var(--e-4); }
 .objetivo-manda .ayuda { margin: 0; }
 .objetivo-manda .fila-botones { margin-top: var(--e-3); }
+/* Versión libre: un nombre largo sin espacios (apodo, correo…) parte la línea en vez de salirse de las hojas y avisos. */
+.hoja-texto, .aviso-texto p { overflow-wrap: break-word; }

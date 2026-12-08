@@ -17,11 +17,12 @@ const vistaLibre = () => `<section class="bienvenida bienvenida-libre" data-colo
       <h1>Pipos Fitness</h1>
       <p class="lectura">Tu entrenador personal: tu semana, la sesión de cada día y el cronómetro, a tu medida.</p>
       <div class="campo bienvenida-nombre"><label for="b-nombre">¿Cómo te llamas? <small>tu nombre o un apodo</small></label>
-        <input id="b-nombre" maxlength="${+LARGO_NOMBRE}" autocomplete="given-name" autocapitalize="words" spellcheck="false" aria-describedby="b-nombre-error">
+        <input id="b-nombre" maxlength="${+LARGO_NOMBRE * 4}" autocomplete="given-name" autocapitalize="words" spellcheck="false" aria-describedby="b-nombre-error">
         <p class="mensaje mensaje--error" id="b-nombre-error" role="alert" hidden>Escribe tu nombre o un apodo para empezar.</p></div>
       <p class="quien" id="b-color-et">Elige tu color</p>
       ${muestrasColor(colorElegido, 'bienvenida.color', 'b-color-et')}
       <button type="button" class="boton boton--ancho bienvenida-empezar" data-act="bienvenida.empezar">Empezar</button>
+      <p class="bienvenida-copia">¿Ya la usabas en otro móvil? <button type="button" class="boton boton--texto" data-act="perfil.importar">Cargar copia</button></p>
       <div class="aviso-salud avisos-salud aviso-libre">${T1.map(t => `<p>${h(t)}</p>`).join('')}<p>${h(AVISO_LIBRE[1])}</p></div>
     </section>`;
 // Intro en el nombre: como tocar «Empezar».

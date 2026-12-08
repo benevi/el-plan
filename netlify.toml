@@ -3,8 +3,8 @@
 # Pipos Fitness en Netlify (la misma app que en Vercel; ver «Netlify» en LEEME.md).
 # Nada secreto aquí: ANTHROPIC_API_KEY, APP_CODE y los cupos van en el panel de Netlify (Project configuration →
 # Environment variables, con el alcance «Functions»). Las variables de este archivo no llegan a las funciones.
-# Versión libre (LEEME.md, «Versión libre»): otro proyecto de Netlify con este mismo archivo y la variable
-# PIPOS_MODO=libre en su panel; el script de build publica entonces la versión sin IA ni servidor y sin funciones.
+# Versión libre (LEEME.md, «Versión libre»): se publica en GitHub Pages (.github/workflows/pages.yml). Si algún día
+# fuera a Netlify, sería otro proyecto con este mismo archivo y PIPOS_MODO=libre (sin funciones). Nunca en plan-app-pipos.
 
 [build]
   # Sin compilar: solo se copia a _publicar/ lo que el sitio sirve (APP de sw.js, sw.js y la licencia de la letra),

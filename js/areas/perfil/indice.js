@@ -2,7 +2,7 @@
 // Objetivos (varios), nivel, lesiones y dolor, disponibilidad de la semana, lugares, material de casa,
 // datos personales, notas para el entrenador y ajustes del móvil (código de acceso, vibración, copia).
 
-import { rutas, acciones, pestaña, pintar, ir } from '../../nucleo/router.js';
+import { rutas, acciones, pestaña, pintar, ir, rutaActual } from '../../nucleo/router.js';
 import { estado, cambiar, uid, hoyISO, exportar, importar, marcarCopiaExportada, quitarMarcaDeCarga, infoCopia, usoAlmacen, ErrorCopia,
   infoAntesDeImportar, deshacerImportar, descartarAntesDeImportar, infoApartado, recuperarApartado, descartarApartado, avisoSustituyeApartado, soltarDueño, confirmarSexo, migracionDeOtro, migrarDeViejo, resultadoMigracion } from '../../nucleo/estado.js';
 import { esViejo } from '../../nucleo/migracion.js';
@@ -16,7 +16,7 @@ import { grupoCopias, avisoNube, siVisible } from './nube.js';
 import { grupoSalud } from './salud.js';
 import { chip, segmento, selector, alCambiarSelector, devolverFoco, cuenta, muestrasColor, marcarMuestra } from './controles.js';
 import { esLibre } from '../../modo.js';
-import { LARGO_NOMBRE, AVISO_LIBRE, limpiarNombre, colorValido, nombreDe } from '../../nucleo/persona.js';
+import { LARGO_NOMBRE, AVISO_LIBRE, limpiarNombre, colorValido, nombreDe, tieneDueño } from '../../nucleo/persona.js';
 import { GRUPOS, grupoPerfil, ponerGrupo } from './grupo.js';
 import './editor.js';
 
@@ -160,7 +160,7 @@ function grupoCopiasYArchivo(S) {
 // Versión libre: tu nombre y tu color, los ajustes de la sesión y la nota de salud y datos (sin código ni dueños).
 function grupoAjustesLibre(S) {
   const p = S.persona || {};
-  return `${tarjeta('Tú', `<div class="campo"><label for="a-nombre">Nombre <small>o apodo</small></label><input id="a-nombre" maxlength="${+LARGO_NOMBRE}" autocomplete="given-name" autocapitalize="words" spellcheck="false" data-cambio="perfil.nombre" value="${h(p.nombre || '')}"></div>
+  return `${tarjeta('Tú', `<div class="campo"><label for="a-nombre">Nombre <small>o apodo</small></label><input id="a-nombre" maxlength="${+LARGO_NOMBRE * 4}" autocomplete="given-name" autocapitalize="words" spellcheck="false" data-cambio="perfil.nombre" value="${h(p.nombre || '')}"></div>
     <p class="grupo-et" id="a-color-et">Tu color</p>${muestrasColor(colorValido(p.color) ? p.color : 'lima', 'perfil.color', 'a-color-et')}`, { clase: 'persona-libre' })}
   ${tarjeta('Ajustes del móvil', `${interruptor('perfil.ajuste', S.ajustes.vibrar, 'Vibrar al acabar el descanso', 'data-k="vibrar"')}
     ${interruptor('perfil.ajuste', S.ajustes.sonido, 'Pitido al acabar el descanso', 'data-k="sonido"')}`)}
@@ -292,6 +292,8 @@ async function cargarCopia(txt, opciones = {}) {
       if (d && !isNaN(d)) { marcarCopiaExportada(d, { porCarga: true }); pintar(); }
     }
     avisoCargada(r);
+    // Desde la bienvenida de la versión libre (móvil nuevo): la copia trae el nombre y el color, a Hoy.
+    if (rutaActual().ruta === 'bienvenida' && tieneDueño(estado())) ir('hoy');
   } catch (e) {
     if (e instanceof ErrorCopia && e.codigo === 'otra-persona') {
       const de = esLibre() ? e.info.nombre || 'otra persona' : nombre(e.info.dueño);
@@ -417,7 +419,8 @@ acciones({
       const pregunta = vieja
         ? `Es una copia de la app anterior: traeré lo de ${nombre(estado().dueño)} que aún no esté en este móvil. ¿Seguir?`
         : `Esto sustituye todos los datos de este móvil por los de la copia (lo de ahora queda apartado y puedes volver a ello).${avisoSustituyeApartado()} ¿Seguir?`;
-      if (!await confirmar(pregunta, { si: 'Cargar copia' })) return;
+      // Versión libre, en un móvil sin datos (la bienvenida): no hay nada que sustituir, no se pregunta.
+      if ((!esLibre() || tieneDueño(estado())) && !await confirmar(pregunta, { si: 'Cargar copia' })) return;
       await cargarCopia(txt);
     };
     i.click();

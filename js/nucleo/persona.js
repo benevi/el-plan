@@ -18,10 +18,15 @@ export const COLOR_INICIAL = 'lima';
 // ¿Vale este dueño en el modo de esta app?
 export const dueñoValido = d => (esLibre() ? d === DUEÑO_LIBRE : typeof d === 'string' && Object.prototype.hasOwnProperty.call(PERSONAS, d) && d !== DUEÑO_LIBRE);
 
-// Nombre: sin caracteres de control ni espacios de más, hasta LARGO_NOMBRE.
+// Nombre: sin caracteres de control ni espacios de más, hasta LARGO_NOMBRE caracteres que se ven (no unidades UTF-16). El
+// zero-width joiner (U+200D) se conserva: une los emojis compuestos.
 export function limpiarNombre(t) {
   // eslint-disable-next-line no-control-regex
-  return String(t == null ? '' : t).replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2066-\u2069\ufeff]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, LARGO_NOMBRE).trim();
+  const limpio = String(t == null ? '' : t).replace(/[\u0000-\u001f\u007f-\u009f\u200b\u200c\u200e\u200f\u2028-\u202e\u2066-\u2069\ufeff]/g, ' ').replace(/\s+/g, ' ').trim();
+  // Por caracteres que se ven (grafemas): no parte un emoji ni una letra con tilde compuesta.
+  const partes = typeof Intl !== 'undefined' && typeof Intl.Segmenter === 'function'
+    ? [...new Intl.Segmenter('es', { granularity: 'grapheme' }).segment(limpio)].map(x => x.segment) : Array.from(limpio);
+  return partes.slice(0, LARGO_NOMBRE).join('').trim();
 }
 export const colorValido = c => typeof c === 'string' && Object.prototype.hasOwnProperty.call(COLORES, c);
 

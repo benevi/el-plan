@@ -24,6 +24,13 @@ import { escribirVersion } from './version.mjs';
 
 const RAIZ = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 export const LINEA_MODO = "let modo = 'completo';";
+// El proyecto de Netlify de Víctor y Virginia: nunca se publica en modo libre (se le quitaría la IA y las copias).
+export const SITIOS_COMPLETOS = ['plan-app-pipos'];
+// CSP de la versión libre en <meta> para servidores que no ponen cabeceras (GitHub Pages): la misma de netlify.toml
+// y vercel.json sin frame-ancestors (no vale en <meta>; ver LEEME, «Versión libre»).
+export function cspMeta(csp) {
+  return csp.split(';').map(x => x.trim()).filter(x => x && !/^(frame-ancestors|report-uri|report-to|sandbox)\b/.test(x)).join('; ');
+}
 
 export function archivosPublicos(raiz = RAIZ) {
   const sw = fs.readFileSync(path.join(raiz, 'sw.js'), 'utf8');
@@ -41,15 +48,35 @@ export function modoDe(valor) {
 }
 
 // Convierte una copia ya publicada en la versión libre: js/modo.js y VERSION/HUELLAS de su sw.js.
-export function hacerLibre(destino) {
+// Además pone la CSP en un <meta> de index.html (justo tras el charset), para GitHub Pages, que no da cabeceras.
+export function hacerLibre(destino, raiz = RAIZ) {
   const f = path.join(destino, 'js', 'modo.js');
   const txt = fs.readFileSync(f, 'utf8');
   if (txt.split(LINEA_MODO).length !== 2) throw new Error(`js/modo.js no tiene exactamente una línea «${LINEA_MODO}»`);
   fs.writeFileSync(f, txt.replace(LINEA_MODO, "let modo = 'libre';"));
+  const vercel = JSON.parse(fs.readFileSync(path.join(raiz, 'vercel.json'), 'utf8'));
+  const csp = (vercel.headers.find(x => x.source === '/(.*)').headers.find(x => x.key.toLowerCase() === 'content-security-policy') || {}).value;
+  if (!csp) throw new Error('vercel.json sin Content-Security-Policy');
+  const fi = path.join(destino, 'index.html');
+  const html = fs.readFileSync(fi, 'utf8');
+  const charset = '<meta charset="utf-8">';
+  if (html.split(charset).length !== 2 || html.includes('http-equiv="Content-Security-Policy"')) throw new Error('index.html: no se puede poner la CSP en <meta>');
+  fs.writeFileSync(fi, html.replace(charset, `${charset}\n  <meta http-equiv="Content-Security-Policy" content="${cspMeta(csp).replace(/"/g, '&quot;')}">`));
   return escribirVersion(destino);
 }
 
+// Dónde se puede publicar: nunca la raíz del repo, algo que la contenga ni otra carpeta del repo que no sea
+// _publicar (publicar() borra el destino entero antes de copiar). Fuera del repo (una carpeta temporal), sí.
+export function destinoSeguro(destino, raiz = RAIZ) {
+  const d = path.resolve(destino), r = path.resolve(raiz);
+  const dentro = (hijo, padre) => hijo === padre || hijo.startsWith(padre + path.sep);
+  if (dentro(r, d)) throw new Error(`destino no válido (es o contiene el repositorio): ${d}`);
+  if (dentro(d, r) && !dentro(d, path.join(r, '_publicar'))) throw new Error(`destino no válido (dentro del repositorio solo _publicar): ${d}`);
+  return d;
+}
+
 export function publicar(destino, raiz = RAIZ, { modo = 'completo' } = {}) {
+  destino = destinoSeguro(destino, raiz);
   fs.rmSync(destino, { recursive: true, force: true });
   const lista = archivosPublicos(raiz);
   for (const f of lista) {
@@ -58,7 +85,7 @@ export function publicar(destino, raiz = RAIZ, { modo = 'completo' } = {}) {
     fs.mkdirSync(path.dirname(path.join(destino, f)), { recursive: true });
     fs.copyFileSync(origen, path.join(destino, f));
   }
-  if (modo === 'libre') hacerLibre(destino);
+  if (modo === 'libre') hacerLibre(destino, raiz);
   return lista;
 }
 
@@ -74,6 +101,10 @@ export function vaciarFunciones(raiz = RAIZ) {
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const destino = path.resolve(RAIZ, process.argv[2] || '_publicar');
   const modo = modoDe(process.env.PIPOS_MODO);
+  // Guarda: el sitio de Víctor y Virginia nunca se publica en modo libre, aunque alguien le ponga la variable.
+  if (modo === 'libre' && SITIOS_COMPLETOS.includes(String(process.env.SITE_NAME || '').trim().toLowerCase())) {
+    throw new Error(`PIPOS_MODO=libre en el sitio ${process.env.SITE_NAME}, que es la versión completa de Víctor y Virginia: quita la variable de ese proyecto`);
+  }
   const lista = publicar(destino, RAIZ, { modo });
   console.log(`netlify-publicar: ${lista.length} archivos en ${path.relative(RAIZ, destino) || '.'} (modo ${modo})`);
   if (modo === 'libre') {

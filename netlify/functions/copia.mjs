@@ -6,7 +6,7 @@ import { prepararEntorno } from '../comun/entorno.mjs';
 import { sitioLibre, noExiste } from '../comun/libre.mjs';
 
 export default async (request, context) => {
-  if (sitioLibre()) return noExiste(); // versión libre: sin servidor (netlify/comun/libre.mjs)
+  if (sitioLibre(context)) return noExiste(); // versión libre: sin servidor (netlify/comun/libre.mjs)
   prepararEntorno(context);
   return aWeb(copia, request, context);
 };

@@ -31,7 +31,10 @@ function reglasNetlify() {
 }
 // plataforma 'netlify': las de netlify.toml del repo para cualquier raíz (p. ej. la versión libre publicada en
 // una carpeta aparte, tests/e2e/libre.spec.mjs).
+// plataforma 'pages': como GitHub Pages, sin cabeceras propias (la CSP va en el <meta> de index.html) y con
+// Cache-Control: max-age=600 en todo, también en sw.js.
 function reglasDe(raiz, plataforma) {
+  if (plataforma === 'pages') return [];
   if (plataforma === 'netlify' || (process.env.E2E_PLATAFORMA === 'netlify' && raiz === RAIZ)) return reglasCache.get('netlify') || reglasCache.set('netlify', reglasNetlify()).get('netlify');
   if (!reglasCache.has(raiz)) {
     const propio = path.join(raiz, 'vercel.json');
@@ -47,8 +50,9 @@ export function cabecerasDe(ruta, raiz = RAIZ, plataforma = '') {
   return fuera;
 }
 
-export function crearServidor({ raiz = RAIZ, plataforma = '' } = {}) {
-  const control = { raiz, porRuta: {}, cortar: [], retrasar: {}, peticiones: [], api: null, plataforma };
+// prefijo (p. ej. '/el-plan'): la app se sirve bajo esa ruta, como en GitHub Pages; fuera de ella, 404.
+export function crearServidor({ raiz = RAIZ, plataforma = '', prefijo = '' } = {}) {
+  const control = { raiz, porRuta: {}, cortar: [], retrasar: {}, peticiones: [], api: null, plataforma, prefijo };
   const servidor = http.createServer((q, s) => {
     const u = new URL(q.url, 'http://localhost');
     control.peticiones.push(u.pathname);
@@ -60,7 +64,10 @@ export function crearServidor({ raiz = RAIZ, plataforma = '' } = {}) {
   });
   function servir(q, s, u) {
     let f;
-    try { f = decodeURIComponent(u.pathname); } catch {
+    const pre = control.prefijo;
+    if (pre && u.pathname === pre) { s.writeHead(301, { location: pre + '/' }); return s.end(); }
+    if (pre && !u.pathname.startsWith(pre + '/')) { s.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' }); return s.end('No encontrado'); }
+    try { f = decodeURIComponent(pre ? u.pathname.slice(pre.length) : u.pathname); } catch {
       s.writeHead(400, { 'content-type': 'text/plain; charset=utf-8' });
       return s.end('Ruta mal formada');
     }
@@ -74,9 +81,9 @@ export function crearServidor({ raiz = RAIZ, plataforma = '' } = {}) {
     }
     const cuerpo = fs.readFileSync(fp);
     const etag = '"' + crypto.createHash('md5').update(cuerpo).digest('hex') + '"';
-    for (const [k, v] of Object.entries(cabecerasDe(u.pathname, base, control.plataforma))) if (k !== 'cache-control') s.setHeader(k, v);
+    for (const [k, v] of Object.entries(cabecerasDe(f, base, control.plataforma))) if (k !== 'cache-control') s.setHeader(k, v);
     s.setHeader('etag', etag);
-    s.setHeader('cache-control', u.pathname === '/sw.js' ? 'no-cache' : 'public, max-age=0, must-revalidate');
+    s.setHeader('cache-control', control.plataforma === 'pages' ? 'max-age=600' : f === '/sw.js' ? 'no-cache' : 'public, max-age=0, must-revalidate');
     s.setHeader('content-type', TIPOS[path.extname(fp)] || 'application/octet-stream');
     if (q.headers['if-none-match'] === etag) { s.statusCode = 304; return s.end(); }
     s.end(cuerpo);

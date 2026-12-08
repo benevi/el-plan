@@ -8,7 +8,13 @@ const leer = nombre => {
   try { const v = globalThis.Netlify && globalThis.Netlify.env && globalThis.Netlify.env.get(nombre); if (v != null) return v; } catch { /* sin Netlify.env */ }
   return process.env[nombre];
 };
-export const sitioLibre = () => String(leer('PIPOS_MODO') || '').trim().toLowerCase() === 'libre';
+// El sitio de Víctor y Virginia (por su nombre en Netlify, si el contexto lo trae) nunca es el libre.
+const COMPLETOS = ['plan-app-pipos'];
+export const sitioLibre = (context = {}) => {
+  const nombre = String((context && context.site && context.site.name) || '').trim().toLowerCase();
+  if (nombre && COMPLETOS.includes(nombre)) return false;
+  return String(leer('PIPOS_MODO') || '').trim().toLowerCase() === 'libre';
+};
 export const noExiste = () => new Response(JSON.stringify({ error: 'no existe' }), {
   status: 404, headers: { ...SEGURIDAD, 'Cache-Control': 'no-store', 'Content-Type': 'application/json; charset=utf-8' },
 });

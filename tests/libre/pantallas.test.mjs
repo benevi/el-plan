@@ -48,6 +48,7 @@ test('bienvenida: nombre (o apodo), color de la paleta y la nota de salud y dato
   assert.deepEqual(muestras.map(b => b.dataset.v), ['lima', 'rosa', 'agua', 'lavanda', 'melocoton']);
   assert.deepEqual(muestras.map(b => b.textContent.trim()), ['Lima', 'Rosa', 'Agua', 'Lavanda', 'Melocotón'], 'cada color con su nombre');
   assert.equal($('.muestras [aria-checked="true"]').dataset.v, 'lima');
+  assert.ok($('.bienvenida [data-act="perfil.importar"]'), '«Cargar copia» para un móvil nuevo');
   const nota = $('.aviso-libre').textContent;
   assert.match(nota, /No diagnostica ni sustituye a tu médico/);
   assert.match(nota, /Tus datos se guardan solo en este móvil/);

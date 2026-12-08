@@ -16,7 +16,7 @@ import { normalizarEstado, ErrorCopia, migracion as migracionLeida, esObjeto, te
 import { migrar, corregirAntigua, esViejo, VERSION_MIGRACION } from './migracion.js';
 import { PERSONAS } from '../datos/constantes.js';
 import { esLibre } from '../modo.js';
-import { mismoNombre } from './persona.js';
+import { mismoNombre, dueñoValido } from './persona.js';
 
 export { ErrorCopia };
 
@@ -158,6 +158,7 @@ function preparar(x) {
   const r = rellenar(nuevo(), x);
   delete r.nutricion; // la nutrición irá en otra app
   if (esObjeto(r.ajustes)) delete r.ajustes.apiUrl; // ya no existe: la API es siempre relativa
+  if (esLibre() && esObjeto(r.ajustes)) r.ajustes.codigo = ''; // la versión libre nunca guarda un código de acceso
   return ponerViejo(r);
 }
 
@@ -175,6 +176,12 @@ export function cargar() {
       x = null;
       rescate = { motivo: 'roto', copia: apartarRoto(crudo), espejo: null };
       console.warn('Los datos guardados no se pueden leer; quedan apartados en', rescate.copia);
+    } else if (x.dueño && !dueñoValido(x.dueño)) {
+      // Datos de la otra versión de la app (los de Víctor o Virginia abiertos en la libre, o los de la libre en la
+      // completa): no se adoptan en silencio ni se mezclan. Quedan apartados y el rescate pregunta (js/modo.js).
+      x = null;
+      rescate = { motivo: 'otra-version', copia: apartarRoto(crudo), espejo: null };
+      console.warn('Los datos guardados son de otra versión de la app; quedan apartados en', rescate.copia);
     }
   }
   S = x ? preparar(x) : nuevoConViejo();
@@ -192,7 +199,7 @@ const TARDE = Symbol('tarde');
 const espejoValido = reg => {
   let x;
   try { x = reg && typeof reg.txt === 'string' ? JSON.parse(reg.txt) : null; } catch { x = null; }
-  return esObjeto(x) && x.version === VERSION && esObjeto(x.perfil) && x.dueño ? x : null;
+  return esObjeto(x) && x.version === VERSION && esObjeto(x.perfil) && x.dueño && dueñoValido(x.dueño) ? x : null; // nunca de la otra versión
 };
 function espejoTardio(reg) {
   if (!espejoPendiente) return;
@@ -436,7 +443,7 @@ export function recuperarDelEspejo() {
 export function descartarRescate() {
   if (!rescate) return false;
   if (discoCambió()) { recargarEnRescate(); return false; }
-  if (rescate.motivo === 'roto') S = nuevoConViejo();
+  if (rescate.motivo === 'roto' || rescate.motivo === 'otra-version') S = nuevoConViejo();
   rescate = null; regEspejo = null;
   escribir(Math.max(leerRev(), revEspejo));
   avisar('rescate');
@@ -444,7 +451,7 @@ export function descartarRescate() {
 }
 // El texto ilegible (para descargarlo desde el rescate): la copia apartada o, si no se pudo apartar, pipos4 tal cual.
 export function textoRoto() {
-  if (!rescate || rescate.motivo !== 'roto') return null;
+  if (!rescate || !['roto', 'otra-version'].includes(rescate.motivo)) return null;
   try { return (rescate.copia && almacen().getItem(rescate.copia)) || leerCrudo(); } catch { return null; }
 }
 
@@ -526,7 +533,7 @@ export function importar(txt, { otraPersona = false, interno = false, deshacer =
       throw new ErrorCopia(`Esta copia es de ${nombre(candidato.dueño)} y este móvil es de ${nombre(S.dueño)}. Si la cargas, el móvil pasará a ser de ${nombre(candidato.dueño)} y se sustituirán todos los datos.`,
         'otra-persona', { dueño: candidato.dueño, actual: S.dueño });
     }
-    candidato.ajustes.codigo = interno ? texto(esObjeto(x.ajustes) ? x.ajustes.codigo : '', 200) : (S.ajustes && S.ajustes.codigo) || '';
+    candidato.ajustes.codigo = esLibre() ? '' : interno ? texto(esObjeto(x.ajustes) ? x.ajustes.codigo : '', 200) : (S.ajustes && S.ajustes.codigo) || '';
     // D8: lo apartado de la otra persona en la migración es propio del móvil (no viaja en las copias): se queda,
     // como en el camino de la app anterior.
     if (esObjeto(S.migracion) && esObjeto(S.migracion.porDueño) && esObjeto(candidato.migracion)) candidato.migracion.porDueño = JSON.parse(JSON.stringify(S.migracion.porDueño));

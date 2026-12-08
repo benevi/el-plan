@@ -9,18 +9,20 @@
 // - La versión nueva espera hasta que la persona toca «Actualizar» (js/nucleo/version.js), salvo que
 //   la versión activa sea de antes de este esquema (ver `install`).
 // VERSION y HUELLAS las escribe `npm run version` (scripts/version.mjs): no las cambies a mano.
-const VERSION = 'pipos-app-fa04da459a40';
+const VERSION = 'pipos-app-eabd1c9b0a89';
 const PREFIJO = 'pipos-app-';
+const DE_MAIN = ['elplan-v3.3.0', 'elplan-v3.3.0-ext'];
+const esNuestra = k => k.startsWith(PREFIJO) || DE_MAIN.includes(k);
 // Huella de cada archivo de APP (la escribe también `npm run version`): la instalación solo acepta estos.
 const HUELLAS = {
-  './': 'sha256-Td8+UCChmcbfcEfqaTVY5D5XSLgtXVXPPCIGYtXzxDA=',
+  './': 'sha256-vTdTgjbMkKUKaPtHejFBWxcJ0OkoMAHp4tZOYNWhY7g=',
   './css/areas.css': 'sha256-ZzfU6KU7w/c5tUfsaTBCfqAoUQ9P+jMbXw61jQdPLug=',
   './css/componentes.css': 'sha256-bmSI+RXBicBquqCPWDgPR4dRx61wIYs4Ruan6wI6qlY=',
   './css/ejercicios.css': 'sha256-pPqlssCGyUQDuLK11WM2dbUmpGleib9zW3MPjQ4MIcM=',
-  './css/hoy.css': 'sha256-fkZ4KQzHXxkGF7HTzgX6VVyu0EXK2JTpFsP6VpVf5aE=',
+  './css/hoy.css': 'sha256-phdqfOiATecXsRRkBlgpCuEyqAKMsodzEdrcybMN51o=',
   './css/legado.css': 'sha256-RzLFY+MMiNeUeWPtB0q+xrQxN96mSCiAHGk4SOXJS/w=',
   './css/marco.css': 'sha256-Y+9bAghnBzSPmNsyhRjFXl7t4/GluCD4RxuZJC+MI1Y=',
-  './css/perfil.css': 'sha256-zLUyf+sgkzqiSF1hcLAuGzv1jTCtCN9lHI+APgoJSqk=',
+  './css/perfil.css': 'sha256-EyeroG+EGCsedr0njc72OIn4KWD1OOeiQHBO3TmUhJs=',
   './css/progreso.css': 'sha256-p8Qp0eTBn5+l+yezBiia8f6BkeBeop3XZqfp6QLUBvM=',
   './css/sesion.css': 'sha256-JNQT8tqla7itmd78jRRjdkbzkabYT6VYxo18WzbQtec=',
   './css/tokens.css': 'sha256-IZG2+xixbPt/bm4ziJtNQ9z5XjNjfwNrfv5EEn9zEuQ=',
@@ -32,7 +34,7 @@ const HUELLAS = {
   './icons/icon.svg': 'sha256-sJzu6OtKFXuo/fIR4P5sSXUivY6OWsXJkeVRxMzZ8HM=',
   './icons/logo.svg': 'sha256-5zigwm3jcX26G6wTlAB+IViwYh0i6bnBGth9bvhdROE=',
   './icons/maskable-512.png': 'sha256-tdm98mEZRBgddtEiMnKlHmSGq8rylRfSma5jYNi27yE=',
-  './index.html': 'sha256-Td8+UCChmcbfcEfqaTVY5D5XSLgtXVXPPCIGYtXzxDA=',
+  './index.html': 'sha256-vTdTgjbMkKUKaPtHejFBWxcJ0OkoMAHp4tZOYNWhY7g=',
   './js/areas/ejercicios/buscador.js': 'sha256-dXJ7NSnIWHQf8Vm2yDQuDsr3K0u6F9WTDtPPoVTdy2w=',
   './js/areas/ejercicios/indice.js': 'sha256-R5Kr9OhCq3N8mpt+WJTg/uTqg3k9s3q63XAjzYwSNDI=',
   './js/areas/entrenador/alarma.js': 'sha256-d2If3mRw+E5z945eqNZMoyVIv0NXYsHjoEhsKcy3Lvo=',
@@ -48,11 +50,11 @@ const HUELLAS = {
   './js/areas/entrenador/salud.js': 'sha256-c6Alegb+WtBvB8z8wquc/GiHU1V3f1lfDr5gRepb9a4=',
   './js/areas/entrenador/validar.js': 'sha256-vf64icxb4+6Oz2S5pI1bJJS0FoFRsA8nizeVg43mv5U=',
   './js/areas/hoy/indice.js': 'sha256-2CLPBKMfaGNJlq0lMaYR5mqZhFA/vHJksLXAdYbCmzw=',
-  './js/areas/perfil/bienvenida.js': 'sha256-fL6JiBPr9iTONLhk1Ek1sCt5zN6tHEYuJYxlV8eGXnA=',
+  './js/areas/perfil/bienvenida.js': 'sha256-SCo6DNqOVDG6scwljge/Qgxp0XzZYhblxkqswjTe2kk=',
   './js/areas/perfil/controles.js': 'sha256-M4Icxw+VjGICuN+wmFc0YzmxcecNSHJpVd9QhsROu5U=',
   './js/areas/perfil/editor.js': 'sha256-GJa9e4b4eP6EkUGqNjrOBMKE4uNsahKrhtWBNOihido=',
   './js/areas/perfil/grupo.js': 'sha256-8rlIKOTem3gR5rcd8x8tucMLYRG6X/RwRiFJDoW1L38=',
-  './js/areas/perfil/indice.js': 'sha256-UJk0FUNTdacs4JQmUKbFJv/6s4AOeloEcTnKTvdb2yI=',
+  './js/areas/perfil/indice.js': 'sha256-RCDQh5V++7gAApDC43DO+1GRwbUP7hzxO7Qr3bsxoLc=',
   './js/areas/perfil/nube.js': 'sha256-VEopaGL7a80KV07vpn5+FqwCjpJKgPvL3/ZIO6E6/dc=',
   './js/areas/perfil/salud.js': 'sha256-q+xCmQaOVb0VByOAp+KCyUhsAQ1hTirE9z2mtaPaMAY=',
   './js/areas/progreso/analisis.js': 'sha256-6gjmIMS98HofHNVhf/7GzYW+GV55p6AjAmnPYVCsa7E=',
@@ -62,7 +64,7 @@ const HUELLAS = {
   './js/areas/sesion/indice.js': 'sha256-OXSaijY/rwOManOPyaWSQZ4qDkRbHHCJm9fVQFXLvSI=',
   './js/areas/sesion/pitidos.js': 'sha256-HLh6MF4/cReIeb7GaxomTJhYcbMh1ZJwK30Wll/h22s=',
   './js/areas/sesion/temporizador.js': 'sha256-CxYnVA63CCEeaCvYN7A/Qa0hv9H4iCNpn1DYMdGuWn0=',
-  './js/arranque.js': 'sha256-ON75atFH/l3yd1yeqf+KTataCTsNGzSrzVqHHNNsl7A=',
+  './js/arranque.js': 'sha256-2iwbs+O2CYryuzDHDxHoQSlWcfn/05EZT91sLqLTQN0=',
   './js/aspecto/movimiento.js': 'sha256-1hBZ7vMNHZpytod7rnPGR5s+ZCGC6D/ebHcQzChHz2Q=',
   './js/aspecto/vida.js': 'sha256-sdljBtKdHRg3T/2wRrW3RL0pt6/rziyIxmcHigkFPfU=',
   './js/datos/constantes.js': 'sha256-vQ3Et/429B94/UAJNqnt80Ola/QJymSZ7fJnvNYvbzs=',
@@ -74,12 +76,12 @@ const HUELLAS = {
   './js/nucleo/api.js': 'sha256-c3qwMeybaA+lOImC3Br9jcbIpCXa90wN0mirpmWzvKM=',
   './js/nucleo/copia.js': 'sha256-ywyadls0ua+MzYMHLcJO1+69dZvs5JJCHxa/VdqtPh0=',
   './js/nucleo/espejo.js': 'sha256-5xazJbo5qKu+7HFH84IqumPb2W5HiHFd4gKgkxFGjCY=',
-  './js/nucleo/estado.js': 'sha256-Zmyfh+V6ksMvFokozgHyL1jIg/SX6fh+LIBiAyRbGW4=',
+  './js/nucleo/estado.js': 'sha256-kGk1kINKgoiGBcbGNVcqEE4faqXfbAirzG94yYkyTr8=',
   './js/nucleo/migracion.js': 'sha256-KU2w3gp99EJQ2i+nP4fZjKihPDMFPybH6i/JMKhZhs0=',
   './js/nucleo/modelo.js': 'sha256-t1lTe0GBqvzU+vtWcduyO7wGLMoBAIfacSCyYcwIl8E=',
   './js/nucleo/normalizar.js': 'sha256-MwwHmWQV5CX7auBHFoXUkHE6607K3JzL4UYorXFNcG4=',
-  './js/nucleo/persona.js': 'sha256-Y5K0s8RnNZy5W5H2W4L/qInJNbxe3TtNouVaDxpMPDQ=',
-  './js/nucleo/rescate.js': 'sha256-BDfosQ4jL8ShwVefuZG7V7Zzl3cYuIE5hm/F0IiA5ho=',
+  './js/nucleo/persona.js': 'sha256-NQaWvCLH4tua5f5lAq8DmAxSUFLxpphvDqaN4KoDzR0=',
+  './js/nucleo/rescate.js': 'sha256-tddBcWF4YWaNpCjwUVbkdCqcJJqx4cwc8cl47QyAjlk=',
   './js/nucleo/router.js': 'sha256-+6PmHMap+ovhsvlM6v05KDA/L8vOz3D7NkQoitd2JE0=',
   './js/nucleo/ui.js': 'sha256-ME+r7baPm2D/CuYAJYwUNXuOSWya/pDqkZ51sE0qhmA=',
   './js/nucleo/version.js': 'sha256-QQxfwmXHi8HHnUizXCD0pKzZmiZBlcrt/UKYP7c2hmk=',
@@ -210,9 +212,10 @@ self.addEventListener('install', e => {
 
 self.addEventListener('activate', e => {
   e.waitUntil((async () => {
-    // Borra las demás cachés: las versiones anteriores y las de `main` (elplan-v3.3.0 y su -ext de
-    // fuentes y miniaturas de YouTube, que ya no se guardan).
-    for (const k of await caches.keys()) if (k !== VERSION) await caches.delete(k);
+    // Borra las demás cachés de ESTA app: las versiones anteriores y las de `main` (elplan-v3.3.0 y su -ext de
+    // fuentes y miniaturas de YouTube, que ya no se guardan). Nunca otras: en un origen compartido (GitHub Pages,
+    // benevi.github.io) puede haber más apps con sus propias cachés.
+    for (const k of await caches.keys()) if (k !== VERSION && esNuestra(k)) await caches.delete(k);
     await self.clients.claim();
     // Avisa a todas las pestañas: las que tienen código de otra versión se recargan (js/nucleo/version.js).
     try { new BroadcastChannel('pipos-version').postMessage({ tipo: 'activada', version: VERSION }); } catch { /* sin BroadcastChannel */ }

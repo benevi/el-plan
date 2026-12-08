@@ -9,9 +9,10 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { ruta, RAIZ } from '../ayuda/comun.mjs';
-import { archivosPublicos, publicar, modoDe, hacerLibre, vaciarFunciones } from '../../scripts/netlify-publicar.mjs';
+import { archivosPublicos, publicar, modoDe, hacerLibre, vaciarFunciones, destinoSeguro, cspMeta } from '../../scripts/netlify-publicar.mjs';
 import { comprobar, leerEscrito } from '../../scripts/version.mjs';
-import { peticionWeb } from '../netlify/_store-simulado.mjs';
+import { peticionWeb, StoreSimulado } from '../netlify/_store-simulado.mjs';
+import { ponerStorePruebas } from '../../netlify/comun/entorno.mjs';
 import copia from '../../netlify/functions/copia.mjs';
 import entrenador from '../../netlify/functions/entrenador.mjs';
 import fondo from '../../netlify/functions/entrenador-fondo.mjs';
@@ -38,7 +39,14 @@ test('modo libre: mismos archivos, solo cambia js/modo.js (y sw.js e index.html 
     const vLibre = leerEscrito(fs.readFileSync(path.join(dir, 'sw.js'), 'utf8')).version;
     const vRepo = leerEscrito(fs.readFileSync(ruta('sw.js'), 'utf8')).version;
     assert.notEqual(vLibre, vRepo, 'cada sitio con su propia caché');
-    assert.match(fs.readFileSync(path.join(dir, 'index.html'), 'utf8'), new RegExp(`<meta name="pipos-version" content="${vLibre}">`));
+    const html = fs.readFileSync(path.join(dir, 'index.html'), 'utf8');
+    assert.match(html, new RegExp(`<meta name="pipos-version" content="${vLibre}">`));
+    // La CSP en <meta> (GitHub Pages no pone cabeceras): la de vercel.json sin frame-ancestors, justo tras el charset.
+    const m = html.match(/<meta charset="utf-8">\n {2}<meta http-equiv="Content-Security-Policy" content="([^"]+)">/);
+    assert.ok(m, 'sin CSP en <meta> al principio del <head>');
+    assert.equal(m[1], cspMeta(SEGURIDAD['Content-Security-Policy']));
+    assert.doesNotMatch(m[1], /frame-ancestors/);
+    assert.match(m[1], /^default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' https:\/\/i\.ytimg\.com;.*connect-src 'self'; media-src 'self' blob:; manifest-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'$/);
     assert.throws(() => hacerLibre(dir), /exactamente una línea/, 'no se convierte dos veces');
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
@@ -82,4 +90,60 @@ test('con PIPOS_MODO=libre las funciones responden 404 sin tocar nada (y no-stor
     assert.equal(res.headers.get('cache-control'), 'no-store');
     assert.equal(res.headers.get('content-security-policy'), SEGURIDAD['Content-Security-Policy']);
   }
+});
+
+test('B3 · publicar nunca borra el repo ni otra carpeta suya: solo _publicar o fuera del repo', () => {
+  for (const mal of [RAIZ, path.dirname(RAIZ), path.join(RAIZ, 'js'), path.join(RAIZ, 'docs/x'), path.join(RAIZ, '_publicarx')]) {
+    assert.throws(() => destinoSeguro(mal), /destino no válido/, mal);
+    assert.throws(() => publicar(mal), /destino no válido/, mal);
+  }
+  assert.ok(fs.existsSync(ruta('js/main.js')));
+  assert.equal(destinoSeguro(path.join(RAIZ, '_publicar')), path.join(RAIZ, '_publicar'));
+  assert.equal(destinoSeguro(path.join(os.tmpdir(), 'x')), path.join(os.tmpdir(), 'x'));
+});
+
+test('M1 · el build falla con PIPOS_MODO=libre en el proyecto de Víctor y Virginia (SITE_NAME plan-app-pipos)', () => {
+  const dir = tmp();
+  try {
+    assert.throws(() => execFileSync(process.execPath, [ruta('scripts/netlify-publicar.mjs'), path.join(dir, 'p')], { env: { ...process.env, PIPOS_MODO: 'libre', SITE_NAME: 'plan-app-pipos', NETLIFY: '' }, stdio: 'pipe' }),
+      e => /versión completa de Víctor y Virginia/.test(String(e.stderr)));
+    assert.equal(fs.existsSync(path.join(dir, 'p')), false, 'no publica nada');
+    execFileSync(process.execPath, [ruta('scripts/netlify-publicar.mjs'), path.join(dir, 'p')], { env: { ...process.env, PIPOS_MODO: '', SITE_NAME: 'plan-app-pipos', NETLIFY: '' }, stdio: 'pipe' });
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('M1 · en el sitio de Víctor y Virginia (context.site.name) las funciones no se apagan aunque llegue PIPOS_MODO=libre', async () => {
+  process.env.PIPOS_MODO = 'libre';
+  const { sitioLibre } = await import('../../netlify/comun/libre.mjs');
+  assert.equal(sitioLibre({ site: { name: 'plan-app-pipos' } }), false);
+  assert.equal(sitioLibre({ site: { name: 'pipos-libre' } }), true);
+  assert.equal(sitioLibre({}), true);
+  ponerStorePruebas(new StoreSimulado());
+  try {
+    const res = await copia(peticionWeb({ ruta: '/api/copia', metodo: 'GET' }), { site: { name: 'plan-app-pipos' } });
+    assert.equal(res.status, 405, 'atiende como siempre (GET → 405)');
+  } finally { ponerStorePruebas(null); }
+});
+
+test('GitHub Pages: el flujo publica la versión libre en cada push a main, con acciones fijadas y sin tocar la CI', () => {
+  const y = fs.readFileSync(ruta('.github/workflows/pages.yml'), 'utf8');
+  assert.match(y, /on:\n {2}push:\n {4}branches: \[main\]\n {2}workflow_dispatch:/);
+  assert.match(y, /pages: write/); assert.match(y, /id-token: write/); assert.match(y, /concurrency:/);
+  assert.match(y, /PIPOS_MODO: libre/);
+  assert.match(y, /node scripts\/netlify-publicar\.mjs _publicar/);
+  assert.match(y, /path: _publicar/);
+  const usos = [...y.matchAll(/uses: (\S+)/g)].map(m => m[1]);
+  assert.deepEqual(usos.map(u => u.split('@')[0]), ['actions/checkout', 'actions/setup-node', 'actions/configure-pages', 'actions/upload-pages-artifact', 'actions/deploy-pages']);
+  for (const u of usos) assert.match(u, /@[0-9a-f]{40}$/, 'acción sin fijar a un commit: ' + u);
+  assert.doesNotMatch(y, /secrets\.|ANTHROPIC|APP_CODE/);
+  assert.doesNotMatch(fs.readFileSync(ruta('.github/workflows/ci.yml'), 'utf8'), /pages/i);
+});
+
+test('sw.js solo borra sus propias cachés (pipos-app-* y las de main), nunca las de otras apps del origen', () => {
+  const sw = fs.readFileSync(ruta('sw.js'), 'utf8');
+  assert.match(sw, /const esNuestra = k => k\.startsWith\(PREFIJO\) \|\| DE_MAIN\.includes\(k\);/);
+  assert.match(sw, /if \(k !== VERSION && esNuestra\(k\)\) await caches\.delete\(k\);/);
+  assert.match(sw, /const DE_MAIN = \['elplan-v3\.3\.0', 'elplan-v3\.3\.0-ext'\];/);
+  const arranque = fs.readFileSync(ruta('js/arranque.js'), 'utf8');
+  assert.match(arranque, /rs\.filter\(function \(r\) \{ return r\.scope === ambito; \}\)/, 'el vigilante solo da de baja su service worker');
 });

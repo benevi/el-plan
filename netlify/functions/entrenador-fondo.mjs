@@ -12,7 +12,7 @@ import { sitioLibre, noExiste } from '../comun/libre.mjs';
 export const DEPS = { ejecutar, progresoDe, usoDe, SIN_COSTE, errorPara, categoria, registrarError, devolverCupo, ErrorIA, limite: LIMITE_MS };
 
 export default async (request, context) => {
-  if (sitioLibre()) return noExiste(); // versión libre: sin servidor (netlify/comun/libre.mjs)
+  if (sitioLibre(context)) return noExiste(); // versión libre: sin servidor (netlify/comun/libre.mjs)
   const store = prepararEntorno(context);
   let id;
   try { id = String((await request.json()).id || ''); } catch { return new Response(null, { status: 400 }); }
