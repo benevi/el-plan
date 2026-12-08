@@ -61,7 +61,7 @@ test('se publica lo mismo que sirve Vercel y nada más (ni api/, netlify/, tests
     publicar(dir);
     for (const f of lista) assert.ok(fs.readFileSync(path.join(dir, f)).equals(fs.readFileSync(ruta(f))), f);
     const todo = d => fs.readdirSync(d, { withFileTypes: true }).flatMap(e => e.isDirectory() ? todo(path.join(d, e.name)) : [path.relative(dir, path.join(d, e.name)).split(path.sep).join('/')]);
-    assert.deepEqual(todo(dir).sort(), lista);
+    assert.deepEqual(todo(dir).filter(f => f !== '.pipos-publicar').sort(), lista); // la marca del script (B3/N2)
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 

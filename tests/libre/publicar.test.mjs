@@ -9,7 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { ruta, RAIZ } from '../ayuda/comun.mjs';
-import { archivosPublicos, publicar, modoDe, hacerLibre, vaciarFunciones, destinoSeguro, cspMeta } from '../../scripts/netlify-publicar.mjs';
+import { archivosPublicos, publicar, modoDe, hacerLibre, vaciarFunciones, destinoSeguro, cspMeta, MARCA } from '../../scripts/netlify-publicar.mjs';
 import { comprobar, leerEscrito } from '../../scripts/version.mjs';
 import { peticionWeb, StoreSimulado } from '../netlify/_store-simulado.mjs';
 import { ponerStorePruebas } from '../../netlify/comun/entorno.mjs';
@@ -99,7 +99,7 @@ test('B3 · publicar nunca borra el repo ni otra carpeta suya: solo _publicar o 
   }
   assert.ok(fs.existsSync(ruta('js/main.js')));
   assert.equal(destinoSeguro(path.join(RAIZ, '_publicar')), path.join(RAIZ, '_publicar'));
-  assert.equal(destinoSeguro(path.join(os.tmpdir(), 'x')), path.join(os.tmpdir(), 'x'));
+  assert.equal(destinoSeguro(path.join(os.tmpdir(), 'pipos-no-existe-' + process.pid)), path.join(os.tmpdir(), 'pipos-no-existe-' + process.pid));
 });
 
 test('M1 · el build falla con PIPOS_MODO=libre en el proyecto de Víctor y Virginia (SITE_NAME plan-app-pipos)', () => {
@@ -141,9 +141,32 @@ test('GitHub Pages: el flujo publica la versión libre en cada push a main, con 
 
 test('sw.js solo borra sus propias cachés (pipos-app-* y las de main), nunca las de otras apps del origen', () => {
   const sw = fs.readFileSync(ruta('sw.js'), 'utf8');
-  assert.match(sw, /const esNuestra = k => k\.startsWith\(PREFIJO\) \|\| DE_MAIN\.includes\(k\);/);
+  assert.match(sw, /const esNuestra = k => k\.startsWith\(PREFIJO\) \|\| DE_MAIN\.includes\(k\) \|\| \/\^pipos-\\d\/\.test\(k\);/);
   assert.match(sw, /if \(k !== VERSION && esNuestra\(k\)\) await caches\.delete\(k\);/);
   assert.match(sw, /const DE_MAIN = \['elplan-v3\.3\.0', 'elplan-v3\.3\.0-ext'\];/);
   const arranque = fs.readFileSync(ruta('js/arranque.js'), 'utf8');
   assert.match(arranque, /rs\.filter\(function \(r\) \{ return r\.scope === ambito; \}\)/, 'el vigilante solo da de baja su service worker');
+});
+
+test('N2 · fuera del repo solo publica en una carpeta nueva, vacía o de un build anterior (con su marca)', () => {
+  const dir = tmp();
+  try {
+    publicar(path.join(dir, 'nueva'));
+    assert.ok(fs.existsSync(path.join(dir, 'nueva', MARCA)), 'deja su marca');
+    publicar(path.join(dir, 'nueva'), RAIZ, { modo: 'libre' }); // encima de un build anterior, sí
+    fs.mkdirSync(path.join(dir, 'vacia')); publicar(path.join(dir, 'vacia'));
+    fs.mkdirSync(path.join(dir, 'ajena')); fs.writeFileSync(path.join(dir, 'ajena', 'importante.txt'), 'no borrar');
+    assert.throws(() => publicar(path.join(dir, 'ajena')), /no son de un build anterior/);
+    assert.equal(fs.readFileSync(path.join(dir, 'ajena', 'importante.txt'), 'utf8'), 'no borrar');
+    fs.writeFileSync(path.join(dir, 'archivo'), 'x');
+    assert.throws(() => destinoSeguro(path.join(dir, 'archivo')), /no es una carpeta/);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('N1 · sw.js borra también las cachés antiguas de esta app (pipos-5.x.y) y ninguna otra', async () => {
+  const sw = fs.readFileSync(ruta('sw.js'), 'utf8');
+  const def = sw.match(/const DE_MAIN = [^\n]+\n(?:\/\/[^\n]*\n)*const esNuestra = [^\n]+/)[0];
+  const esNuestra = new Function(`const PREFIJO = 'pipos-app-'; ${def}; return esNuestra;`)();
+  for (const k of ['pipos-app-abc123', 'pipos-5.0.0', 'pipos-5.12.3', 'elplan-v3.3.0', 'elplan-v3.3.0-ext']) assert.equal(esNuestra(k), true, k);
+  for (const k of ['otra-app-v1', 'pipos', 'pipos-otra', 'elplan-v3.4.0', 'workbox-precache-v2']) assert.equal(esNuestra(k), false, k);
 });

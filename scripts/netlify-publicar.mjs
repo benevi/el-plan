@@ -65,13 +65,22 @@ export function hacerLibre(destino, raiz = RAIZ) {
   return escribirVersion(destino);
 }
 
-// Dónde se puede publicar: nunca la raíz del repo, algo que la contenga ni otra carpeta del repo que no sea
-// _publicar (publicar() borra el destino entero antes de copiar). Fuera del repo (una carpeta temporal), sí.
+// Dónde se puede publicar: publicar() borra el destino entero antes de copiar, así que nunca la raíz del repo,
+// algo que la contenga ni otra carpeta del repo que no sea _publicar. Fuera del repo, solo una carpeta que no
+// exista, esté vacía o lleve la marca MARCA de un build anterior de este script (nunca una carpeta cualquiera).
+export const MARCA = '.pipos-publicar';
 export function destinoSeguro(destino, raiz = RAIZ) {
   const d = path.resolve(destino), r = path.resolve(raiz);
   const dentro = (hijo, padre) => hijo === padre || hijo.startsWith(padre + path.sep);
   if (dentro(r, d)) throw new Error(`destino no válido (es o contiene el repositorio): ${d}`);
-  if (dentro(d, r) && !dentro(d, path.join(r, '_publicar'))) throw new Error(`destino no válido (dentro del repositorio solo _publicar): ${d}`);
+  if (dentro(d, r)) {
+    if (!dentro(d, path.join(r, '_publicar'))) throw new Error(`destino no válido (dentro del repositorio solo _publicar): ${d}`);
+    return d;
+  }
+  if (!fs.existsSync(d)) return d;
+  if (!fs.statSync(d).isDirectory()) throw new Error(`destino no válido (no es una carpeta): ${d}`);
+  const hay = fs.readdirSync(d);
+  if (hay.length && !hay.includes(MARCA)) throw new Error(`destino no válido (carpeta con archivos que no son de un build anterior; falta ${MARCA}): ${d}`);
   return d;
 }
 
@@ -86,6 +95,8 @@ export function publicar(destino, raiz = RAIZ, { modo = 'completo' } = {}) {
     fs.copyFileSync(origen, path.join(destino, f));
   }
   if (modo === 'libre') hacerLibre(destino, raiz);
+  // Marca de este script: la próxima vez se puede volver a publicar aquí (y borrar lo de antes). No es de la app.
+  fs.writeFileSync(path.join(destino, MARCA), 'Carpeta publicada por scripts/netlify-publicar.mjs: se borra entera en cada build.\n');
   return lista;
 }
 
