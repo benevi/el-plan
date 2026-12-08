@@ -7,6 +7,7 @@ import { preparar } from '../../api/entrenador.js';
 import { aWeb } from '../comun/web.mjs';
 import { prepararEntorno } from '../comun/entorno.mjs';
 import { crearTrabajo, tramo, existeTrabajo, cancelarTrabajo, devolverUnaVez, borrarTrabajo, firmaFondo, PERDIDO, TIEMPOS } from '../comun/trabajos.mjs';
+import { sitioLibre, noExiste } from '../comun/libre.mjs';
 
 export const RUTA_FONDO = '/api/entrenador-fondo';
 
@@ -64,6 +65,7 @@ export function manejador({ store, lanzar, tiempos = TIEMPOS }) {
 }
 
 export default async (request, context) => {
+  if (sitioLibre(context)) return noExiste(); // versión libre: sin servidor (netlify/comun/libre.mjs)
   const store = prepararEntorno(context);
   return aWeb(manejador({ store, lanzar: id => lanzarPorRed(request.url, id) }), request, context);
 };

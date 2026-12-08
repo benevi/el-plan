@@ -19,6 +19,7 @@ import { alarmaPendiente, preguntaAlarma, respondidasNo, normalizarTexto, T2 } f
 import { etiquetasSalud } from './salud.js';
 import { miaDe, ejerciciosMia } from './mias.js';
 import { lugaresPosibles } from '../../reglas/ayudante.js';
+import { esLibre } from '../../modo.js';
 
 // ── Petición a la IA ──
 // Sin el nombre de la persona, lugares con sus ids, textos libres recortados y salud solo como etiquetas
@@ -289,7 +290,8 @@ export async function crearSesionHoy(ci, op = {}) {
   const leida = local.peticion || {};
   const sinAtender = peticion.length > 3 && (!decide.usar || !!fallo) && !leida.completa;
   const porqueNo = { red: 'no había conexión', ahorro: 'tienes el modo ahorro (la IA solo hace el plan)', dolor: 'con dolor de 7 o más la prepara la app', salud: 'por tus datos de salud hoy la prepara la app' };
-  const iaFallo = fallo || sinAtender ? {
+  // Versión libre: no hay IA que reintentar ni nota «La ha hecho la app porque…» (las reglas son el entrenador).
+  const iaFallo = !esLibre() && (fallo || sinAtender) ? {
     motivo: fallo || porqueNo[decide.por] || 'no se usó la IA', ...(sinAtender ? { peticion, ...(leida.atendido ? { atendido: leida.atendido } : {}) } : {}),
     diaPlan: dia ? dia.diaSemana : null, reintentable: !['dolor', 'salud'].includes(decide.por),
   } : null;
@@ -318,7 +320,9 @@ export async function crearSesionHoy(ci, op = {}) {
     S2.sesiones[sesion.id] = sesion;
     if (dia && S2.plan) { S2.plan.hechos = S2.plan.hechos || {}; S2.plan.hechos[dia.diaSemana] = sesion.id; }
   }, 'sesion');
-  return { sesion, aviso: [avisoDia, aviso].filter(Boolean).join(' '), motivo: decide.usar && !aviso ? decide.hecho || decide.motivo : decide.usar ? '' : decide.motivo };
+  // En la versión libre el «La app la ajusta con tu check-in» de siempre ya lo dice la previa: no se repite al acabar.
+  const motivo = decide.usar && !aviso ? decide.hecho || decide.motivo : decide.usar || decide.por === 'libre' ? '' : decide.motivo;
+  return { sesion, aviso: [avisoDia, aviso].filter(Boolean).join(' '), motivo };
 }
 
 // ── Plan de la semana ──
@@ -340,7 +344,7 @@ export async function crearPlanSemana(semana, { conIA = true, signal, alProgreso
   const unir = plan => { plan.dias = [...conservar, ...plan.dias].sort((a, b) => a.diaSemana - b.diaSemana); plan.hechos = (planDeLaSemana(S) || {}).hechos || {}; return plan; };
   if (!dias.length) return { plan: planDeLaSemana(S), aviso: 'No quedan días por planificar esta semana.' };
   // Con una alarma pendiente o confirmada hoy, la IA no recibe nada (C-ALAR-5): el plan lo hacen las reglas.
-  if (conIA && enLinea() && !sinEntrenarHoy(S) && !alarmaPendiente(S, {})) {
+  if (conIA && !esLibre() && enLinea() && !sinEntrenarHoy(S) && !alarmaPendiente(S, {})) {
     try {
       const r = await llamarEnVivo('entrenador', {
         modo: 'plan', ...peticionBase(S, lugares, {}, { plan: true }),

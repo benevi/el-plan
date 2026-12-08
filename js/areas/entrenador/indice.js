@@ -20,6 +20,7 @@ import {
   previaCheckin, diasPorDefecto, tiempoSesion, diaElegido, preguntaAntes, sinEntrenarHoy, SEÑALES, SEÑALES_CORTAS, T2, DESDE, misSesiones, miaDe,
   motivoCheckinCompleto, resumenUnToque, dolorReciente,
 } from './entrenador.js';
+import { esLibre } from '../../modo.js';
 
 export { planDeLaSemana, planDeHoy, estadoDias };
 
@@ -86,7 +87,7 @@ function hojaCheckin({ arriba = false } = {}) {
   const dia = pv.dia;
   const mia = miaDe(S, ci.mia), mias = misSesiones(S);
   const panel = abrirHoja(`<h2>Antes de empezar</h2>
-    ${enLinea() ? '' : `<p class="red ci-red" role="status">${ICONOS.sinred}Sin conexión: la prepara la app con sus reglas</p>`}
+    ${lineaSinRed()}
     <p class="ci-intro">${mia ? `Haces <b>${h(mia.nombre)}</b>${dia && ci.ocuparDia ? `, que cuenta como el día «${h(dia.nombre)}» de tu plan` : ''}. Dime cómo estás y la ajusto a hoy.`
     : dia ? `Toca <b>${h(dia.nombre)}</b> en ${h(minus(lugarDia(S, dia)))}. Dime cómo estás y lo ajusto.` : 'Hoy no hay día en tu plan. Te preparo una sesión con lo que te falta esta semana.'}</p>
     ${mias.length ? `<div class="grupo mis-sesiones-ci"><p class="grupo-et" id="ci-g-que">Qué sesión</p><div class="chips" role="group" aria-labelledby="ci-g-que">
@@ -100,7 +101,7 @@ function hojaCheckin({ arriba = false } = {}) {
     ${zonas.map(z => selectorDolor(z, !deLesion.includes(z))).join('')}
     <div class="grupo"><p class="grupo-et" id="ci-g-mas">¿Te duele algo más?</p><div class="chips" role="group" aria-labelledby="ci-g-mas">${otras.map(z => `<button type="button" class="chip" data-act="entrenador.ciZona" data-v="${z}">${h(ZONAS[z].corta)}</button>`).join('')}</div></div>
     ${bloqueAlarma()}
-    ${mia ? '' : `<div class="campo"><label for="ci-peticion">Algo que pedir <small>opcional</small></label><input id="ci-peticion" data-no-foco="1" value="${h(ci.peticion)}" placeholder="hoy solo tren superior, la prensa está ocupada…" autocomplete="off" maxlength="2000"></div>`}
+    ${mia ? '' : esLibre() ? queTrabajar() : `<div class="campo"><label for="ci-peticion">Algo que pedir <small>opcional</small></label><input id="ci-peticion" data-no-foco="1" value="${h(ci.peticion)}" placeholder="hoy solo tren superior, la prensa está ocupada…" autocomplete="off" maxlength="2000"></div>`}
     ${htmlPrevia(pv)}
     <div class="ci-accion"><button type="button" class="boton boton--ancho" data-act="entrenador.crearHoy">${ci.alarma ? 'Hoy no entreno' : mia ? `Preparar «${h(mia.nombre)}»` : 'Preparar mi sesión'}</button></div>`, { clase: 'checkin checkin-pantalla' });
   cabeceraPantalla(panel);
@@ -114,6 +115,12 @@ function hojaCheckin({ arriba = false } = {}) {
   // botón «Preparar mi sesión» y el toque se perdía (PR 12).
   pet.addEventListener('change', () => { const v = $('.hoja.checkin .previa'); if (v) v.outerHTML = htmlPrevia(previaCheckin(ci)); });
 }
+// Sin conexión, la versión completa lo dice (la IA no está); en la libre todo va igual sin red, no hay nada que decir.
+const lineaSinRed = () => (enLinea() || esLibre() ? '' : `<p class="red ci-red" role="status">${ICONOS.sinred}Sin conexión: la prepara la app con sus reglas</p>`);
+// Versión libre: en vez de un texto libre que solo leería la IA, lo que las reglas entienden (leerPeticion en
+// checkin.js): tren superior o inferior. Se guarda como la petición de siempre.
+const QUE_TRABAJAR = [['', 'Lo previsto'], ['tren superior', 'Tren superior'], ['tren inferior', 'Tren inferior']];
+const queTrabajar = () => `<div class="grupo"><p class="grupo-et" id="ci-g-que-trabajar">Qué trabajar hoy</p>${segmento('ci-g-que-trabajar', QUE_TRABAJAR, QUE_TRABAJAR.some(([v]) => v === ci.peticion) ? ci.peticion : '', v => `data-act="entrenador.ciPeticion" data-v="${h(v)}"`)}</div>`;
 // Señales de alarma, siempre a la vista en los dos pasos (C-ALAR-3).
 const bloqueAlarma = () => `<div class="grupo alarma-ci"><p class="grupo-et">Señales de alarma</p>
       <ul class="señales-cortas">${SEÑALES_CORTAS.map(t => `<li>${h(t)}</li>`).join('')}</ul>
@@ -123,7 +130,7 @@ const bloqueAlarma = () => `<div class="grupo alarma-ci"><p class="grupo-et">Se�
 function hojaUnToque(S, top = 0) {
   const r = resumenUnToque(S, ci);
   const panel = abrirHoja(`<h2>Antes de empezar</h2>
-    ${enLinea() ? '' : `<p class="red ci-red" role="status">${ICONOS.sinred}Sin conexión: la prepara la app con sus reglas</p>`}
+    ${lineaSinRed()}
     <p class="ci-intro">${h(r.texto)}${r.dolor ? ` ${h(r.dolor)}` : ''}</p>
     ${bloqueAlarma()}
     <div class="ci-accion">
@@ -149,7 +156,7 @@ function selectorDolor(z, quitable) {
 // «Pedírsela igualmente al entrenador IA» solo cuando de verdad se puede pedir: no con dolor de 7 o más, con
 // datos de salud que piden la sesión suave, con una de «Mis sesiones», sin red ni con la casilla de alarma
 // (C-DOLOR-4, C-SALUD-1, C-ALAR-1; E12). Con la casilla ya marcada sigue a la vista para poder quitarla.
-const puedeForzarIA = pv => enLinea() && !ci.mia && !ci.alarma && !['dolor', 'salud', 'mia', 'red'].includes(pv.ia.por) && (!pv.ia.usar || ci.forzarIA);
+const puedeForzarIA = pv => !esLibre() && enLinea() && !ci.mia && !ci.alarma && !['dolor', 'salud', 'mia', 'red'].includes(pv.ia.por) && (!pv.ia.usar || ci.forzarIA);
 function htmlPrevia(pv) {
   return `<section class="previa" aria-live="polite" aria-labelledby="ci-t-previa">
       <h3 id="ci-t-previa">Con lo que me dices</h3>
@@ -325,7 +332,7 @@ async function prepararSesion(datos, op = {}) {
 const enlaceCodigo = motivo => /código de acceso/.test(motivo) ? '<button type="button" class="boton boton--secundario" data-act="perfil.irAjustes">Cambiar el código en Perfil › Ajustes</button>' : '';
 export function notaFallo(s) {
   const f = s && s.iaFallo;
-  if (!f) return '';
+  if (!f || esLibre()) return '';
   // Nada de rehacerla si ya ha apuntado algo (kilos, series, comentarios, cambios) o tiene el cronómetro en marcha.
   const crono = cronometro();
   const tocada = sesionTocada(s) || !!(crono && crono.meta && crono.meta.sesion === s.id);
@@ -343,7 +350,7 @@ export function notaFallo(s) {
 }
 function notaFalloPlan(p) {
   const f = p && p.iaFallo;
-  if (!f) return '';
+  if (!f || esLibre()) return '';
   const acciones = [enLinea() && !esTopeIA(f.motivo) ? `<button type="button" class="boton boton--secundario" data-act="entrenador.reintentarPlan">${ICONOS.ia}Reintentar con IA</button>` : '', enlaceCodigo(f.motivo)].join('');
   return `<div class="aviso aviso--aviso nota-fallo" role="note">${ICONOS.alerta}<div class="aviso-texto">
     <p><b>La semana la ha hecho la app</b> porque ${h(f.motivo)}.</p>
@@ -363,7 +370,9 @@ function hojaPlan() {
     <div class="chips dias" role="group" aria-label="Días">${[1, 2, 3, 4, 5, 6, 7].map(i => `<button type="button" class="chip ${ps.dias.includes(i) ? 'on' : ''} ${i < hoy ? 'pasado' : ''}" aria-pressed="${ps.dias.includes(i)}" data-act="entrenador.psDia" data-v="${i}" ${hechos.includes(i) || i < hoy ? 'disabled aria-disabled="true"' : ''} aria-label="${h(DIAS[i])}${hechos.includes(i) ? ': ya hecho' : i < hoy ? ': ya ha pasado' : ''}">${ICONOS.check}${DIAS_CORTOS[i]}</button>`).join('')}</div>
     <div class="grupo"><p class="grupo-et" id="ps-g-min">Minutos por sesión</p>${segmento('ps-g-min', opcionesMin(ps.minutos).map(m => [m, String(m)]), ps.minutos, v => `data-act="entrenador.psMin" data-v="${+v}" aria-label="${+v} minutos"`)}</div>
     <div class="grupo"><p class="grupo-et" id="ps-g-lugar">Dónde</p><div class="chips" role="group" aria-labelledby="ps-g-lugar">${lugaresPosibles(S, S.perfil.lugares).map(l => chip(ps.lugares.includes(l), LUGARES[l], `data-act="entrenador.psLugar" data-v="${h(l)}"`)).join('')}</div>${avisoSinPiscina(S)}</div>
-    ${libres.length ? `<div class="hoja-botones"><button type="button" class="boton boton--ancho" data-act="entrenador.crearPlan" data-ia="1" ${red ? '' : 'disabled aria-disabled="true" aria-describedby="ps-sin-red"'}>${ICONOS.ia}Que me la monte el entrenador IA</button>
+    ${libres.length && esLibre() ? `<div class="hoja-botones"><button type="button" class="boton boton--ancho" data-act="entrenador.crearPlan" data-ia="0">Montar mi semana</button></div>
+      <p class="ayuda">${plural(libres.length, 'día', 'días')} por planificar${hechos.length ? '; lo que ya has hecho se queda' : ''}.</p>`
+    : libres.length ? `<div class="hoja-botones"><button type="button" class="boton boton--ancho" data-act="entrenador.crearPlan" data-ia="1" ${red ? '' : 'disabled aria-disabled="true" aria-describedby="ps-sin-red"'}>${ICONOS.ia}Que me la monte el entrenador IA</button>
       ${red ? '' : '<p class="boton-motivo" id="ps-sin-red">Necesita conexión. Mientras tanto, hazla con la app.</p>'}
       <button type="button" class="boton boton--secundario boton--ancho" data-act="entrenador.crearPlan" data-ia="0">Hacerla con la app (sin gastar IA)</button></div>
       <p class="ayuda">${plural(libres.length, 'día', 'días')} por planificar${hechos.length ? '; lo que ya has hecho se queda' : ''}.</p>`
@@ -546,6 +555,7 @@ acciones({
   // Una zona añadida por error se quita del todo (las de una lesión activa se dejan a 0 con el selector).
   'entrenador.ciQuitarZona': el => { delete ci.dolorHoy[el.dataset.v]; hojaCheckin(); },
   'entrenador.ciIA': el => { ci.forzarIA = el.checked; hojaCheckin(); },
+  'entrenador.ciPeticion': el => { ci.peticion = QUE_TRABAJAR.some(([v]) => v === el.dataset.v) ? el.dataset.v : ''; hojaCheckin(); },
   'entrenador.ciMia': el => { elegirMia(estado(), el.dataset.v); hojaCheckin(); },
   'entrenador.ciOcupar': el => { ci.ocuparDia = el.checked; hojaCheckin(); },
   // Desde Hoy › Mis sesiones: la elegida (data-v); sin ella, la primera. Si ya hay una sesión de hoy preparada sin
@@ -568,12 +578,14 @@ acciones({
     enCurso.ctrl.abort();
   },
   'entrenador.reintentarIA': async el => {
+    if (esLibre()) return;
     const S = estado(), s = S.sesiones[el.dataset.v];
     if (!s || !s.iaFallo || s.estado !== 'pendiente') return;
     const f = s.iaFallo, c = s.checkin || {};
     await prepararSesion({ diaPlan: f.diaPlan, lugar: s.lugar, minutos: s.minutos || S.perfil.disponibilidad.minutos, energia: +c.energia || 3, dolorHoy: { ...(c.dolor || {}) }, peticion: f.peticion || '', forzarIA: true }, { reintento: s.id });
   },
   'entrenador.reintentarPlan': async () => {
+    if (esLibre()) return;
     const p = planDeLaSemana(estado());
     if (!p || !p.iaFallo) return;
     await montarPlan({ ...p.iaFallo.semana }, true);
@@ -583,7 +595,7 @@ acciones({
   'entrenador.psMin': el => { ps.minutos = +el.dataset.v; hojaPlan(); },
   'entrenador.psLugar': el => { const v = el.dataset.v, i = ps.lugares.indexOf(v); if (i >= 0 && ps.lugares.length > 1) ps.lugares.splice(i, 1); else if (i < 0) ps.lugares.push(v); hojaPlan(); },
   'entrenador.crearPlan': async el => {
-    const conIA = el.dataset.ia === '1';
+    const conIA = el.dataset.ia === '1' && !esLibre();
     const datos = { ...ps, dias: diasVivos(estado(), ps.dias), lugares: ps.lugares.slice() };
     // Lo que marque aquí pasa a ser su disponibilidad, pero solo si la hoja abarca la semana entera (lunes):
     // a mitad de semana solo se ven los días que quedan y «2 días» no es lo que entrena de normal (E2).

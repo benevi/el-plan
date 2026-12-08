@@ -10,6 +10,7 @@
 // nunca del mensaje crudo de una excepción.
 
 import { estado } from './estado.js';
+import { esLibre } from '../modo.js';
 
 // tipo: 'sinRed' | 'codigo' (401) | 'ritmo' (429) | 'sobrecarga' (529) | 'tiempo' (504 o inactividad) |
 //       'corte' (el stream se cortó sin terminar) | 'cancelada' (la persona canceló) | 'config' (servidor sin
@@ -41,7 +42,10 @@ function errorDeRespuesta(status, datos) {
   return e;
 }
 
+// La versión libre (js/modo.js) no tiene servidor: nunca llama a /api (el entrenador ya no lo pide; esto es la red).
+const sinServidor = () => new ErrorApi('esta versión no usa el servidor', { tipo: 'libre' });
 export async function llamar(nombre, cuerpo, { espera = 120000 } = {}) {
+  if (esLibre()) throw sinServidor();
   if (!enLinea()) throw new ErrorApi('sin conexión', { sinRed: true });
   const ctrl = new AbortController();
   const t = setTimeout(() => ctrl.abort(), espera);
@@ -67,6 +71,7 @@ export const INACTIVIDAD_MS = 45000; // el servidor manda un latido cada 10 s
 // el mismo trabajo. Tope por si acaso (el servidor ya corta a los 330 s).
 export const MAX_TRAMOS = 15;
 export async function llamarEnVivo(nombre, cuerpo, { signal, alProgreso = () => {}, inactividad = INACTIVIDAD_MS } = {}) {
+  if (esLibre()) throw sinServidor();
   if (!enLinea()) throw new ErrorApi('sin conexión', { sinRed: true });
   if (signal && signal.aborted) throw new ErrorApi('cancelada', { tipo: 'cancelada' });
   const ctrl = new AbortController();

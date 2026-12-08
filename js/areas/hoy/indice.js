@@ -15,7 +15,7 @@ import { estado, cambiar, hoyISO } from '../../nucleo/estado.js';
 import { h, ICONOS, fechaLarga, confirmar, aviso, hayHojaAbierta, abrirHoja, $ } from '../../nucleo/ui.js';
 import { sesionDeHoy, diaSemana, trabajoHecho, esSuelta } from '../../nucleo/modelo.js';
 import { enLinea } from '../../nucleo/api.js';
-import { PERSONAS, LUGARES, DIAS, DIAS_CORTOS } from '../../datos/constantes.js';
+import { LUGARES, DIAS, DIAS_CORTOS } from '../../datos/constantes.js';
 import { tarjetaPlan, planDeHoy, planDeLaSemana, estadoDias, notaFallo, minutosDe, plural, focoTexto, lugarDia } from '../entrenador/indice.js';
 import { siguientePendiente, sinEntrenarHoy, T2, misSesiones, MAX_MIAS } from '../entrenador/entrenador.js';
 import { miaVetada, motivoMiaVetada } from '../../reglas/ayudante.js';
@@ -23,6 +23,8 @@ import { info as cronometro, parar as pararCronometro } from '../sesion/temporiz
 import * as progreso from '../progreso/indice.js';
 import { minusNombre } from '../entrenador/dia.js';
 import { recordatorioCopia } from '../perfil/indice.js';
+import { esLibre } from '../../modo.js';
+import { nombreDe } from '../../nucleo/persona.js';
 
 const minus = t => String(t || '').toLowerCase();
 const series = s => s.ejercicios.reduce((a, x) => a + x.sets.length, 0);
@@ -94,7 +96,8 @@ function avisoSinCerrar(S) {
   </div><span></span></div>`;
 }
 
-const avisoRed = () => enLinea() ? '' : `<div class="aviso sin-red" role="status">${ICONOS.sinred}<div class="aviso-texto"><b>Sin conexión</b>
+// En la versión libre todo funciona sin conexión (no hay IA ni servidor): no hay nada que avisar.
+const avisoRed = () => enLinea() || esLibre() ? '' : `<div class="aviso sin-red" role="status">${ICONOS.sinred}<div class="aviso-texto"><b>Sin conexión</b>
   <p>Tu sesión de hoy funciona entera. Lo que necesita al entrenador IA espera a que vuelva la red.</p></div><span></span></div>`;
 // Lesiones traídas de la app anterior con el dolor estimado (U5, revisión del PR #47): que se revise antes de entrenar.
 const avisoLesionesTraidas = S => S.perfil.lesiones.some(l => l.activa && l.dolorRevisar)
@@ -190,7 +193,7 @@ function sinPlan(S, principal) {
 }
 
 function vista() {
-  const S = estado(), p = PERSONAS[S.dueño];
+  const S = estado(), nombre = nombreDe(S);
   const sinPerfil = !S.perfil.objetivos.length;
   const plan = planDeLaSemana(S);
   const dias = estadoDias(S);
@@ -213,7 +216,7 @@ function vista() {
     accion = (t && t.accion) || sp.accion;
   }
   return `
-  <header class="saludo"><p>${h(fechaLarga(hoyISO()))}</p><h1>Hola, ${h(p ? p.nombre : '')}</h1></header>
+  <header class="saludo"><p>${h(fechaLarga(hoyISO()))}</p><h1>Hola, ${h(nombre)}</h1></header>
   ${plan && !sinPerfil ? tiraSemana(S) : ''}
   ${avisoSinCerrar(S)}${avisoRed()}${avisoLesionesTraidas(S)}
   <div class="hoy-cuerpo">${cuerpo}</div>
