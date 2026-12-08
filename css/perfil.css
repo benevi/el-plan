@@ -183,6 +183,27 @@ fieldset.salud-med legend { padding: 0; margin-bottom: var(--e-1); }
 .avisos-salud p { font-size: var(--t-secundario); color: var(--texto-2); margin: 0; }
 .avisos-salud p + p { margin-top: var(--e-2); }
 
+/* Versión libre: nombre y color (bienvenida y Perfil › Ajustes). Cada muestra lleva su data-color (tokens.css). */
+.bienvenida-nombre { display: flex; flex-direction: column; align-items: stretch; gap: var(--e-2); margin: var(--e-8) 0 0; }
+.bienvenida-nombre > label { font-weight: var(--f-peso-fuerte); color: var(--texto-1); }
+.bienvenida-nombre > label small { color: var(--texto-2); font-weight: var(--f-peso-normal); font-size: var(--t-secundario); }
+.bienvenida-nombre input { min-height: 48px; padding: var(--e-3) var(--e-4); }
+.bienvenida-nombre .mensaje { margin-top: 0; }
+.bienvenida-libre .quien { margin-top: var(--e-6); }
+.bienvenida-empezar { margin-top: var(--e-6); }
+.muestras { display: flex; flex-wrap: wrap; gap: var(--toque-separacion); margin-top: var(--e-3); }
+.muestra {
+  display: inline-flex; align-items: center; gap: var(--e-2); min-height: var(--toque-min); padding: 0 var(--e-4) 0 var(--e-3); white-space: nowrap;
+  border-radius: var(--r-pildora); box-shadow: inset 0 0 0 1px var(--borde-control); color: var(--texto-2); font-size: 15px; font-weight: var(--f-peso-medio);
+  transition: background-color var(--m-instante) var(--c-sale);
+}
+.muestra:active { background: var(--sup-control); }
+.muestra-color { flex: none; width: 20px; height: 20px; border-radius: var(--r-pildora); background: var(--acento); }
+.muestra[aria-checked="true"] { background: var(--acento-tinte); color: var(--texto-1); box-shadow: inset 0 0 0 2px var(--acento); }
+.persona-libre .grupo-et { margin-top: var(--e-6); }
+.aviso-libre-ajustes p { font-size: var(--t-secundario); color: var(--texto-2); margin: 0; }
+.aviso-libre-ajustes p + p { margin-top: var(--e-2); }
+
 /* Objetivo que manda (C-OBJ-1) y botón para poner otro en su lugar (M12) */
 .objetivo-manda { margin-top: var(--e-4); }
 .objetivo-manda .ayuda { margin: 0; }

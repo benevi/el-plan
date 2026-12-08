@@ -19,6 +19,7 @@ import { restriccionesSalud } from './salud.js';
 import { planDeLaSemana, diaElegido } from './plan.js';
 import { miaDe, miaComoDia } from './mias.js';
 import { piscinaVetada, lugarSinPiscina, miaVetada } from '../../reglas/ayudante.js';
+import { esLibre } from '../../modo.js';
 
 // Avisos del dolor de hoy: dolor nuevo sin lesión (C-LES-3), lesión nueva (T8, C-LES-2), peor que de costumbre
 // y consulta no urgente (T4, C-ALAR-2, C-DOLOR-5).
@@ -241,6 +242,13 @@ export function leerPeticion(texto) {
 // ── Cuándo merece la pena pagar una llamada a la IA para el día ──
 // modo del perfil: 'auto' (por defecto) · 'siempre' · 'ahorro'. Con dolor de hoy ≥ 7 nunca (D2, C-DOLOR-4).
 export function motivoIA(S, ci, dia) {
+  // Versión libre (js/modo.js): sin IA; la sesión la ajustan siempre las reglas, y se dice sin nombrar la IA.
+  if (esLibre()) {
+    if (maxDolorHoy(ci.dolorHoy) >= 7) return { usar: false, por: 'dolor', motivo: 'Con dolor de 7 o más, la app te prepara una sesión prudente.' };
+    if (restriccionesSalud(S).soloSuave) return { usar: false, por: 'salud', motivo: 'Por tus datos de salud, hoy toca una sesión suave.' };
+    if (miaDe(S, ci.mia)) return { usar: false, por: 'mia', motivo: 'Es una de tus sesiones: la app la ajusta con tu check-in.' };
+    return { usar: false, por: 'libre', motivo: 'La app la ajusta con tu check-in.' };
+  }
   const modo = S.perfil.usoIA || 'auto';
   if (maxDolorHoy(ci.dolorHoy) >= 7) return { usar: false, por: 'dolor', motivo: 'Con dolor de 7 o más, la sesión la prepara la app sin IA.' };
   if (restriccionesSalud(S).soloSuave) return { usar: false, por: 'salud', motivo: 'Por tus datos de salud, hoy la sesión suave la prepara la app.' };

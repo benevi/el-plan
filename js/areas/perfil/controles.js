@@ -7,7 +7,8 @@
 // Solo aspecto y manejo: lo que cambia cada control lo decide su área con acciones normales del router.
 
 import { acciones } from '../../nucleo/router.js';
-import { h, ICONOS, es } from '../../nucleo/ui.js';
+import { h, ICONOS, es, $$ } from '../../nucleo/ui.js';
+import { COLORES } from '../../nucleo/persona.js';
 
 // Iconos que estas pantallas necesitan y el marco aún no tenía (mismo trazo que ICONOS de ui.js).
 const svg = d => `<svg class="icono" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">${d}</svg>`;
@@ -178,3 +179,14 @@ export function listaY(a) {
 }
 // «1 lesión activa», «2 lesiones activas»…
 export const cuenta = (n, uno, varios) => `${n} ${n === 1 ? uno : varios}`;
+
+// Versión libre: el color de la persona (bienvenida y Perfil › Ajustes).
+// Muestras de color (radiogroup): cada una con su color (data-color) y su nombre; nunca solo por color.
+export const muestrasColor = (actual, act, idEt) => `<div class="muestras" role="radiogroup" aria-labelledby="${idEt}" data-flechas>${Object.entries(COLORES).map(([k, n]) => {
+  const si = k === actual;
+  return `<button type="button" role="radio" class="muestra" data-color="${h(k)}" aria-checked="${si}" tabindex="${si ? 0 : -1}" data-act="${h(act)}" data-v="${h(k)}"><span class="muestra-color" aria-hidden="true"></span><span>${h(n)}</span></button>`;
+}).join('')}</div>`;
+// Marca la muestra elegida sin repintar la pantalla (no se pierde lo escrito en el nombre).
+export function marcarMuestra(el) {
+  $$('[role="radio"]', el.parentNode).forEach(b => { const si = b === el; b.setAttribute('aria-checked', String(si)); b.tabIndex = si ? 0 : -1; });
+}

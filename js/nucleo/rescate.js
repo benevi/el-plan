@@ -8,6 +8,7 @@ import { estadoGuardado, recuperarDelEspejo, descartarRescate, textoRoto } from 
 import { h, aviso, confirmar } from './ui.js';
 import { PERSONAS } from '../datos/constantes.js';
 import { pausarNube } from './copia.js';
+import { esLibre } from '../modo.js';
 
 const rescate = () => estadoGuardado().rescate;
 antesDeCadaRuta(() => (rescate() ? 'rescate' : null));
@@ -39,8 +40,8 @@ function vista() {
       <button class="btn grande" data-act="rescate.espejo">Recuperar la copia interna</button>` : ''}
     <button class="btn ${e ? 'sec' : 'grande'}" data-act="perfil.importar">Cargar copia</button>
     <p class="tenue">«Cargar copia» usa un archivo que guardaste antes desde Perfil → Copias → Guardar copia.</p>
-    <button class="btn sec" data-act="nube.recuperar">Recuperar de la nube</button>
-    <p class="tenue">«Recuperar de la nube» abre tus copias automáticas con tu frase de recuperación.</p>
+    ${esLibre() ? '' : `<button class="btn sec" data-act="nube.recuperar">Recuperar de la nube</button>
+    <p class="tenue">«Recuperar de la nube» abre tus copias automáticas con tu frase de recuperación.</p>`}
     <button class="btn sec peligro" data-act="rescate.descartar">${r.motivo === 'espejo' ? 'Seguir con lo guardado' : 'Empezar de cero'}</button>
   </section>`;
 }
@@ -70,7 +71,7 @@ acciones({
     if (descartarRescate()) {
       // Tras «Empezar de cero», las copias en la nube quedan en pausa hasta que la persona lo confirme
       // (si no, la siguiente copia automática sería la de la app vacía).
-      if (deCero) pausarNube();
+      if (deCero && !esLibre()) pausarNube();
       ir('hoy');
     }
   },

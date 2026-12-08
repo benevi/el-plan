@@ -14,7 +14,9 @@ import { tarjetaAnalisis } from '../entrenador/indice.js';
 import { versionApp, modoSinConexion, alCambiarModo, reintentarSinConexion } from '../../nucleo/version.js';
 import { grupoCopias, avisoNube, siVisible } from './nube.js';
 import { grupoSalud } from './salud.js';
-import { chip, segmento, selector, alCambiarSelector, devolverFoco, cuenta } from './controles.js';
+import { chip, segmento, selector, alCambiarSelector, devolverFoco, cuenta, muestrasColor, marcarMuestra } from './controles.js';
+import { esLibre } from '../../modo.js';
+import { LARGO_NOMBRE, AVISO_LIBRE, limpiarNombre, colorValido, nombreDe } from '../../nucleo/persona.js';
 import { GRUPOS, grupoPerfil, ponerGrupo } from './grupo.js';
 import './editor.js';
 
@@ -124,7 +126,7 @@ function grupoEntreno(S) {
     ${p.lugares.includes('piscina') ? interruptor('perfil.nadar25', p.nadar25, 'Sé nadar 2 × 25 m seguidos') : ''}</div>`)}
   ${tarjeta('Ejercicios que has valorado', gustos.length ? `<ul class="lista">${gustos.map(([id, g]) => `<li><div class="fila fila--quieta"><span class="crece"><b>${h(ex(id).n)}</b><span>${h(GUSTOS[g] ? GUSTOS[g].nombre : '')}</span></span><button type="button" class="boton boton--texto" data-act="perfil.quitarGusto" data-id="${h(id)}" aria-label="Quitar la valoración de ${h(ex(id).n)}">Quitar</button></div></li>`).join('')}</ul>`
     : '<p>Valora los ejercicios en su ficha o durante la sesión (me gusta, no me gusta, no lo quiero) y el entrenador lo tendrá en cuenta.</p>')}
-  ${tarjeta('Entrenador IA', `${segmento('Uso del entrenador IA', 'perfil.usoIA', Object.entries(USO_IA).map(([k, [n]]) => [k, n]), p.usoIA || 'auto', { ancho: true })}
+  ${esLibre() ? '' : tarjeta('Entrenador IA', `${segmento('Uso del entrenador IA', 'perfil.usoIA', Object.entries(USO_IA).map(([k, [n]]) => [k, n]), p.usoIA || 'auto', { ancho: true })}
     <p class="ayuda">${h(USO_IA[p.usoIA || 'auto'][1])}</p>`)}`;
 }
 
@@ -137,15 +139,17 @@ function grupoDatos(S) {
       <div class="campo"><label for="d-nac">Año de nacimiento</label><input id="d-nac" type="number" inputmode="numeric" min="1930" max="2015" placeholder="1985" data-cambio="perfil.dato" data-k="nacimiento" value="${h(año)}"></div>
     </div>
     <p class="ayuda">El sexo y la altura sirven para el índice cintura/altura y el % de grasa; la edad, para la dosis a partir de los 60.</p>`)}
-  ${tarjeta('Para tu entrenador', `<div class="campo"><label for="d-notas">Lo que quieras que tenga en cuenta</label><textarea id="d-notas" rows="3" maxlength="${+LARGO_TEXTO.notasPerfil}" data-cambio="perfil.notas" placeholder="horarios, metas concretas, cosas que no te gustan…">${h(p.notas)}</textarea>
+  ${esLibre() ? '' : tarjeta('Para tu entrenador', `<div class="campo"><label for="d-notas">Lo que quieras que tenga en cuenta</label><textarea id="d-notas" rows="3" maxlength="${+LARGO_TEXTO.notasPerfil}" data-cambio="perfil.notas" placeholder="horarios, metas concretas, cosas que no te gustan…">${h(p.notas)}</textarea>
     <p class="ayuda">Lo lee el entrenador IA como información, no como órdenes.</p></div>`)}`;
 }
 
 // Perfil › Copias: la de la nube y, debajo, la copia en un archivo, con lo de antes de cargar una copia y lo
 // apartado (decisión de Víctor sobre M19: las copias, en un solo sitio).
+// Versión libre: solo la copia en un archivo (sin nube ni código de acceso).
 function grupoCopiasYArchivo(S) {
-  return `${grupoCopias(S)}
-  ${tarjeta('Copia en un archivo', `<div class="aviso aviso-linea aviso--aviso aviso-salud" role="note">${ICONOS.alerta}<div class="aviso-texto"><b>Lleva tus datos de salud</b><p>Lesiones, dolor, medidas y entrenos (sin el código de acceso). Guárdala en un sitio privado.</p></div></div>
+  return `${esLibre() ? '' : grupoCopias(S)}
+  ${tarjeta('Copia en un archivo', `<div class="aviso aviso-linea aviso--aviso aviso-salud" role="note">${ICONOS.alerta}<div class="aviso-texto"><b>Lleva tus datos de salud</b><p>Lesiones, dolor, medidas y entrenos${esLibre() ? '' : ' (sin el código de acceso)'}. Guárdala en un sitio privado.</p></div></div>
+    ${esLibre() ? '<p class="ayuda">Tus datos solo están en este móvil: guarda una copia de vez en cuando. Con ella puedes pasarlos a otro móvil (en esta misma app, «Cargar copia»).</p>' : ''}
     <div class="fila-botones"><button type="button" class="boton boton--secundario" data-act="perfil.exportar">Guardar copia</button><button type="button" class="boton boton--secundario" data-act="perfil.importar">Cargar copia</button></div>
     ${puedeCompartirArchivos() ? '<button type="button" class="boton boton--texto" data-act="perfil.compartir">Enviar la copia a otra app (Archivos, Drive…)</button>' : ''}
     ${bloqueCopia()}
@@ -153,7 +157,19 @@ function grupoCopiasYArchivo(S) {
     ${bloqueApartado()}`)}`;
 }
 
+// Versión libre: tu nombre y tu color, los ajustes de la sesión y la nota de salud y datos (sin código ni dueños).
+function grupoAjustesLibre(S) {
+  const p = S.persona || {};
+  return `${tarjeta('Tú', `<div class="campo"><label for="a-nombre">Nombre <small>o apodo</small></label><input id="a-nombre" maxlength="${+LARGO_NOMBRE}" autocomplete="given-name" autocapitalize="words" spellcheck="false" data-cambio="perfil.nombre" value="${h(p.nombre || '')}"></div>
+    <p class="grupo-et" id="a-color-et">Tu color</p>${muestrasColor(colorValido(p.color) ? p.color : 'lima', 'perfil.color', 'a-color-et')}`, { clase: 'persona-libre' })}
+  ${tarjeta('Ajustes del móvil', `${interruptor('perfil.ajuste', S.ajustes.vibrar, 'Vibrar al acabar el descanso', 'data-k="vibrar"')}
+    ${interruptor('perfil.ajuste', S.ajustes.sonido, 'Pitido al acabar el descanso', 'data-k="sonido"')}`)}
+  ${tarjeta('Este móvil', `<div class="aviso-libre-ajustes">${AVISO_LIBRE.map(t => `<p>${h(t)}</p>`).join('')}</div>
+    <p class="meta version-app">Versión de la app: <span class="cifra" data-version-app>${h(versionApp() || '—')}</span></p>
+    ${lineaSinConexion()}`)}`;
+}
 function grupoAjustes(S) {
+  if (esLibre()) return grupoAjustesLibre(S);
   return `${tarjeta('Ajustes del móvil', `<div class="campo"><label for="a-codigo">Código de acceso a la IA</label><input id="a-codigo" type="password" autocomplete="off" data-cambio="perfil.codigo" value="${h(S.ajustes.codigo)}" aria-describedby="a-codigo-ayuda">
       <p class="ayuda" id="a-codigo-ayuda">El mismo que te ha dado Víctor para usar el entrenador IA. Sin él, la app monta tus sesiones con sus reglas.</p></div>
     <div class="bloque-mini">${interruptor('perfil.ajuste', S.ajustes.vibrar, 'Vibrar al acabar el descanso', 'data-k="vibrar"')}
@@ -278,7 +294,8 @@ async function cargarCopia(txt, opciones = {}) {
     avisoCargada(r);
   } catch (e) {
     if (e instanceof ErrorCopia && e.codigo === 'otra-persona') {
-      if (await confirmar(`${e.message} ¿Seguro que quieres cargarla?`, { si: `Sí, el móvil es de ${nombre(e.info.dueño)}`, peligro: true })) return cargarCopia(txt, { ...opciones, otraPersona: true });
+      const de = esLibre() ? e.info.nombre || 'otra persona' : nombre(e.info.dueño);
+      if (await confirmar(`${e.message} ¿Seguro que quieres cargarla?`, { si: `Sí, el móvil es de ${de}`, peligro: true })) return cargarCopia(txt, { ...opciones, otraPersona: true });
       return;
     }
     if (!(e instanceof ErrorCopia)) console.error(e);
@@ -348,6 +365,18 @@ acciones({
   'perfil.material': el => cambiar(S => alternar(S.perfil.materialCasa, el.dataset.v), 'perfil'),
   'perfil.dato': el => cambiar(S => { const k = el.dataset.k; S.perfil.datos[k] = k === 'altura' ? num(el.value) : k === 'nacimiento' ? String(el.value || '').slice(0, 4) : el.value; }, 'perfil-silencio'),
   'perfil.notas': el => cambiar(S => { S.perfil.notas = el.value.trim(); }, 'perfil-silencio'),
+  // Versión libre: nombre y color de la persona (S.persona, js/nucleo/persona.js).
+  'perfil.nombre': el => {
+    const n = limpiarNombre(el.value);
+    if (!n) { el.value = nombreDe(estado()); aviso('El nombre no puede quedar vacío.', 'error'); return; }
+    cambiar(S => { if (S.persona) S.persona.nombre = n; }, 'perfil-silencio');
+    el.value = n;
+  },
+  'perfil.color': el => {
+    if (!colorValido(el.dataset.v)) return;
+    marcarMuestra(el);
+    cambiar(S => { if (S.persona) S.persona.color = el.dataset.v; }, 'persona');
+  },
   'perfil.codigo': el => { cambiar(S => { S.ajustes.codigo = el.value.trim(); }, 'perfil-silencio'); aviso('Código guardado'); },
   'perfil.reintentarSinConexion': async () => {
     if (!await reintentarSinConexion()) aviso('No se ha podido: comprueba la conexión y vuelve a intentarlo', 'info');
@@ -384,7 +413,7 @@ acciones({
       const f = i.files && i.files[0]; if (!f) return;
       let txt;
       try { txt = await f.text(); } catch { aviso('No he podido leer el archivo', 'error'); return; }
-      const vieja = esCopiaVieja(txt);
+      const vieja = !esLibre() && esCopiaVieja(txt); // la versión libre no carga copias de la app anterior
       const pregunta = vieja
         ? `Es una copia de la app anterior: traeré lo de ${nombre(estado().dueño)} que aún no esté en este móvil. ¿Seguir?`
         : `Esto sustituye todos los datos de este móvil por los de la copia (lo de ahora queda apartado y puedes volver a ello).${avisoSustituyeApartado()} ¿Seguir?`;

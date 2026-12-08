@@ -8,6 +8,8 @@ import { cerrarHoja, aviso, avisoFijo, quitarAvisoFijo, plural } from './nucleo/
 import { PERSONAS } from './datos/constantes.js';
 import { iniciarVersiones } from './nucleo/version.js';
 import { iniciarCopias } from './nucleo/copia.js';
+import { esLibre } from './modo.js';
+import { DUEÑO_LIBRE, colorValido, COLOR_INICIAL } from './nucleo/persona.js';
 
 import './nucleo/rescate.js'; // antes que la bienvenida: su guardia manda
 import './areas/perfil/bienvenida.js';
@@ -21,10 +23,16 @@ import './aspecto/vida.js';
 
 // El color de la persona sale de los tokens (css/tokens.css) según data-persona en <html>:
 // lima suave para Víctor y rosa suave para Virginia. Ningún componente pregunta por la persona.
+// En la versión libre, data-persona="libre" y el color que eligió la persona en data-color (css/tokens.css).
 function colorPersona() {
-  const d = estado().dueño;
-  if (PERSONAS[d]) document.documentElement.dataset.persona = d;
-  else delete document.documentElement.dataset.persona;
+  const S = estado(), d = S.dueño, raiz = document.documentElement;
+  if (esLibre()) {
+    if (d === DUEÑO_LIBRE) raiz.dataset.persona = d; else delete raiz.dataset.persona;
+    raiz.dataset.color = S.persona && colorValido(S.persona.color) ? S.persona.color : COLOR_INICIAL;
+    return;
+  }
+  if (PERSONAS[d]) raiz.dataset.persona = d;
+  else delete raiz.dataset.persona;
 }
 
 // Antes de cargar una copia se prueban todas las pantallas con sus datos (estado.importar).
@@ -35,11 +43,11 @@ cargar();
 await revisarEspejo();
 // Lo nuevo de la app anterior (p. ej. tras una marcha atrás) y la corrección única de lo migrado con fallos.
 let migrado = null;
-try { migrado = ponerAlDiaMigracion(); } catch (e) { console.error('No se pudo poner al día lo de la app anterior', e); }
+if (!esLibre()) try { migrado = ponerAlDiaMigracion(); } catch (e) { console.error('No se pudo poner al día lo de la app anterior', e); }
 colorPersona();
 // Repintar tras cada cambio, salvo los que vienen de escribir en un campo (perderías el foco).
 escuchar(motivo => {
-  if (motivo === 'dueño') colorPersona();
+  if (motivo === 'dueño' || motivo === 'persona') colorPersona();
   if (['importar', 'externo', 'rescate'].includes(motivo)) { cerrarHoja(); colorPersona(); }
   if (!/silencio$/.test(motivo)) pintar();
 });

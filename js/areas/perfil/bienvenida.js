@@ -1,18 +1,55 @@
 // Primera vez en este móvil: ¿de quién es? Trae su historial de la app anterior si lo hay.
+// Versión libre (js/modo.js): la persona escribe su nombre (o un apodo) y elige su color; sin app anterior.
 
 import { rutas, acciones, antesDeCadaRuta, ir } from '../../nucleo/router.js';
 import { estado, cambiar, migrarDeViejo, resultadoMigracion, dueñoSoltadoConConfirmacion } from '../../nucleo/estado.js';
-import { h, aviso, confirmar, plural } from '../../nucleo/ui.js';
+import { h, aviso, confirmar, plural, $ } from '../../nucleo/ui.js';
 import { PERSONAS } from '../../datos/constantes.js';
 import { T1 } from '../entrenador/alarma.js';
 import { QUEDA } from './indice.js';
+import { esLibre } from '../../modo.js';
+import { DUEÑO_LIBRE, COLOR_INICIAL, LARGO_NOMBRE, AVISO_LIBRE, limpiarNombre, colorValido, tieneDueño } from '../../nucleo/persona.js';
+import { muestrasColor, marcarMuestra } from './controles.js';
 
-antesDeCadaRuta(r => (estado().dueño ? null : 'bienvenida'));
+let colorElegido = COLOR_INICIAL;
+const vistaLibre = () => `<section class="bienvenida bienvenida-libre" data-color="${h(colorElegido)}">
+      <img src="icons/icon.svg" alt="" width="96" height="96" class="logo-grande">
+      <h1>Pipos Fitness</h1>
+      <p class="lectura">Tu entrenador personal: tu semana, la sesión de cada día y el cronómetro, a tu medida.</p>
+      <div class="campo bienvenida-nombre"><label for="b-nombre">¿Cómo te llamas? <small>tu nombre o un apodo</small></label>
+        <input id="b-nombre" maxlength="${+LARGO_NOMBRE}" autocomplete="given-name" autocapitalize="words" spellcheck="false" aria-describedby="b-nombre-error">
+        <p class="mensaje mensaje--error" id="b-nombre-error" role="alert" hidden>Escribe tu nombre o un apodo para empezar.</p></div>
+      <p class="quien" id="b-color-et">Elige tu color</p>
+      ${muestrasColor(colorElegido, 'bienvenida.color', 'b-color-et')}
+      <button type="button" class="boton boton--ancho bienvenida-empezar" data-act="bienvenida.empezar">Empezar</button>
+      <div class="aviso-salud avisos-salud aviso-libre">${T1.map(t => `<p>${h(t)}</p>`).join('')}<p>${h(AVISO_LIBRE[1])}</p></div>
+    </section>`;
+// Intro en el nombre: como tocar «Empezar».
+function montarLibre(raiz) {
+  const i = $('#b-nombre', raiz);
+  if (!i) return;
+  i.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); empezarLibre(); } });
+  i.addEventListener('input', () => { const m = $('#b-nombre-error'); if (m && limpiarNombre(i.value)) m.hidden = true; });
+}
+function empezarLibre() {
+  const i = $('#b-nombre'), nombre = limpiarNombre(i && i.value);
+  if (!nombre) {
+    const m = $('#b-nombre-error'); if (m) m.hidden = false;
+    if (i) { i.setAttribute('aria-invalid', 'true'); try { i.focus(); } catch { /* nada */ } }
+    return;
+  }
+  const color = colorValido(colorElegido) ? colorElegido : COLOR_INICIAL;
+  cambiar(S => { S.dueño = DUEÑO_LIBRE; S.persona = { nombre, color }; }, 'dueño');
+  ir('hoy');
+}
+
+antesDeCadaRuta(() => (tieneDueño(estado()) ? null : 'bienvenida'));
 
 rutas({
   bienvenida: {
     titulo: 'Bienvenida', sinNav: true,
-    vista: () => `<section class="bienvenida">
+    montar: raiz => { if (esLibre()) montarLibre(raiz); },
+    vista: () => esLibre() ? vistaLibre() : `<section class="bienvenida">
       <img src="icons/icon.svg" alt="" width="96" height="96" class="logo-grande">
       <h1>Pipos Fitness</h1>
       <p class="lectura">Tu entrenador personal. Cada uno usa su móvil y ve solo lo suyo.</p>
@@ -24,9 +61,16 @@ rutas({
 });
 
 acciones({
+  'bienvenida.color': el => {
+    if (!colorValido(el.dataset.v)) return;
+    colorElegido = el.dataset.v;
+    marcarMuestra(el);
+    const sec = el.closest('.bienvenida'); if (sec) sec.dataset.color = colorElegido;
+  },
+  'bienvenida.empezar': () => empezarLibre(),
   'bienvenida.elegir': async el => {
     const v = el.dataset.v;
-    if (!PERSONAS[v]) return;
+    if (esLibre() || !PERSONAS[v]) return;
     // Lo traído de la app anterior es de la otra persona: se quitará y se traerá lo de esta. Se confirma
     // (salvo si se acaba de confirmar en Perfil → «cambiar»).
     const m = estado().migracion, antes = m && m.dueño;

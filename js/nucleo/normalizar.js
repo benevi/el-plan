@@ -13,6 +13,8 @@
 import { ZONAS } from '../datos/lesiones.js';
 import { PERSONAS, LUGARES, OBJETIVOS, MATERIAL_CASA, GUSTOS, LARGO_TEXTO } from '../datos/constantes.js';
 import { EJERCICIOS } from '../datos/ejercicios.js';
+import { esLibre } from '../modo.js';
+import { DUEÑO_LIBRE, dueñoValido, normalizarPersona } from './persona.js';
 
 export const VERSION_DATOS = 4;
 
@@ -376,7 +378,15 @@ export function normalizarEstado(x) {
       : 'No es una copia de Pipos Fitness (versión de datos desconocida).');
   }
   if (!esObjeto(x.perfil)) throw new ErrorCopia('No es una copia de Pipos Fitness: le falta el perfil.');
-  if (!Object.prototype.hasOwnProperty.call(PERSONAS, x.dueño)) throw new ErrorCopia('No es una copia de Pipos Fitness completa: no dice de quién es (Víctor o Virginia).');
+  // Las copias de la versión libre y las de Víctor y Virginia no se mezclan (js/nucleo/persona.js).
+  if (esLibre()) {
+    if (x.dueño !== DUEÑO_LIBRE) throw new ErrorCopia(typeof x.dueño === 'string' && Object.prototype.hasOwnProperty.call(PERSONAS, x.dueño)
+      ? 'Esta copia es de otra versión de Pipos Fitness y no se puede cargar en esta.' : 'No es una copia de Pipos Fitness completa: no dice de quién es.', 'otra-version');
+    if (!normalizarPersona(x.persona)) throw new ErrorCopia('No es una copia de Pipos Fitness completa: no dice de quién es.');
+  } else if (!dueñoValido(x.dueño)) {
+    throw new ErrorCopia(x.dueño === DUEÑO_LIBRE ? 'Es una copia de la versión libre de Pipos Fitness: no se puede cargar en esta app.'
+      : 'No es una copia de Pipos Fitness completa: no dice de quién es (Víctor o Virginia).', x.dueño === DUEÑO_LIBRE ? 'otra-version' : 'invalida');
+  }
   const avisos = [];
   recortados = 0;
   const sesiones = {};
@@ -404,6 +414,8 @@ export function normalizarEstado(x) {
     ajustes,
     migracion: migracion(x.migracion),
   };
+  // Versión libre: nombre y color de la persona (no existe en la de Víctor y Virginia).
+  if (esLibre()) estado.persona = normalizarPersona(x.persona);
   const alarmas = lista(x.alarmas, 100).map(alarma).filter(Boolean);
   if (alarmas.length) estado.alarmas = alarmas;
   const vistas = new Set();

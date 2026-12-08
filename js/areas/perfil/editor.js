@@ -20,6 +20,7 @@ import { rango } from '../../reglas/progresion.js';
 import { LUGARES } from '../../datos/constantes.js';
 import { miaDe, ejerciciosMia, propuestaMia, topeSeriesMia, guardarEdicionMia, borrarMia, LARGO_NOMBRE_MIA, MAX_EJERCICIOS_MIA, DESCANSO_MAX_MIA } from '../entrenador/entrenador.js';
 import { segmento, selector, alCambiarSelector, devolverFoco, valorSelector, ICONOS16 } from './controles.js';
+import { esLibre } from '../../modo.js';
 import { filtroVacio, filtrarEjercicios, filaFiltro, datosEjercicio, marcarEnFila } from '../ejercicios/buscador.js';
 
 let borrador = null; // { id (null si es nueva), nombre, lugar, ejercicios: [{ id, rol, series, reps, descanso }], error, huella, inicial }
@@ -124,7 +125,7 @@ function vista(params) {
   const fuera = b.ejercicios.filter(x => !ex(x.id).l.includes(b.lugar)).length;
   return `<button type="button" class="boton boton--texto volver" data-act="mia.volver">${ICONOS.atras}<span>Hoy</span></button>
     <h1 class="titulo-pantalla">${b.id ? 'Editar sesión' : 'Nueva sesión'}</h1>
-    <p class="ayuda mia-ayuda">Al hacerla, la app le añade calentamiento, cardio y estiramientos, y cambia lo que ese día no valga por tu dolor, el lugar o el material. Sin IA.</p>
+    <p class="ayuda mia-ayuda">Al hacerla, la app le añade calentamiento, cardio y estiramientos, y cambia lo que ese día no valga por tu dolor, el lugar o el material.${esLibre() ? '' : ' Sin IA.'}</p>
     <section class="tarjeta mia-sec" aria-labelledby="mia-t-datos">
       <h2 class="solo-lector" id="mia-t-datos">Nombre y lugar</h2>
       <div class="campo">

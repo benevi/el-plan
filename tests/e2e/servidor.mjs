@@ -29,8 +29,10 @@ function reglasNetlify() {
   return leerToml(fs.readFileSync(path.join(RAIZ, 'netlify.toml'), 'utf8')).headers
     .map(r => ({ re: comodin(r.for), headers: Object.entries(r.values).map(([key, value]) => ({ key, value })) }));
 }
-function reglasDe(raiz) {
-  if (process.env.E2E_PLATAFORMA === 'netlify' && raiz === RAIZ) return reglasCache.get('netlify') || reglasCache.set('netlify', reglasNetlify()).get('netlify');
+// plataforma 'netlify': las de netlify.toml del repo para cualquier raíz (p. ej. la versión libre publicada en
+// una carpeta aparte, tests/e2e/libre.spec.mjs).
+function reglasDe(raiz, plataforma) {
+  if (plataforma === 'netlify' || (process.env.E2E_PLATAFORMA === 'netlify' && raiz === RAIZ)) return reglasCache.get('netlify') || reglasCache.set('netlify', reglasNetlify()).get('netlify');
   if (!reglasCache.has(raiz)) {
     const propio = path.join(raiz, 'vercel.json');
     const f = fs.existsSync(propio) ? propio : path.join(RAIZ, 'vercel.json');
@@ -39,14 +41,14 @@ function reglasDe(raiz) {
   }
   return reglasCache.get(raiz);
 }
-export function cabecerasDe(ruta, raiz = RAIZ) {
+export function cabecerasDe(ruta, raiz = RAIZ, plataforma = '') {
   const fuera = {};
-  for (const r of reglasDe(raiz)) if (r.re.test(ruta)) for (const c of r.headers) fuera[c.key.toLowerCase()] = c.value;
+  for (const r of reglasDe(raiz, plataforma)) if (r.re.test(ruta)) for (const c of r.headers) fuera[c.key.toLowerCase()] = c.value;
   return fuera;
 }
 
-export function crearServidor({ raiz = RAIZ } = {}) {
-  const control = { raiz, porRuta: {}, cortar: [], retrasar: {}, peticiones: [], api: null };
+export function crearServidor({ raiz = RAIZ, plataforma = '' } = {}) {
+  const control = { raiz, porRuta: {}, cortar: [], retrasar: {}, peticiones: [], api: null, plataforma };
   const servidor = http.createServer((q, s) => {
     const u = new URL(q.url, 'http://localhost');
     control.peticiones.push(u.pathname);
@@ -72,7 +74,7 @@ export function crearServidor({ raiz = RAIZ } = {}) {
     }
     const cuerpo = fs.readFileSync(fp);
     const etag = '"' + crypto.createHash('md5').update(cuerpo).digest('hex') + '"';
-    for (const [k, v] of Object.entries(cabecerasDe(u.pathname, base))) if (k !== 'cache-control') s.setHeader(k, v);
+    for (const [k, v] of Object.entries(cabecerasDe(u.pathname, base, control.plataforma))) if (k !== 'cache-control') s.setHeader(k, v);
     s.setHeader('etag', etag);
     s.setHeader('cache-control', u.pathname === '/sw.js' ? 'no-cache' : 'public, max-age=0, must-revalidate');
     s.setHeader('content-type', TIPOS[path.extname(fp)] || 'application/octet-stream');

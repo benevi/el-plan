@@ -2,6 +2,8 @@
 // Las áreas pintan HTML con plantillas y usan data-act="area.accion" para los botones (ver router.js).
 // El aspecto sale del sistema de diseño (css/tokens.css y css/componentes.css): aquí solo hay estructura.
 
+import { esLibre } from '../modo.js';
+
 // «1 ejercicio», «5 ejercicios», «6 de 13 series» (concordancia en toda la app, D7)
 export const plural = (n, uno, varios, de = null) => de == null ? `${+n} ${+n === 1 ? uno : varios}` : `${+n} de ${+de} ${+de === 1 ? uno : varios}`;
 export const h = v => String(v == null ? '' : v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -31,12 +33,15 @@ export const movimientoReducido = () => {
 
 // ── Iconos (trazo, 24×24, clase .icono del sistema) ──
 const svg = d => `<svg class="icono" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">${d}</svg>`;
+const DESTELLO = svg('<path d="M12 3l1.8 4.7L18.5 9.5 13.8 11.3 12 16l-1.8-4.7L5.5 9.5l4.7-1.8z"/><path d="M19 15l.9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9z"/>');
+const BOMBILLA = svg('<path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.6 10.8c.6.5 1 1.2 1.1 2V16h5v-.2c.1-.8.5-1.5 1.1-2A6 6 0 0 0 12 3z"/>');
 export const ICONOS = {
   hoy: svg('<path d="M4 10.5 12 4l8 6.5V20h-5v-6H9v6H4z"/>'),
   progreso: svg('<path d="M4 19h16M6 16l4-5 3 3 5-7"/>'),
   ejercicios: svg('<path d="M3 12h2m14 0h2M7 8v8m10-8v8M5 10v4m14-4v4M7 12h10"/>'),
   perfil: svg('<circle cx="12" cy="8.5" r="3.5"/><path d="M5 20c1-4 4-5.5 7-5.5s6 1.5 7 5.5"/>'),
-  ia: svg('<path d="M12 3l1.8 4.7L18.5 9.5 13.8 11.3 12 16l-1.8-4.7L5.5 9.5l4.7-1.8z"/><path d="M19 15l.9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9z"/>'),
+  // El «porqué» del entrenador. En la versión libre (sin IA) no va el destello de la IA: una bombilla.
+  get ia() { return esLibre() ? BOMBILLA : DESTELLO; },
   play: svg('<path d="M7 4.5v15l12-7.5z"/>'),
   pausa: svg('<path d="M9 5v14M15 5v14"/>'),
   check: svg('<path d="M5 12.5 10 17 19 7"/>'),
