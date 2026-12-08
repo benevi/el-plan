@@ -59,7 +59,8 @@ fieldset.salud-med legend { padding: 0; margin-bottom: var(--e-1); }
 .lista .fila .crece > span { font-size: var(--t-secundario); color: var(--texto-2); }
 .lista .fila > .icono { width: 18px; height: 18px; color: var(--texto-3); flex: none; }
 .lista .fila[aria-disabled="true"] { cursor: default; }
-.lista .fila[aria-disabled="true"] > .icono { color: var(--estado-bien); }
+.lista .fila[aria-disabled="true"] > .icono,
+.lista .fila[data-act="mia.anadir"][aria-pressed="true"] > .icono { color: var(--estado-bien); }
 .lista .fila--quieta { cursor: default; }
 .lista .fila--quieta:active { background: none; }
 .lista .fila--quieta .boton--texto { min-height: var(--toque-min); flex: none; }

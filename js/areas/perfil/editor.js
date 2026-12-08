@@ -158,8 +158,9 @@ function vista(params) {
 function filaResultado(e, S, niveles) {
   const ya = borrador.ejercicios.some(x => x.id === e.id);
   const rg = riesgo(e, niveles);
-  return `<li><button type="button" class="fila" data-act="mia.anadir" data-id="${h(e.id)}"${ya ? ' aria-disabled="true"' : ''}>
-    <span class="crece"><b>${h(e.n)}</b><span>${h(datosEjercicio(e))}</span>${ya || rg !== 'ok' ? `<span class="insignias">${ya ? '<span class="insignia insignia--bien">Añadido</span>' : ''}${rg === 'evitar' ? '<span class="insignia insignia--error">Evitar por tu lesión</span>' : rg === 'precaucion' ? '<span class="insignia insignia--aviso">Con cuidado</span>' : ''}</span>` : ''}</span>
+  // Tocar uno ya añadido lo quita de la sesión (se puede deshacer sin salir del buscador).
+  return `<li><button type="button" class="fila" data-act="mia.anadir" data-id="${h(e.id)}" aria-pressed="${ya ? 'true' : 'false'}"${ya ? ` aria-label="${h(e.n)}: añadido. Toca para quitarlo"` : ''}>
+    <span class="crece"><b>${h(e.n)}</b><span>${h(datosEjercicio(e))}</span>${ya || rg !== 'ok' ? `<span class="insignias">${ya ? '<span class="insignia insignia--bien">Añadido · toca para quitar</span>' : ''}${rg === 'evitar' ? '<span class="insignia insignia--error">Evitar por tu lesión</span>' : rg === 'precaucion' ? '<span class="insignia insignia--aviso">Con cuidado</span>' : ''}</span>` : ''}</span>
     ${ya ? ICONOS.check : ICONOS.mas}</button></li>`;
 }
 function resultadosBuscador() {
@@ -243,7 +244,16 @@ acciones({
     if (i) i.focus();
   },
   'mia.anadir': el => {
-    if (el.getAttribute('aria-disabled') === 'true') return;
+    const id = el.dataset.id;
+    const i = indice(id);
+    if (i >= 0) {
+      borrador.ejercicios.splice(i, 1);
+      anuncio = `Quitado: ${ex(id).n}.`;
+      repintarResultados();
+      const fila = $(`.hoja [data-act="mia.anadir"][data-id="${id}"]`);
+      if (fila) fila.focus();
+      return;
+    }
     if (borrador.ejercicios.length >= MAX_EJERCICIOS_MIA) { aviso(`Como mucho ${MAX_EJERCICIOS_MIA} ejercicios por sesión.`, 'error'); return; }
     const S = estado();
     const p = propuestaMia(S, el.dataset.id, borrador.ejercicios.filter(x => x.rol !== 'cardio').length);
@@ -251,7 +261,6 @@ acciones({
     borrador.ejercicios.push(p);
     if (borrador.error && borrador.error.campo === 'ejercicios') borrador.error = null;
     anuncio = `Añadido: ${ex(p.id).n}.`;
-    const id = el.dataset.id;
     repintarResultados();
     const nuevo = $(`.hoja [data-act="mia.anadir"][data-id="${id}"]`);
     if (nuevo) nuevo.focus();
