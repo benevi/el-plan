@@ -15,7 +15,7 @@ Léelo entero antes de tocar nada. Los detalles técnicos (guardado, copias, ser
 - `pipos-v2` = la versión nueva (reescrita de cero), PR #8 en borrador. Cada rama tiene su vista previa en Vercel (la de `pipos-v2`: https://el-plan-git-pipos-v2-benevis-projects.vercel.app).
 - Trabaja en una rama propia y abre el PR **contra `pipos-v2`**, nunca contra `main`.
 - **Víctor gestiona Vercel él mismo** (variables, almacén Blob, dominios). No intentes cambiar la configuración de Vercel; si hace falta algo, díselo con los pasos.
-- PR #3, #4, #5, #6 y #7 quedan **solo como referencia**: no se fusionan. El #7 es nutrición (aparcada).
+- PR #3, #4, #5, #6 y #7 quedan **solo como referencia**: no se fusionan. El #7 es la nutrición antigua (sustituida por la nueva, decisión 29).
 
 ## Qué quiere Víctor
 - **El entrenador IA es el cerebro**: hace el plan semanal y la sesión de cada día, analiza el progreso, lee sus comentarios y lo adapta todo. Los planes son **dinámicos** (pueden cambiar en un día o en una semana). Criterio de especialista real, nunca respuestas enlatadas. Si la IA falla, la app sigue con las reglas locales.
@@ -28,7 +28,7 @@ Léelo entero antes de tocar nada. Los detalles técnicos (guardado, copias, ser
 - Motivación por **constancia y progreso** (fuerza y salud). Sin logros, puntos ni vista «Juntos».
 - **Estilo limpio, elegante y muy intuitivo.** Su queja de siempre: funciones que no hacen lo que dicen, pantallas sin función real y app desordenada. No añadas pantallas ni botones que no sirvan para algo concreto; antes de dar algo por hecho, compruébalo funcionando.
 - **Logo: opción B** (ya en `icons/`).
-- **Nutrición fuera de esta app**: será otra app en el futuro. No añadas nada de comidas ni dietas aquí.
+- **Nutrición dentro de la app** (decisión de Víctor del 09-12-2026, decisión 29): menú semanal mediterráneo con recetas, lista de la compra, cambio de platos, gustos, alergias y dietas, y calorías y proteína según el objetivo. En las dos versiones; la IA monta el menú solo en la completa, con las reglas de respaldo. Criterio en `docs/nutricion.md` (C-NUT-*). Fuera de la nutrición, los textos de entrenamiento no dan consejos de comida (decisión 26).
 
 ## Estructura del código
 | Dónde | Qué |
