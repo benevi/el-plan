@@ -15,7 +15,10 @@
 //   menu: { semana, creado, semilla, comidas, objetivo: { kcal, proteina, grasa, hidratos },
 //           seg: ['embarazo' | 'hipertension' | 'renal'],   // cuidados con que se montó (C-NUT-SEG-5/7/8)
 //           dias: [7 × { comida: { platos: [{ r, f }], extras: [{ c, k }] } }],
-//           avisos?: [{ tipo: 'seguridad' | 'objetivo' | 'frecuencia' | 'variedad', texto }] } | null
+//           avisos?: [{ tipo: 'seguridad' | 'objetivo' | 'frecuencia' | 'variedad', texto }],
+//           motivos?: [motivo] } | null,   // motivos de C-NUT-SEG-2 con que se montó (pantallas: si cambian, se rehace)
+//   compra?: { semana, tachados: [idAlimento] },  // lo tachado en la lista de la compra de esa semana (pantallas)
+//   desdeComida?: ['diabetes']    // lo que marcó Comida en Perfil › Salud (para quitarlo si se desmarca aquí)
 // }
 // Los ids de recetas y complementos se validan solo por forma (^[\w-]+$): si alguno ya no existe en el recetario,
 // el motor lo salta al usarlo (recetario.js devuelve null). Así el arranque no carga el recetario entero.
@@ -28,6 +31,8 @@ const DIETAS = ['omnivora', 'vegetariana', 'vegana'];
 const GUSTOS = ['gusta', 'nogusta', 'rechazo'];
 const CUIDADOS = ['embarazo', 'hipertension', 'renal'];
 const TIPOS_AVISO = ['seguridad', 'objetivo', 'frecuencia', 'variedad'];
+// Motivos de seguridad del objetivo (energia.js, C-NUT-SEG-2), en su orden.
+const MOTIVOS_SEG = ['embarazo', 'lactancia', 'diabetes', 'renal', 'tca', 'posparto', 'menor', 'imc'];
 const PROHIBIDAS = new Set(['__proto__', 'constructor', 'prototype']);
 const esObjeto = x => !!x && typeof x === 'object' && !Array.isArray(x);
 const idValido = v => typeof v === 'string' && v.length > 0 && v.length <= 80 && /^[\w-]+$/.test(v) && !PROHIBIDAS.has(v);
@@ -40,6 +45,12 @@ const lista = (v, max) => (Array.isArray(v) ? v.slice(0, max) : []);
 const fechaISO = v => (typeof v === 'string' && v.length <= 40 && /^\d{4}-\d{2}-\d{2}(T[\d:.]+(Z|[+-]\d{2}:?\d{2})?)?$/.test(v) && !Number.isNaN(Date.parse(v)) ? v : null);
 // eslint-disable-next-line no-control-regex
 const texto = (v, max) => (typeof v === 'string' ? v.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, '').trim().slice(0, max) : '');
+
+// Perfil › Salud cambió la diabetes a mano: la marca `desdeComida` (la puso Comida) ya no vale, así que desmarcarla
+// en Comida no la quitará de Perfil (sería borrar un dato que la persona puso ella misma).
+export function diabetesTocadaEnPerfil(S) {
+  if (S && S.nutricion && Array.isArray(S.nutricion.desdeComida)) delete S.nutricion.desdeComida;
+}
 
 export function nutricionVacia() {
   return { v: VERSION_NUTRICION, activo: false, comidas: 4, dieta: 'omnivora', sinLactosa: false, alergias: [], evitar: [], gustos: {}, semilla: 0, recientes: [], menu: null };
@@ -71,6 +82,7 @@ export function normalizarMenu(m) {
     .map(a => ({ tipo: a.tipo, texto: texto(a.texto, 400) }))
     .filter(a => a.texto);
   if (avisos.length) out.avisos = avisos;
+  if (Array.isArray(m.motivos)) out.motivos = MOTIVOS_SEG.filter(k => m.motivos.includes(k));
   return out;
 }
 
@@ -94,5 +106,10 @@ export function normalizarNutricion(x) {
   };
   if (typeof x.lactancia === 'boolean') out.lactancia = x.lactancia;
   for (const k of ['renal', 'tca']) if (x[k] === true) out[k] = true;
+  // Lista de la compra: lo tachado y de qué semana (las pantallas solo lo usan si es la de ahora).
+  if (esObjeto(x.compra) && typeof x.compra.semana === 'string' && /^\d{4}-W\d{2}$/.test(x.compra.semana)) {
+    out.compra = { semana: x.compra.semana, tachados: [...new Set(lista(x.compra.tachados, 300).filter(idValido))].sort() };
+  }
+  if (Array.isArray(x.desdeComida) && x.desdeComida.includes('diabetes')) out.desdeComida = ['diabetes'];
   return out;
 }

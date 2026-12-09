@@ -102,25 +102,27 @@ test('index.html carga los scripts como archivos (sin <script> en línea, para l
 
 // ── Fallos demostrados por la auditoría (PR 5) ──
 
-// Nutrición, parte 1 de 3 (decisión 29): el motor y el recetario ya van en APP (y en VERSION), pero ninguna pantalla
-// los importa hasta la parte 2. Cuando una pantalla los use, esta lista tiene que vaciarse (la prueba de abajo lo exige).
-const SIN_PANTALLA_AUN = ['js/areas/nutricion/energia.js', 'js/areas/nutricion/motor.js', 'js/areas/nutricion/recetario.js', 'js/datos/alimentos.js', 'js/datos/recetas.js'];
 test('APP solo precarga JS que la app usa (sin generador.js)', () => {
   // js/arranque.js es un script clásico que carga index.html, no un módulo de main.js.
   const html = fs.readFileSync(ruta('index.html'), 'utf8');
-  assert.deepEqual(APP.filter(a => a.endsWith('.js') && !alcanzables.has(a) && !html.includes(`src="${a}"`) && !SIN_PANTALLA_AUN.includes(a)), []);
-});
-test('la excepción de la nutrición sin pantalla no se queda vieja', () => {
-  for (const f of SIN_PANTALLA_AUN) {
-    assert.ok(APP.includes(f), `${f} tiene que estar en APP`);
-    assert.ok(!alcanzables.has(f), `${f} ya lo usa la app: quítalo de SIN_PANTALLA_AUN`);
-  }
+  assert.deepEqual(APP.filter(a => a.endsWith('.js') && !alcanzables.has(a) && !html.includes(`src="${a}"`)), []);
 });
 
-test('el arranque no carga los datos de nutrición (estado.js solo usa la forma de S.nutricion)', () => {
+test('el guardado no carga los datos de nutrición (estado.js solo usa la forma de S.nutricion)', () => {
   // Revisión del PR 68: los códigos de alérgenos van en constantes.js para que el guardado no dependa de alimentos.js.
-  for (const f of ['js/datos/alimentos.js', 'js/datos/recetas.js', 'js/areas/nutricion/motor.js', 'js/areas/nutricion/recetario.js']) assert.ok(!alcanzables.has(f), f);
-  assert.ok(alcanzables.has('js/areas/nutricion/forma.js'));
+  // Desde la parte 2 la pantalla de Comida sí carga el motor y el recetario (desde main.js); el guardado, no.
+  const desdeEstado = new Set();
+  (function visitar(f) {
+    if (desdeEstado.has(f)) return;
+    desdeEstado.add(f);
+    for (const m of fs.readFileSync(ruta(f), 'utf8').matchAll(/(?:import|export)\s[^'"]*?from\s*['"]([^'"]+)['"]|import\s*['"]([^'"]+)['"]/g)) {
+      const s = m[1] || m[2];
+      if (s.startsWith('.')) visitar(path.posix.normalize(path.posix.dirname(f) + '/' + s));
+    }
+  })('js/nucleo/estado.js');
+  for (const f of ['js/datos/alimentos.js', 'js/datos/recetas.js', 'js/areas/nutricion/motor.js', 'js/areas/nutricion/recetario.js']) assert.ok(!desdeEstado.has(f), f);
+  assert.ok(desdeEstado.has('js/areas/nutricion/forma.js'));
+  assert.ok(alcanzables.has('js/areas/nutricion/motor.js'), 'la pantalla de Comida sí lo usa');
 });
 
 test('sin fuentes de Google: la app no depende de la red para pintar el texto', () => {

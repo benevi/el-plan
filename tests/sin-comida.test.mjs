@@ -17,7 +17,7 @@ const SECCION_NUTRICION = path.join('js', 'areas', 'nutricion') + path.sep;
 // sección o la clave tal cual («nutricion», «nutricion-silencio»): un texto visible con «nutrición» o
 // «nutricionista» sigue contando.
 const IDENTIFICADOR = /\b\w*[Nn]utricion\w*\b/g;
-const CADENA_PERMITIDA = /^(?:(?:\.{1,2}\/)*[\w/.-]*areas\/nutricion\/[\w.-]+|nutricion(?:-\w+)?)$/;
+const CADENA_PERMITIDA = /^(?:(?:\.{1,2}\/)*(?:[\w/.-]*areas\/)?nutricion\/[\w.-]+|nutricion(?:-\w+)?)$/;
 function sinIdentificadores(linea) {
   let out = '', i = 0;
   while (i < linea.length) {

@@ -390,7 +390,7 @@ for (const persona of ['victor', 'virginia']) {
       await expect(page.locator('#vista')).toContainText('Cuéntale a tu entrenador quién eres');
       await page.click('#vista a[href="#perfil"]:has-text("Completar mi perfil")');
       await expect(page).toHaveURL(/#perfil$/);
-      await expect(page.locator('#nav a')).toHaveCount(4);
+      await expect(page.locator('#nav a')).toHaveCount(5);
       await expect(page.locator('html')).toHaveAttribute('data-persona', persona);
       const S = await datos(page);
       expect(S.dueño).toBe(persona);
@@ -783,7 +783,7 @@ for (const persona of ['victor', 'virginia']) {
       await otro.ctx.setOffline(true);
       await p2.goto('/#hoy');
       await p2.reload();
-      await expect(p2.locator('#nav a')).toHaveCount(4);
+      await expect(p2.locator('#nav a')).toHaveCount(5);
       await expect(p2.locator('#vista h1')).toHaveText(`Hola, ${NOMBRE[persona]}`);
       await expect(p2.locator('#fallo-arranque')).toHaveCount(0);
       expect(await p2.evaluate(() => document.documentElement.dataset.marca)).toBe('A');
@@ -845,7 +845,7 @@ for (const persona of ['victor', 'virginia']) {
       await expect(p2.locator('#aviso-version button')).toHaveText('Actualizar');
       const S0 = await datos(p2);
       await Promise.all([p2.waitForEvent('load'), p2.click('#aviso-version button')]);
-      await expect(p2.locator('#nav a')).toHaveCount(4);
+      await expect(p2.locator('#nav a')).toHaveCount(5);
       await expect.poll(() => p2.evaluate(() => document.documentElement.dataset.marca)).toBe('B');
       await expect(p2.locator('#aviso-version')).toHaveCount(0);
       const S1 = await datos(p2);

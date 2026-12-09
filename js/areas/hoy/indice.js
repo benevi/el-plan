@@ -25,6 +25,7 @@ import { minusNombre } from '../entrenador/dia.js';
 import { recordatorioCopia } from '../perfil/indice.js';
 import { esLibre } from '../../modo.js';
 import { nombreDe } from '../../nucleo/persona.js';
+import { lineaHoy as lineaNutricion } from '../nutricion/indice.js';
 
 const minus = t => String(t || '').toLowerCase();
 const series = s => s.ejercicios.reduce((a, x) => a + x.sets.length, 0);
@@ -220,6 +221,7 @@ function vista() {
   ${plan && !sinPerfil ? tiraSemana(S) : ''}
   ${avisoSinCerrar(S)}${avisoRed()}${avisoLesionesTraidas(S)}
   <div class="hoy-cuerpo">${cuerpo}</div>
+  ${lineaNutricion(S)}
   ${recordatorioCopia()}
   ${accion ? `<div class="accion-hoy">${accion}</div>` : ''}`;
 }

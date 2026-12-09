@@ -23,7 +23,7 @@ test('guardar una sesión de abdominales y flexiones y repetirla otro día', asy
   // Perfil: salud, intermedio (las flexiones son de nivel 2), solo en casa.
   await page.goto('/');
   await page.click('[data-act="bienvenida.elegir"][data-v="victor"]');
-  await expect(page.locator('#nav a')).toHaveCount(4);
+  await expect(page.locator('#nav a')).toHaveCount(5);
   await page.goto('/#perfil');
   await page.click('[data-act="perfil.objetivo"][data-v="salud"]');
   await page.click('[data-act="perfil.nivel"][data-v="2"]');
@@ -122,7 +122,7 @@ async function preparar(page, context, perfil = {}) {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/');
   await page.click('[data-act="bienvenida.elegir"][data-v="victor"]');
-  await expect(page.locator('#nav a')).toHaveCount(4);
+  await expect(page.locator('#nav a')).toHaveCount(5);
   await page.evaluate(async perfil => {
     const e = await import('/js/nucleo/estado.js');
     e.cambiar(S => { Object.assign(S.perfil, { objetivos: ['musculo'], nivel: 2, nivelAuto: false, lugares: ['gym'], usoIA: 'ahorro' }, perfil); }, 'perfil');

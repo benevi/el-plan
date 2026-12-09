@@ -729,7 +729,7 @@ export function cambiarPlato(menu, d, c, idx, fuente, { saltar = [] } = {}) {
 
 // ── Lista de la compra (C-NUT-COMPRA) ──
 // Suma los gramos de la semana (o de los días pedidos), los agrupa por secciones y los redondea a unidades de compra.
-const plural = u => (/[aeiouáéíóú]$/.test(u) ? u + 's' : /k$/.test(u) ? u + 's' : u + 'es');
+export const plural = u => (/[aeiouáéíóú]$/.test(u) ? u + 's' : /k$/.test(u) ? u + 's' : u + 'es');
 const kg = g => (g >= 1000 ? (Math.round(g / 100) / 10).toString().replace('.', ',') + ' kg' : Math.round(g) + ' g');
 const litros = ml => (ml >= 1000 ? (Math.round(ml / 100) / 10).toString().replace('.', ',') + ' L' : Math.round(ml) + ' ml');
 export function cantidadCompra(id, g) {
@@ -790,4 +790,50 @@ export function detallePlato(x, fuente, menu = null) {
     notas: [...pl.notas],
     macros: { ...pl.macros },
   };
+}
+
+// ── Ajustar las raciones a un objetivo nuevo sin cambiar los platos (pantallas: «Ajustar las raciones») ──
+// Mismas recetas en los mismos huecos (también las cambiadas a mano): escala los factores a la energía nueva y afina
+// cada día como al montarlo (C-NUT-MENU-4), pudiendo quitar, subir o añadir complementos sin romper las frecuencias
+// de huevo y procesada; la bebida del desayuno y la fruta de postre se quedan. Los avisos se recalculan.
+// Respeta los límites duros de seguridad (limitesDuros, C-NUT-SEG-8) a través de afinar y, con el riñón, deja bajar
+// los platos hasta FACTOR_MIN_RENAL. `S`: el estado de la app (los cuidados salen de él y del objetivo, no de la marca
+// `seg` del menú, como al montarlo). Devuelve { menu (nuevo, sin tocar el de entrada), fuera: días que no cuadran }.
+export function ajustarRaciones(menu, S, objetivo = null) {
+  if (!esEstadoApp(S)) throw new TypeError('Nutrición: pasa el estado de la app (S), no S.nutricion');
+  if (!objetivo || !objetivo.ok) throw new Error('Faltan datos para calcular el objetivo del día');
+  const p = preferencias({ ...S, nutricion: { ...(S.nutricion || {}), menu: null } }, objetivo);
+  const fMin = p.renal ? FACTOR_MIN_RENAL : FACTOR_MIN;
+  const acotar = f => Math.min(FACTOR_MAX, Math.max(fMin, Math.round(f * 20) / 20));
+  const compl = complementosVale(p).filter(k => ['energia', 'proteina', 'fruta'].includes(k.tipo));
+  const comidas = menu.comidas;
+  const maxProcesada = p.hipertension ? PROCESADA_HIPERTENSION : FRECUENCIA.procesada[1];
+  const escala = menu.objetivo && menu.objetivo.kcal > 0 ? objetivo.kcal / menu.objetivo.kcal : 1;
+  const fijo = (c, id) => (c === 'desayuno' && id === 'cafe-con-leche') || (c === 'comida' && id === 'fruta-postre');
+  const clonar = d => Object.fromEntries(comidas.map(c => [c, { platos: ((d[c] || {}).platos || []).map(x => ({ ...x })), extras: ((d[c] || {}).extras || []).map(x => ({ ...x })) }]));
+  const dias = menu.dias.map(clonar);
+  const semana = () => dias.map(d => cuentaDia(d, p));
+  for (let i = 0; i < 7; i++) {
+    const dia = dias[i];
+    for (const c of comidas) {
+      dia[c].platos.forEach(x => { x.f = acotar(x.f * escala); });
+      dia[c].extras.forEach(x => { if (!fijo(c, x.c)) x.añadido = true; });
+    }
+    // Huevo y procesada del resto de la semana (los días ya ajustados y los que faltan), para no pasarse.
+    const resto = semana().filter((_, j) => j !== i).reduce((s, x) => ({ huevo: s.huevo + x.huevo, procesada: s.procesada + x.procesada }), { huevo: 0, procesada: 0 });
+    const puede = (dd, id) => {
+      const hoy = cuentaDia(dd, p);
+      if (id === 'huevo-duro') return hoy.huevo === 0 && resto.huevo < FRECUENCIA.huevo[1];
+      if (id === 'pavo-lonchas') return resto.procesada + hoy.procesada < maxProcesada;
+      return true;
+    };
+    dias[i] = limpiarMarcas(afinar(dia, comidas, p, objetivo, compl, puede));
+  }
+  const nuevo = { ...menu, objetivo: { kcal: objetivo.kcal, proteina: objetivo.proteina, grasa: objetivo.grasa, hidratos: objetivo.hidratos }, seg: p.cuidados, dias };
+  delete nuevo.avisos;
+  const usadas = new Map();
+  for (const d of dias) for (const cm of Object.values(d)) for (const x of cm.platos) usadas.set(x.r, (usadas.get(x.r) || 0) + 1);
+  const avisos = avisosDe(nuevo, p, objetivo, usadas, candidatas(p));
+  if (avisos.length) nuevo.avisos = avisos;
+  return { menu: nuevo, fuera: dias.filter(d => !dentro(resumenDia(d, p), objetivo)).length };
 }

@@ -48,6 +48,24 @@ test('C-NUT-DATOS-2: lo que no vale se quita o se arregla', () => {
   assert.equal(F.normalizarMenu({ ...raro, semana: '2026-50' }), null);
 });
 
+test('lista de la compra (parte 2): lo tachado y su semana pasan; lo raro se quita', () => {
+  const n = F.normalizarNutricion({ ...nutricion(), compra: { semana: '2026-W50', tachados: ['tomate', 'ajo', 'tomate', 'mal id', '__proto__'] } });
+  assert.deepEqual(n.compra, { semana: '2026-W50', tachados: ['ajo', 'tomate'] });
+  assert.equal(F.normalizarNutricion({ ...nutricion(), compra: { semana: '2026-50', tachados: ['ajo'] } }).compra, undefined);
+  assert.equal(F.normalizarNutricion({ ...nutricion(), compra: 'ajo' }).compra, undefined);
+  assert.equal('compra' in F.normalizarNutricion(nutricion()), false, 'sin lista no aparece');
+});
+
+test('pantallas (revisión): la seguridad con que se montó el menú y la diabetes que marcó Comida pasan; lo raro se quita', () => {
+  const n = F.normalizarNutricion({ ...nutricion(), menu: { ...menu, motivos: ['imc', 'tca', 'otra', 'tca'] }, desdeComida: ['diabetes', 'x'] });
+  assert.deepEqual(n.menu.motivos, ['tca', 'imc'], 'en el orden de energia.js, sin repetir ni inventar');
+  assert.deepEqual(n.desdeComida, ['diabetes']);
+  assert.deepEqual(F.normalizarNutricion({ ...nutricion(), menu: { ...menu, motivos: [] } }).menu.motivos, []);
+  assert.deepEqual(F.normalizarNutricion({ ...nutricion(), menu: { ...menu, motivos: ['posparto', 'menor'] } }).menu.motivos, ['posparto', 'menor'], 'también el posparto (si se perdiera, el menú se rehará sin fin)');
+  assert.equal('motivos' in F.normalizarNutricion({ ...nutricion(), menu }).menu, false, 'sin motivos no aparece');
+  assert.equal('desdeComida' in F.normalizarNutricion({ ...nutricion(), desdeComida: 'diabetes' }), false);
+});
+
 test('una receta que ya no existe en el recetario no rompe nada: el motor la salta', () => {
   const m = JSON.parse(JSON.stringify(menu));
   m.dias[0].comida.platos[0] = { r: 'receta-que-ya-no-existe', f: 1 };

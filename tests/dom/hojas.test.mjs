@@ -109,7 +109,7 @@ test('las pestañas son enlaces con aria-current en la activa', async () => {
   await a.ir('progreso');
   const activas = [...a.doc.querySelectorAll('#nav a[aria-current="page"]')].map(x => x.getAttribute('href'));
   assert.deepEqual(activas, ['#progreso']);
-  assert.equal(a.doc.querySelectorAll('#nav a.pestana').length, 4);
+  assert.equal(a.doc.querySelectorAll('#nav a.pestana').length, 5);
 });
 
 test('avisos: icono + texto; los errores no se van solos y se cierran con su ✕', async () => {
