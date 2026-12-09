@@ -15,6 +15,7 @@ import { PERSONAS, LUGARES, OBJETIVOS, MATERIAL_CASA, GUSTOS, LARGO_TEXTO } from
 import { EJERCICIOS } from '../datos/ejercicios.js';
 import { esLibre } from '../modo.js';
 import { DUEÑO_LIBRE, dueñoValido, normalizarPersona } from './persona.js';
+import { normalizarNutricion } from '../areas/nutricion/forma.js';
 
 export const VERSION_DATOS = 4;
 
@@ -424,6 +425,9 @@ export function normalizarEstado(x) {
   const mias = validas.slice(0, MAX_MIAS);
   if (validas.length > MAX_MIAS) avisos.push(`Solo se traen ${MAX_MIAS} de tus sesiones guardadas`);
   if (mias.length) estado.misSesiones = mias;
+  // Nutrición (opcional; forma y normalizador en js/areas/nutricion/forma.js).
+  const nut = normalizarNutricion(x.nutricion);
+  if (nut) estado.nutricion = nut;
   if (recortados) avisos.push(recortados === 1 ? 'Una nota o comentario era más largo de lo que guarda la app y se ha recortado' : `${recortados} notas o comentarios eran más largos de lo que guarda la app y se han recortado`);
   return { estado, avisos };
 }

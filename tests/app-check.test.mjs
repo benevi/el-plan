@@ -102,10 +102,19 @@ test('index.html carga los scripts como archivos (sin <script> en línea, para l
 
 // ── Fallos demostrados por la auditoría (PR 5) ──
 
+// Nutrición, parte 1 de 3 (decisión 29): el motor y el recetario ya van en APP (y en VERSION), pero ninguna pantalla
+// los importa hasta la parte 2. Cuando una pantalla los use, esta lista tiene que vaciarse (la prueba de abajo lo exige).
+const SIN_PANTALLA_AUN = ['js/areas/nutricion/energia.js', 'js/areas/nutricion/motor.js', 'js/areas/nutricion/recetario.js', 'js/datos/recetas.js'];
 test('APP solo precarga JS que la app usa (sin generador.js)', () => {
   // js/arranque.js es un script clásico que carga index.html, no un módulo de main.js.
   const html = fs.readFileSync(ruta('index.html'), 'utf8');
-  assert.deepEqual(APP.filter(a => a.endsWith('.js') && !alcanzables.has(a) && !html.includes(`src="${a}"`)), []);
+  assert.deepEqual(APP.filter(a => a.endsWith('.js') && !alcanzables.has(a) && !html.includes(`src="${a}"`) && !SIN_PANTALLA_AUN.includes(a)), []);
+});
+test('la excepción de la nutrición sin pantalla no se queda vieja', () => {
+  for (const f of SIN_PANTALLA_AUN) {
+    assert.ok(APP.includes(f), `${f} tiene que estar en APP`);
+    assert.ok(!alcanzables.has(f), `${f} ya lo usa la app: quítalo de SIN_PANTALLA_AUN`);
+  }
 });
 
 test('sin fuentes de Google: la app no depende de la red para pintar el texto', () => {

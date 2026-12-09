@@ -723,8 +723,8 @@ export const subidaEnCurso = () => subiendo;
 let sesionesVistas = 0;
 let iniciado = false;
 let dejarDeEscuchar = null;
-// D7: también gustos (me gusta / no me gusta / no lo quiero), «Mis sesiones» y alarmas.
-const CAMBIOS = /^(perfil|medidas|gusto|misSesiones|alarma)(-silencio)?$/;
+// D7: también gustos (me gusta / no me gusta / no lo quiero), «Mis sesiones» y alarmas; y la nutrición (decisión 29).
+const CAMBIOS = /^(perfil|medidas|gusto|misSesiones|alarma|nutricion)(-silencio)?$/;
 let codigoVisto = null;
 function alCambiar(motivo) {
   const S = estado();

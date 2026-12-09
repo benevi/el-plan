@@ -17,6 +17,7 @@ import { migrar, corregirAntigua, esViejo, VERSION_MIGRACION } from './migracion
 import { PERSONAS } from '../datos/constantes.js';
 import { esLibre } from '../modo.js';
 import { mismoNombre, dueñoValido } from './persona.js';
+import { normalizarNutricion } from '../areas/nutricion/forma.js';
 
 export { ErrorCopia };
 
@@ -59,6 +60,7 @@ export function nuevo() {
     // alarmas?: [{ fecha, respuesta 'si'|'no', frase }]  señales de alarma apuntadas (opcional, PR 8)
     // misSesiones?: [{ id, nombre, lugar, minutos, creada, ejercicios: [{ id, rol, series, reps, descanso }] }]
     //   sesiones guardadas para repetir (opcional; js/areas/entrenador/mias.js)
+    // nutricion?: preferencias, preguntas de seguridad y menú de la semana (opcional; js/areas/nutricion/forma.js)
     ajustes: { codigo: '', vibrar: true, sonido: true }, // la URL de la API es siempre relativa (/api/…)
     // Lo traído de la app anterior (ver js/nucleo/migracion.js): versión de los datos, de quién y claves ya migradas.
     migracion: { version: VERSION_MIGRACION, dueño: null, claves: [], sexoRevisar: false },
@@ -156,7 +158,10 @@ function preparar(x) {
   // Sin `migracion`: datos de antes de esta versión (versión 1), que pueden necesitar la corrección única.
   if (!esObjeto(x.migracion)) x.migracion = migracionLeida(null);
   const r = rellenar(nuevo(), x);
-  delete r.nutricion; // la nutrición irá en otra app
+  // Nutrición (opcional, decisión 29): se normaliza; lo que no tenga su forma (p. ej. restos de versiones
+  // anteriores sin `v`) se quita.
+  const nut = normalizarNutricion(r.nutricion);
+  if (nut) r.nutricion = nut; else delete r.nutricion;
   if (esObjeto(r.ajustes)) delete r.ajustes.apiUrl; // ya no existe: la API es siempre relativa
   if (esLibre() && esObjeto(r.ajustes)) r.ajustes.codigo = ''; // la versión libre nunca guarda un código de acceso
   return ponerViejo(r);
