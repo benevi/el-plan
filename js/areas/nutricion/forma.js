@@ -16,7 +16,11 @@
 //           seg: ['embarazo' | 'hipertension'],   // cuidados de seguridad con que se montó (C-NUT-SEG-5/7)
 //           dias: [7 × { comida: { platos: [{ r, f }], extras: [{ c, k }] } }],
 //           avisos?: [{ tipo: 'seguridad' | 'objetivo' | 'frecuencia' | 'variedad', texto }],
-//           motivos?: [motivo] } | null,   // motivos de C-NUT-SEG-2 con que se montó (pantallas: si cambian, se rehace)
+//           motivos?: [motivo],   // motivos de C-NUT-SEG-2 con que se montó (pantallas: si cambian, se rehace)
+//           fuente?: 'ia',        // lo eligió la IA (parte 3, C-NUT-IA); sin ella, las reglas
+//           ia?: { firmas: [7 × 'idReceta,…'], resumen?, dias?: [7 × nota], ajustados? },  // notas de la IA y los platos
+//                                  // para los que se escribieron (si el día cambia, su nota ya no se enseña)
+//           iaFallo?: { motivo } } | null,   // lo hizo la app aunque se pidió a la IA: «… porque {motivo}»
 //   compra?: { semana, tachados: [idAlimento] },  // lo tachado en la lista de la compra de esa semana (pantallas)
 //   desdeComida?: ['diabetes']    // lo que marcó Comida en Perfil › Salud (para quitarlo si se desmarca aquí)
 // }
@@ -77,6 +81,18 @@ export function normalizarMenu(m) {
     .filter(a => a.texto);
   if (avisos.length) out.avisos = avisos;
   if (Array.isArray(m.motivos)) out.motivos = MOTIVOS_SEG.filter(k => m.motivos.includes(k));
+  // La IA (parte 3): quién lo hizo, sus notas con los platos para los que se escribieron, o por qué lo hizo la app.
+  if (m.fuente === 'ia') out.fuente = 'ia';
+  if (esObjeto(m.ia) && Array.isArray(m.ia.firmas) && m.ia.firmas.length === 7) {
+    const ia = { firmas: m.ia.firmas.map(f => (typeof f === 'string' && f.length <= 600 && /^[\w,-]*$/.test(f) ? f : '')) };
+    const resumen = texto(m.ia.resumen, 400);
+    if (resumen) ia.resumen = resumen;
+    if (Array.isArray(m.ia.dias) && m.ia.dias.length === 7) { const dias = m.ia.dias.map(t => texto(t, 300)); if (dias.some(Boolean)) ia.dias = dias; }
+    const aj = num(m.ia.ajustados, 0, 40, 0, true);
+    if (aj) ia.ajustados = aj;
+    out.ia = ia;
+  }
+  if (esObjeto(m.iaFallo)) { const motivo = texto(m.iaFallo.motivo, 200); if (motivo) out.iaFallo = { motivo }; }
   return out;
 }
 

@@ -5,7 +5,7 @@
 // proyecto está conectado (el mismo de las copias, api/copia.js), los contadores viven también ahí, en archivos
 // pequeños bajo frenos/ (preview/frenos/ fuera de producción):
 //   frenos/codigo/<huella de la IP>.json  { v: ventana, n: fallos, hasta: ms }  (la IP no se guarda en claro)
-//   frenos/ia/<día UTC>.json              { sesion: n, plan: n }
+//   frenos/ia/<día UTC>.json              { sesion: n, plan: n, menu: n }
 // Límite real: es un leer-sumar-escribir sin bloqueo, así que dos peticiones a la vez pueden contar una sola
 // (el tope es aproximado, no exacto). Sin almacén Blob, solo queda el freno en memoria de cada instancia.
 // Si el Blob falla, no se bloquea a nadie por eso (se sigue con la memoria).
@@ -105,26 +105,30 @@ export function conTope(promesa, ms = TOPE_BLOB_MS) {
 }
 
 // ── Cupo diario de llamadas a la IA ──
-// Entre las dos personas (el servidor no sabe quién llama: el código es el mismo). Por defecto 60 sesiones y 15
-// planes al día (UTC), de sobra para dos personas con reintentos; CUPO_IA_SESIONES y CUPO_IA_PLANES en Vercel lo
-// cambian (p. ej. para pasar scripts/casos-ia.mjs). Al pasarlo, 429 y la app sigue con sus reglas.
-export const CUPO = { sesion: 60, plan: 15 };
+// Entre las dos personas (el servidor no sabe quién llama: el código es el mismo). Por defecto 60 sesiones, 15
+// planes y 15 menús de comida al día (UTC), de sobra para dos personas con reintentos; CUPO_IA_SESIONES,
+// CUPO_IA_PLANES y CUPO_IA_MENUS lo cambian (p. ej. para pasar scripts/casos-ia.mjs). Al pasarlo, 429 y la app
+// sigue con sus reglas.
+export const CUPO = { sesion: 60, plan: 15, menu: 15 };
+const VARIABLE_CUPO = { sesion: 'CUPO_IA_SESIONES', plan: 'CUPO_IA_PLANES', menu: 'CUPO_IA_MENUS' };
+const MODOS_CUPO = Object.keys(CUPO);
+const cuentaDe = x => Object.fromEntries(MODOS_CUPO.map(m => [m, Math.max(0, +(x && x[m]) || 0)]));
 const cupoDe = modo => {
-  const v = Number(process.env[modo === 'plan' ? 'CUPO_IA_PLANES' : 'CUPO_IA_SESIONES']);
+  const v = Number(process.env[VARIABLE_CUPO[modo] || VARIABLE_CUPO.sesion]);
   return Number.isInteger(v) && v >= 0 ? v : CUPO[modo];
 };
-const cupoMem = new Map(); // día → { sesion, plan }
+const cupoMem = new Map(); // día → { sesion, plan, menu }
 const rutaCupo = dia => `${prefijo()}frenos/ia/${dia}.json`;
 // Suma una llamada de `modo` si cabe. Devuelve true si cabe.
 export async function gastarCupo(modo) {
   const dia = new Date(reloj()).toISOString().slice(0, 10);
-  const mem = cupoMem.get(dia) || { sesion: 0, plan: 0 };
+  const mem = cupoMem.get(dia) || cuentaDe(null);
   let cuenta = mem;
   const conBlob = hayBlob();
   if (conBlob) {
     try {
       const x = await conTope(leerJSON(rutaCupo(dia)));
-      if (x) cuenta = { sesion: Math.max(mem.sesion, +x.sesion || 0), plan: Math.max(mem.plan, +x.plan || 0) };
+      if (x) { const b = cuentaDe(x); cuenta = Object.fromEntries(MODOS_CUPO.map(m => [m, Math.max(mem[m], b[m])])); }
     } catch (e) { avisar('no se pudo leer el cupo', e); }
   }
   if (cuenta[modo] >= cupoDe(modo)) { cupoMem.set(dia, cuenta); return false; }
@@ -132,7 +136,7 @@ export async function gastarCupo(modo) {
   cupoMem.clear(); cupoMem.set(dia, nueva); // solo el día de hoy
   if (conBlob) {
     try { await conTope(escribirJSON(rutaCupo(dia), nueva)); } catch (e) { avisar('no se pudo apuntar el cupo', e); }
-    if (cuenta.sesion + cuenta.plan === 0) limpiar(`${prefijo()}frenos/ia/`, Date.parse(dia)).catch(() => {});
+    if (MODOS_CUPO.every(m => !cuenta[m])) limpiar(`${prefijo()}frenos/ia/`, Date.parse(dia)).catch(() => {});
   }
   return true;
 }
@@ -145,7 +149,7 @@ export async function devolverCupo(modo) {
   if (!hayBlob()) return;
   try {
     const x = await conTope(leerJSON(rutaCupo(dia)));
-    if (x && +x[modo] > 0) await conTope(escribirJSON(rutaCupo(dia), { sesion: +x.sesion || 0, plan: +x.plan || 0, [modo]: +x[modo] - 1 }));
+    if (x && +x[modo] > 0) await conTope(escribirJSON(rutaCupo(dia), { ...cuentaDe(x), [modo]: +x[modo] - 1 }));
   } catch (e) { avisar('no se pudo devolver el cupo', e); }
 }
 // Hora (ISO) a la que vuelve el cupo: el principio del día UTC siguiente.

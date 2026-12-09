@@ -111,7 +111,7 @@ test('S1: si el Blob falla, no se bloquea a nadie por eso', async () => {
 
 // ── Cupo diario de la IA ──
 test('S1: cupo diario de sesiones y de planes; pasado, 429 sin llamar a Claude; al día siguiente, otra vez', async () => {
-  assert.deepEqual(CUPO, { sesion: 60, plan: 15 });
+  assert.deepEqual(CUPO, { sesion: 60, plan: 15, menu: 15 });
   for (let i = 0; i < CUPO.sesion; i++) assert.equal((await pedir()).codigo, 200, 'sesión ' + i);
   const n = cliente.llamadas.length;
   const r = await pedir();
