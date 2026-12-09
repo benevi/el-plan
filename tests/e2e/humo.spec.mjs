@@ -1,4 +1,4 @@
-// Prueba de humo: la app arranca en un móvil, se elige dueño, las 4 pestañas se pintan sin errores
+// Prueba de humo: la app arranca en un móvil, se elige dueño, las 5 pestañas se pintan sin errores
 // y, con el service worker instalado, sigue pintando sin red.
 import { test, expect } from '@playwright/test';
 
@@ -23,15 +23,15 @@ function vigilarErrores(page) {
   return errores;
 }
 
-test('arranca, elige dueño y recorre las 4 pestañas sin errores', async ({ page, context }) => {
+test('arranca, elige dueño y recorre las 5 pestañas sin errores', async ({ page, context }) => {
   await sinFuentesExternas(context);
   const errores = vigilarErrores(page);
   await page.goto('/');
   await expect(page).toHaveTitle(/Bienvenida/);
   await page.click('[data-act="bienvenida.elegir"][data-v="victor"]');
-  await expect(page.locator('#nav a')).toHaveCount(4);
+  await expect(page.locator('#nav a')).toHaveCount(5);
   const pestañas = await page.locator('#nav a').evaluateAll(as => as.map(a => a.getAttribute('href')));
-  expect(pestañas).toEqual(['#hoy', '#progreso', '#ejercicios', '#perfil']);
+  expect(pestañas).toEqual(['#hoy', '#progreso', '#ejercicios', '#comida', '#perfil']);
   for (const p of pestañas) {
     await page.click(`#nav a[href="${p}"]`);
     await expect(page).toHaveURL(new RegExp(p + '$'));
@@ -49,15 +49,15 @@ test('con el service worker instalado, recarga sin red y sigue pintando', async 
   await page.evaluate(() => navigator.serviceWorker.ready);
   await page.waitForFunction(() => navigator.serviceWorker.controller !== null);
   await page.click('[data-act="bienvenida.elegir"][data-v="virginia"]');
-  await expect(page.locator('#nav a')).toHaveCount(4);
+  await expect(page.locator('#nav a')).toHaveCount(5);
 
   await context.setOffline(true);
   await page.reload();
-  await expect(page.locator('#nav a')).toHaveCount(4);
+  await expect(page.locator('#nav a')).toHaveCount(5);
   await expect(page.locator('#vista')).not.toBeEmpty();
   await expect(page.locator('#vista')).not.toContainText('Algo ha fallado');
   await expect(page.locator('#red')).toBeVisible(); // aviso «Sin conexión»
-  for (const p of ['#hoy', '#progreso', '#ejercicios', '#perfil']) {
+  for (const p of ['#hoy', '#progreso', '#ejercicios', '#comida', '#perfil']) {
     await page.click(`#nav a[href="${p}"]`);
     await expect(page.locator('#vista')).not.toContainText('Algo ha fallado');
   }

@@ -71,7 +71,7 @@ async function instalar(page) {
   await page.evaluate(() => navigator.serviceWorker.ready);
   await page.waitForFunction(() => navigator.serviceWorker.controller !== null);
   await page.click('[data-act="bienvenida.elegir"][data-v="victor"]');
-  await expect(page.locator('#nav a')).toHaveCount(4);
+  await expect(page.locator('#nav a')).toHaveCount(5);
 }
 
 const foto = page => page.evaluate(async () => ({
@@ -91,7 +91,7 @@ const volverAPrimerPlano = page => page.evaluate(() => {
 });
 
 async function appEntera(page, marca) {
-  await expect(page.locator('#nav a')).toHaveCount(4);
+  await expect(page.locator('#nav a')).toHaveCount(5);
   await expect(page.locator('#vista')).not.toBeEmpty();
   await expect(page.locator('#vista')).not.toContainText('Algo ha fallado');
   await expect(page.locator('#fallo-arranque')).toHaveCount(0);
@@ -222,7 +222,7 @@ test('caché estropeada: con red, el vigilante la tira y recarga desde la red; s
   await context.setOffline(false);
   // Con red, «Volver a intentar»: el vigilante rescata (una vez) y la app vuelve.
   await page.click('#fallo-arranque button');
-  await expect(page.locator('#nav a')).toHaveCount(4, { timeout: 20000 });
+  await expect(page.locator('#nav a')).toHaveCount(5, { timeout: 20000 });
   await appEntera(page, 'A');
   // Y vuelve a instalarse entera, sin red sigue funcionando.
   await enPagina(page, async () => !!navigator.serviceWorker.controller && (await caches.keys()).length === 1);
@@ -364,7 +364,7 @@ test('dos pestañas con una sesión en curso: la otra avisa, no se recarga y se 
     await terminar.evaluate(e => e.scrollIntoView({ block: 'center' }));
     await terminar.click({ timeout: 5000 });
     await Promise.all([t2.waitForEvent('load', { timeout: 10000 }), t2.locator('[data-act="sesion.cerrar"]:visible').first().click({ timeout: 5000 })]);
-    await expect(t2.locator('#nav a')).toHaveCount(4);
+    await expect(t2.locator('#nav a')).toHaveCount(5);
     expect((await foto(t2)).marca).toBe('B');
     expect(await t2.evaluate(() => JSON.parse(localStorage.getItem('pipos4')).sesiones.s1.estado)).toBe('hecha');
   } finally {
@@ -461,7 +461,7 @@ test('D5: service worker sin instalar: lo dice en Ajustes y «Reintentar» lo in
   await page.goto('/');
   await expect(page.locator('#aviso')).toContainText('El modo sin conexión no se ha podido instalar', { timeout: 15000 });
   await page.click('[data-act="bienvenida.elegir"][data-v="victor"]');
-  await expect(page.locator('#nav a')).toHaveCount(4);
+  await expect(page.locator('#nav a')).toHaveCount(5);
   await page.goto('/#perfil');
   await page.click('[data-act="perfil.grupo"][data-v="ajustes"]');
   const linea = page.locator('[data-modo-sin-conexion]');
@@ -494,7 +494,7 @@ test('D5: tras el paso desde main, Ajustes dice «Modo sin conexión: listo» (s
   await page.waitForTimeout(5000); // que el SW nuevo entre y las comprobaciones en vuelo acaben
   expect(await page.evaluate(async () => (await import('/js/nucleo/version.js')).modoSinConexion()), 'modo sin conexión tras el paso').toBe('listo');
   await page.click('[data-act="bienvenida.elegir"][data-v="victor"]');
-  await expect(page.locator('#nav a')).toHaveCount(4);
+  await expect(page.locator('#nav a')).toHaveCount(5);
   await page.goto('/#perfil');
   await page.click('[data-act="perfil.grupo"][data-v="ajustes"]');
   const linea = page.locator('[data-modo-sin-conexion]');

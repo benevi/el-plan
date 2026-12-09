@@ -14,10 +14,10 @@ test('abre una sesión guardada con sus series', async () => {
   assert.ok(a.doc.querySelectorAll('[data-act="sesion.serie"]').length >= 3);
 });
 
-test('las cuatro pestañas se pintan sin «Algo ha fallado»', async () => {
+test('las cinco pestañas se pintan sin «Algo ha fallado»', async () => {
   await a.ir('hoy');
   const pestañas = [...a.doc.querySelectorAll('#nav a')].map(x => x.getAttribute('href').slice(1));
-  assert.deepEqual(pestañas, ['hoy', 'progreso', 'ejercicios', 'perfil']);
+  assert.deepEqual(pestañas, ['hoy', 'progreso', 'ejercicios', 'comida', 'perfil']);
   for (const p of pestañas) {
     await a.ir(p);
     assert.ok(!a.pantallaRota(), `${p}: ${a.vista().textContent.slice(0, 80)}`);

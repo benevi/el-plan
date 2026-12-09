@@ -1,0 +1,138 @@
+/* Pipos Fitness · COMIDA (nutrición, parte 2 de 3; docs/nutricion.md): puesta en marcha, menú del día con la
+   semana, ficha de receta, lista de la compra y ajustes; y la línea de Hoy. Solo tokens y componentes del sistema:
+   aquí solo se coloca. Carga la última. */
+
+/* ---------- Piezas comunes ---------- */
+.comida-semana { margin: calc(-1 * var(--e-3)) 0 var(--e-4); color: var(--texto-2); font-size: var(--t-secundario); }
+.comida-volver { margin: var(--e-2) 0 calc(-1 * var(--e-2)); }
+.comida-volver .boton--texto { padding: 0; gap: var(--e-1); text-decoration: none; }
+.comida-volver .icono { width: 18px; height: 18px; }
+.comida-nota { display: flex; gap: var(--e-2); align-items: flex-start; margin: var(--e-6) 0 0; color: var(--texto-2); font-size: var(--t-secundario); }
+.comida-nota .icono { width: 16px; height: 16px; margin-top: 3px; color: var(--estado-info); }
+.comida-sec + .comida-sec, .comida-sec + .comida-error, .comida-sec + .comida-empezar, .comida-intro + .comida-sec { margin-top: var(--e-4); }
+.comida-sec h2 { font-size: var(--t-subtitulo); line-height: var(--t-subtitulo-alto); font-weight: var(--f-peso-medio); margin: 0 0 var(--e-3); }
+.comida-sec .segmento { margin-top: var(--e-1); }
+.comida-sec .chips { margin-top: var(--e-2); }
+.comida-sec .rejilla-campos { margin-top: var(--e-3); }
+.comida-sec .campo { display: flex; flex-direction: column; align-items: stretch; gap: var(--e-2); margin: 0; }
+.comida-sec .campo > label { font-weight: var(--f-peso-medio); }
+.comida-sec .campo input { min-height: 48px; padding: var(--e-3) var(--e-4); }
+.comida-sec .grupo + .rejilla-campos { margin-top: var(--e-4); }
+.comida-sec .grupo .segmento { margin-top: var(--e-2); }
+.comida-sec .segmento--ancho { display: flex; flex-wrap: wrap; border-radius: var(--r-medio); }
+.comida-sec .segmento--ancho [role="radio"] { flex: 1 1 auto; line-height: 1.2; padding: var(--e-1) var(--e-2); font-size: var(--t-secundario); }
+.comida-sec .interruptor { align-items: flex-start; }
+.comida-sec .interruptor input { margin-top: 1px; }
+.comida-tca { margin-top: var(--e-3); padding-top: var(--e-2); border-top: 1px solid var(--borde-fino); }
+.comida-tca .ayuda { margin: 0 0 0 calc(22px + var(--e-3)); }
+.comida-error { margin: var(--e-4) 0 0; }
+.comida-empezar { margin-top: var(--e-5); }
+.comida-intro-txt { max-width: var(--ancho-lectura); color: var(--texto-1); }
+.comida-intro .comida-nota { margin-top: var(--e-3); }
+.comida-ajustes-ayuda { margin: calc(-1 * var(--e-3)) 0 var(--e-4); }
+.comida-sec .boton + .ayuda { margin-top: var(--e-5); }
+.comida-sec .ayuda + .boton { margin-top: var(--e-2); }
+
+/* ---------- Menú ---------- */
+.comida-acciones { display: flex; gap: var(--e-2); margin: 0 0 var(--e-4); }
+.comida-acciones .boton { flex: 1; min-height: var(--toque-sesion); padding: 0 var(--e-4); font-size: 16px; }
+.comida-acciones .boton-icono { flex: none; }
+.comida-acciones a { text-decoration: none; }
+
+/* La semana: siete días de lunes a domingo. A todo el ancho de la pantalla para que cada día tenga al menos
+   44 px de ancho también a 320 px. */
+.comida-dias { display: grid; grid-template-columns: repeat(7, 1fr); margin: 0 calc(-1 * var(--e-margen)) var(--e-5); padding: 0 calc(var(--e-margen) - var(--e-2)); }
+.comida-dia { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-width: var(--toque-min); min-height: 56px; border-radius: var(--r-medio); color: var(--texto-2); }
+.comida-dia span { font-size: var(--t-meta); color: var(--texto-3); }
+.comida-dia b { font-size: var(--t-cuerpo); font-weight: var(--f-peso-medio); font-variant-numeric: tabular-nums; }
+.comida-dia--hoy b { text-decoration: underline; text-decoration-color: var(--acento); text-decoration-thickness: 2px; text-underline-offset: 4px; }
+.comida-dia:active { background: var(--sup-control); }
+.comida-dia[aria-pressed="true"] { background: var(--acento); color: var(--texto-sobre-acento); }
+.comida-dia[aria-pressed="true"] span { color: var(--texto-sobre-acento); }
+.comida-dia[aria-pressed="true"].comida-dia--hoy b { text-decoration-color: var(--texto-sobre-acento); }
+.comida-dia:focus-visible { outline-offset: -2px; }
+.comida-dia-t { font-size: var(--t-titulo); line-height: var(--t-titulo-alto); font-weight: var(--f-peso-medio); letter-spacing: var(--f-titulo-tracking); margin: 0 0 var(--e-3); }
+.comida-dia-t small { font-size: var(--t-secundario); color: var(--texto-2); font-weight: var(--f-peso-normal); letter-spacing: 0; }
+
+.comida-resumen { padding: var(--e-4) var(--e-5); margin: 0 0 var(--e-4); }
+.comida-barra + .comida-barra { margin-top: var(--e-3); }
+.comida-barra-txt { display: flex; justify-content: space-between; align-items: baseline; gap: var(--e-3); margin-bottom: var(--e-1); font-size: var(--t-secundario); color: var(--texto-2); }
+.comida-barra-txt b { font-size: var(--t-cuerpo); color: var(--texto-1); font-weight: var(--f-peso-medio); }
+.comida-resumen .meta { margin-top: var(--e-3); font-size: var(--t-secundario); color: var(--texto-2); }
+.comida-resumen .meta + .meta { margin-top: var(--e-1); }
+#vista > .aviso-linea, .comida-resumen + .aviso { margin-bottom: var(--e-4); }
+
+.comida-lista { display: grid; gap: var(--e-3); }
+.comida-comida { padding: var(--e-4) var(--e-5) var(--e-2); }
+.comida-cab { display: flex; justify-content: space-between; align-items: baseline; gap: var(--e-3); }
+.comida-cab h2 { font-size: var(--t-cuerpo); font-weight: var(--f-peso-fuerte); margin: 0; }
+.comida-cab .cifra { font-size: var(--t-secundario); color: var(--texto-2); white-space: nowrap; }
+.comida-comida .lista { margin-top: var(--e-1); }
+.comida-comida .lista .fila { padding: var(--e-3) 0; }
+.comida-extra { margin: 0 0 var(--e-3); font-size: var(--t-secundario); color: var(--texto-2); }
+
+/* ---------- Ficha de receta ---------- */
+.ficha-receta .insignias { margin-top: var(--e-3); }
+.ficha-receta .insignia { color: var(--texto-1); }
+.ficha-alergenos, .ficha-cambios, .ficha-macros { margin: var(--e-3) 0 0; font-size: var(--t-secundario); color: var(--texto-2); }
+.ficha-alergenos b, .ficha-cambios b { color: var(--texto-1); font-weight: var(--f-peso-medio); }
+.ficha-macros .cifra { color: var(--texto-1); }
+.ficha h3 small { font-size: var(--t-secundario); color: var(--texto-2); font-weight: var(--f-peso-normal); }
+.ficha ul.ingredientes { list-style: none; padding: 0; }
+.ingredientes li { display: flex; justify-content: space-between; gap: var(--e-3); padding: var(--e-1) 0; border-bottom: 1px solid var(--borde-fino); }
+.ingredientes li + li { margin-top: 0; }
+.ingredientes .cifra { color: var(--texto-2); white-space: nowrap; }
+.ficha-receta .ayuda { margin-top: var(--e-2); }
+.ficha-cambiar { margin-top: var(--e-5); }
+.hoja-texto-2 { margin: 0 0 var(--e-3); color: var(--texto-2); font-size: var(--t-secundario); }
+
+/* ---------- Lista de la compra ---------- */
+.compra-cab { display: flex; justify-content: space-between; align-items: center; gap: var(--e-3); margin: var(--e-4) 0 var(--e-3); min-height: var(--toque-min); }
+.compra-cab .meta { margin: 0; font-size: var(--t-secundario); color: var(--texto-2); }
+.compra-cab .boton--texto { min-height: var(--toque-min); padding: 0; }
+.compra-sec { padding: var(--e-4) var(--e-5) var(--e-2); }
+.compra-sec + .compra-sec { margin-top: var(--e-3); }
+.compra-sec h2 { font-size: var(--t-cuerpo); font-weight: var(--f-peso-fuerte); margin: 0; }
+.compra-lista { list-style: none; margin: var(--e-1) 0 0; padding: 0; }
+.compra-lista li + li { border-top: 1px solid var(--borde-fino); }
+.compra-item { display: flex; align-items: center; gap: var(--e-3); min-height: var(--toque-min); padding: var(--e-2) 0; cursor: pointer; }
+.compra-item input { width: 22px; height: 22px; flex: none; accent-color: var(--acento); }
+.compra-item .crece { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; justify-content: space-between; column-gap: var(--e-3); }
+.compra-cant { color: var(--texto-2); font-size: var(--t-secundario); }
+.compra-revisar { flex-basis: 100%; }
+.compra-revisar { color: var(--texto-2); font-size: var(--t-secundario); font-style: italic; }
+.ficha-nota { margin-top: var(--e-3); }
+.tachado .compra-nombre { text-decoration: line-through; text-decoration-color: var(--texto-2); color: var(--texto-2); }
+.compra-compartir { margin-top: var(--e-5); }
+.compra-texto { min-height: 240px; font-size: var(--t-secundario); }
+#vista > .segmento { margin-bottom: var(--e-2); }
+#vista > .segmento [role="radio"] { font-size: var(--t-secundario); }
+
+/* ---------- Línea de Hoy ---------- */
+.linea-comida {
+  display: flex; align-items: center; gap: var(--e-3); min-height: var(--toque-min); padding: var(--e-3) var(--e-4);
+  border-radius: var(--r-medio); box-shadow: inset 0 0 0 1px var(--borde-fino); text-decoration: none; color: var(--texto-1);
+}
+.linea-comida:active { background: var(--sup-control); }
+.linea-comida > .icono:first-child { color: var(--acento); }
+.linea-comida > .icono:last-child { width: 18px; height: 18px; color: var(--texto-3); }
+.linea-comida .crece { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.linea-comida .crece b { font-size: var(--t-secundario); font-weight: var(--f-peso-medio); color: var(--texto-2); }
+.linea-comida .crece span { overflow-wrap: anywhere; }
+
+/* ---------- Barra de pestañas con cinco: caben a 320 px (64 px cada una) ---------- */
+#nav .pestana { min-width: 0; padding: 0 2px; }
+#nav .pestana span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* ---------- Revisión: nombres honestos, salud y alimentos que no quieres ---------- */
+/* Lo que se cambió del plato («Con bebida de soja en vez de leche…»): se lee antes que las cifras. */
+.lista .fila .crece > .comida-adaptada { color: var(--texto-1); }
+/* Lo que cuelga de una casilla de salud (semanas de embarazo, enlace a Perfil › Salud). */
+.comida-sub { margin: 0 0 var(--e-3) calc(22px + var(--e-3)); }
+.comida-sub .campo { max-width: 12rem; }
+.comida-sub .ayuda { margin-top: var(--e-1); }
+.comida-evitados { margin: var(--e-2) 0 var(--e-3); }
+.comida-evitar-res { margin-top: var(--e-1); }
+.comida-evitar-res .fila { min-height: 44px; }
+.comida-evitar-res .tenue { font-size: var(--t-secundario); color: var(--texto-2); white-space: nowrap; }
+.comida-evitar-res li.ayuda { padding: var(--e-2) 0; }

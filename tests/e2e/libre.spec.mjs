@@ -103,7 +103,7 @@ test.describe(`versión libre en ${sitio.nombre}`, () => {
     await expect(page.locator('.saludo h1')).toHaveText('Hola, Marta');
     await expect(page.locator('html')).toHaveAttribute('data-persona', 'libre');
     await expect(page.locator('html')).toHaveAttribute('data-color', 'lavanda');
-    await expect(page.locator('#nav a')).toHaveCount(4);
+    await expect(page.locator('#nav a')).toHaveCount(5);
 
     // Perfil: objetivos y lugares por la interfaz
     await page.goto(B + '#perfil');
@@ -195,12 +195,12 @@ test.describe(`versión libre en ${sitio.nombre}`, () => {
     await page.waitForFunction(() => navigator.serviceWorker.controller !== null);
     await page.fill('#b-nombre', 'Leo');
     await page.click('[data-act="bienvenida.empezar"]');
-    await expect(page.locator('#nav a')).toHaveCount(4);
+    await expect(page.locator('#nav a')).toHaveCount(5);
     await context.setOffline(true);
     await page.reload();
     await expect(page.locator('.saludo h1')).toHaveText('Hola, Leo');
     await expect(page.locator('.sin-red')).toHaveCount(0);
-    for (const p of ['#progreso', '#ejercicios', '#perfil']) {
+    for (const p of ['#progreso', '#ejercicios', '#comida', '#perfil']) {
       await page.click(`#nav a[href="${p}"]`);
       await expect(page.locator('#vista')).not.toContainText('Algo ha fallado');
     }

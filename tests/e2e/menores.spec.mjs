@@ -15,7 +15,7 @@ async function preparar(page, context) {
   page.on('pageerror', e => errores.push('pageerror: ' + e.message));
   await page.goto('/');
   await page.click('[data-act="bienvenida.elegir"][data-v="victor"]');
-  await expect(page.locator('#nav a')).toHaveCount(4);
+  await expect(page.locator('#nav a')).toHaveCount(5);
   return errores;
 }
 

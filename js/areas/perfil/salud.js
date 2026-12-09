@@ -7,6 +7,7 @@ import { cambiar } from '../../nucleo/estado.js';
 import { h, ICONOS } from '../../nucleo/ui.js';
 import { segmento } from './controles.js';
 import { esLibre } from '../../modo.js';
+import { diabetesTocadaEnPerfil } from '../nutricion/forma.js';
 import { T1, CAMPOS_SALUD, MEDICACION, AVISO_VISTO_BUENO } from '../entrenador/entrenador.js';
 
 const CON_VISTO_BUENO = ['hipertension', 'embarazo', 'posparto', 'cardiopatia', 'diabetes', 'osteoporosis', 'protesis'];
@@ -40,6 +41,7 @@ const conSalud = (S, f) => { S.perfil.salud = S.perfil.salud || {}; f(S.perfil.s
 acciones({
   'perfil.salud': el => cambiar(S => conSalud(S, s => {
     const k = el.dataset.k;
+    if (k === 'diabetes') diabetesTocadaEnPerfil(S);
     if (!el.checked) { delete s[k]; if (s.vistoBueno) delete s.vistoBueno[k]; return; }
     s[k] = k === 'hipertension' ? 'sin_controlar' : k === 'osteoporosis' ? 'sin_fracturas' : k === 'embarazo' || k === 'posparto' ? 1 : true;
   }), 'perfil'),
