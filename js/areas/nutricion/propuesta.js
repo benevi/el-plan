@@ -16,7 +16,7 @@
 // - limpiarNota(): los textos de la IA son textos de una máquina para la persona: fuera lo que no debe decir
 //   (suplementos, ayunos, diagnósticos, enlaces, órdenes) y, con TCA, cualquier cifra o palabra de peso (C-NUT-IA-5).
 
-import { candidatas, preferencias, montarSemana, racionarSemana, resumenSemana, resumenDia, dentro, estacion, clase, FRECUENCIA, PROCESADA_HIPERTENSION } from './motor.js';
+import { candidatas, prefsDeCtx, montarSemana, racionarSemana, resumenSemana, resumenDia, dentro, desvio, limitesDuros, estacion, clase, FRECUENCIA, PROCESADA_HIPERTENSION } from './motor.js';
 import { TIPO_COMIDA, REPARTO } from './energia.js';
 
 export const COMIDAS_IA = ['desayuno', 'mediamanana', 'comida', 'merienda', 'cena'];
@@ -52,7 +52,7 @@ export function candidatosIA(p, { cifras = true } = {}) {
 // entreno: 7 × { tipo: 'fuerza'|'suave'|'piscina'|'descanso', zona? } o null si no hay plan esta semana.
 export function cuerpoMenu(ctx, { entreno = null } = {}) {
   const obj = ctx.objetivo;
-  const p = preferencias(ctx.nutricion || {}, obj);
+  const p = prefsDeCtx(ctx);
   const sinCifras = !!(obj && obj.ocultarCifras) || (ctx.nutricion || {}).tca === true;
   const comidas = Object.keys(REPARTO[p.comidas]);
   const menu = {
@@ -121,7 +121,7 @@ export function menuConPropuesta(ctx, propuesta, { sinCifras = false } = {}) {
   const prop = propuesta && Array.isArray(propuesta.dias) && propuesta.dias.length === 7 && propuesta.dias.every(d => d && d.huecos)
     ? propuesta : propuestaDeIA(propuesta, comidas, { sinCifras });
   if (!prop) return deReglas('la IA no propuso un menú válido');
-  const p = preferencias(ctx.nutricion || {}, ctx.objetivo);
+  const p = prefsDeCtx(ctx);
   const cand = candidatas(p);
   const porTipo = Object.fromEntries(Object.entries(cand).map(([t, l]) => [t, new Map(l.map(x => [x.rec.id, x]))]));
   const info = (c, id) => porTipo[TIPO_COMIDA[c]].get(id);
@@ -255,6 +255,10 @@ export function menuConPropuesta(ctx, propuesta, { sinCifras = false } = {}) {
   try { menu = racionarSemana(ctx, platos); } catch (e) { return deReglas('la IA no propuso platos que valieran'); }
   const fuera = m => m.dias.filter(dd => !dentro(resumenDia(dd, p), ctx.objetivo)).length;
   if (fuera(menu) > fuera(reglas)) return deReglas('con los platos de la IA no cuadraban las raciones');
+  // Y nunca más días que las reglas por debajo del suelo de seguridad o por encima del techo (C-NUT-SEG-8).
+  const duros = limitesDuros(ctx.objetivo);
+  const rotos = m => m.dias.filter(dd => { const v = desvio(resumenDia(dd, p), ctx.objetivo); return v.k < duros.sueloK - 0.005 || v.p > duros.techoP + 0.005; }).length;
+  if (rotos(menu) > rotos(reglas)) return deReglas('con los platos de la IA no cuadraban las raciones');
 
   const firmas = menu.dias.map(firmaDia);
   const notas = prop.dias.map(d => d.nota || '');

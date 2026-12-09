@@ -13,7 +13,7 @@
 //   semilla: entero,             // «otro menú» para la misma semana
 //   recientes: [idReceta],       // las del menú anterior, para rotar (C-NUT-VAR-3)
 //   menu: { semana, creado, semilla, comidas, objetivo: { kcal, proteina, grasa, hidratos },
-//           seg: ['embarazo' | 'hipertension'],   // cuidados de seguridad con que se montó (C-NUT-SEG-5/7)
+//           seg: ['embarazo' | 'hipertension' | 'renal'],   // cuidados con que se montó (C-NUT-SEG-5/7/8)
 //           dias: [7 × { comida: { platos: [{ r, f }], extras: [{ c, k }] } }],
 //           avisos?: [{ tipo: 'seguridad' | 'objetivo' | 'frecuencia' | 'variedad', texto }],
 //           motivos?: [motivo],   // motivos de C-NUT-SEG-2 con que se montó (pantallas: si cambian, se rehace)
@@ -33,7 +33,7 @@ export const VERSION_NUTRICION = 1;
 const COMIDAS = { 3: ['desayuno', 'comida', 'cena'], 4: ['desayuno', 'comida', 'merienda', 'cena'], 5: ['desayuno', 'mediamanana', 'comida', 'merienda', 'cena'] };
 const DIETAS = ['omnivora', 'vegetariana', 'vegana'];
 const GUSTOS = ['gusta', 'nogusta', 'rechazo'];
-const CUIDADOS = ['embarazo', 'hipertension'];
+const CUIDADOS = ['embarazo', 'hipertension', 'renal'];
 const TIPOS_AVISO = ['seguridad', 'objetivo', 'frecuencia', 'variedad'];
 // Motivos de seguridad del objetivo (energia.js, C-NUT-SEG-2), en su orden.
 const MOTIVOS_SEG = ['embarazo', 'lactancia', 'diabetes', 'renal', 'tca', 'posparto', 'menor', 'imc'];
@@ -50,6 +50,12 @@ const fechaISO = v => (typeof v === 'string' && v.length <= 40 && /^\d{4}-\d{2}-
 // eslint-disable-next-line no-control-regex
 const texto = (v, max) => (typeof v === 'string' ? v.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, '').trim().slice(0, max) : '');
 
+// Perfil › Salud cambió la diabetes a mano: la marca `desdeComida` (la puso Comida) ya no vale, así que desmarcarla
+// en Comida no la quitará de Perfil (sería borrar un dato que la persona puso ella misma).
+export function diabetesTocadaEnPerfil(S) {
+  if (S && S.nutricion && Array.isArray(S.nutricion.desdeComida)) delete S.nutricion.desdeComida;
+}
+
 export function nutricionVacia() {
   return { v: VERSION_NUTRICION, activo: false, comidas: 4, dieta: 'omnivora', sinLactosa: false, alergias: [], evitar: [], gustos: {}, semilla: 0, recientes: [], menu: null };
 }
@@ -57,7 +63,7 @@ export function nutricionVacia() {
 function comidaMenu(cm) {
   if (!esObjeto(cm)) return { platos: [], extras: [] };
   return {
-    platos: lista(cm.platos, 3).filter(x => esObjeto(x) && idValido(x.r)).map(x => ({ r: x.r, f: Math.round(num(x.f, 0.4, 1.8, 1) * 100) / 100 /* FACTOR_MIN y FACTOR_MAX de recetario.js */ })),
+    platos: lista(cm.platos, 3).filter(x => esObjeto(x) && idValido(x.r)).map(x => ({ r: x.r, f: Math.round(num(x.f, 0.3, 1.8, 1) * 100) / 100 /* FACTOR_MIN_RENAL (motor.js) y FACTOR_MAX */ })),
     extras: lista(cm.extras, 8).filter(x => esObjeto(x) && idValido(x.c)).map(x => ({ c: x.c, k: num(x.k, 1, 3, 1, true) })),
   };
 }

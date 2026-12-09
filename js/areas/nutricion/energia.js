@@ -4,7 +4,7 @@
 // datosNutricion(S) → { sexo 'h'|'m', peso kg, altura cm, edad, dias, objetivos, nivel, salud, falta: [] }
 // objetivosDiarios(d) → { ok, kcal, proteina, grasa, hidratos, fibra, agua, tmb, mantenimiento, factor, ajuste,
 //   extra (kcal de más por embarazo o lactancia), meta, gkg, pesoRef, imc, suelo, seguridad: { motivos, texto } | null,
-//   cuidados: ['embarazo' | 'hipertension'] (cambian los alimentos, C-NUT-SEG-5/7), tolerancia: { energia, proteina }
+//   cuidados: ['embarazo' | 'hipertension' | 'renal'] (cambian los alimentos, C-NUT-SEG-5/7/8), tolerancia: { energia, proteina }
 //   ('suelo': no bajar; 'techo': no pasar; 'minimo': de −10 % a +30 %; 'banda': ±), ocultarCifras, avisos }
 //   o { ok: false, falta: ['peso', …] } si faltan datos para calcular.
 
@@ -64,13 +64,15 @@ export function datosNutricion(S, hoy = new Date()) {
   // Solo se guarda el año de nacimiento: con 18 por año puede tener aún 17 (C-NUT-SEG-2: se trata como menor).
   const edad = /^\d{4}$/.test(String(d.nacimiento || '')) ? hoy.getFullYear() - +d.nacimiento : null;
   const s = p.salud || {};
+  const noHombre = d.sexo !== 'h';
   const out = {
     sexo: ['h', 'm'].includes(d.sexo) ? d.sexo : null, peso, altura: +d.altura > 0 ? +d.altura : null, edad,
     dias: Math.max(0, Math.min(7, Math.round(+((p.disponibilidad || {}).dias) || 0))),
     objetivos: Array.isArray(p.objetivos) ? p.objetivos : [], nivel: +p.nivel || 1,
-    embarazo: +s.embarazo > 0, semanasEmbarazo: +s.embarazo > 0 ? +s.embarazo : 0,
+    // Embarazo, lactancia y posparto solo si el sexo no es hombre (una marca suelta en un hombre se ignora).
+    embarazo: noHombre && +s.embarazo > 0, semanasEmbarazo: noHombre && +s.embarazo > 0 ? +s.embarazo : 0,
     // Lactancia: true, false (dicho que no) o sin contestar; el posparto de hasta 52 semanas cuenta mientras no diga que no.
-    lactancia: n.lactancia === true, sinLactancia: n.lactancia === false, posparto: +s.posparto > 0 && +s.posparto <= 52,
+    lactancia: noHombre && n.lactancia === true, sinLactancia: n.lactancia === false, posparto: noHombre && +s.posparto > 0 && +s.posparto <= 52,
     hipertension: s.hipertension === 'controlada' || s.hipertension === 'sin_controlar',
     diabetesMedicacion: s.diabetes === true && Array.isArray(s.medicacion) && s.medicacion.includes('azucar'),
     renal: n.renal === true, tca: n.tca === true,
@@ -86,6 +88,7 @@ export function cuidadosDe(S, hoy = new Date()) {
   const out = [];
   if (d.embarazo || d.lactancia || (d.posparto && !d.sinLactancia)) out.push('embarazo');
   if (d.hipertension) out.push('hipertension');
+  if (d.renal) out.push('renal');
   return out;
 }
 
@@ -111,6 +114,8 @@ export function objetivosDiarios(d) {
   const factor = factorActividad(d.dias);
   const mant = base * factor;
   const m = meta(d.objetivos, d.nivel, d.dias);
+  // Embarazo, lactancia y posparto solo cuentan en una mujer.
+  if (d.sexo !== 'm') d = { ...d, embarazo: false, semanasEmbarazo: 0, lactancia: false, posparto: false };
   // C-NUT-SEG-2: casos en que no se plantea déficit ni superávit (mantenimiento orientativo y consulta).
   const motivos = [];
   if (d.embarazo) motivos.push('embarazo');
@@ -137,6 +142,8 @@ export function objetivosDiarios(d) {
   // Proteína (C-NUT-PROT-2/3): con IMC ≥ 30 se calcula sobre el peso ajustado (el de IMC 25 más el 40 % del exceso).
   const pesoIdeal = 25 * Math.pow(d.altura / 100, 2);
   const pesoRef = imc >= 30 ? pesoIdeal + 0.4 * (d.peso - pesoIdeal) : d.peso;
+  // C-NUT-SEG-8: con el riñón, al menos 25 kcal/kg del peso de referencia (KDOQI 2020: 25-35 kcal/kg).
+  if (d.renal && kcal < 25 * pesoRef) kcal = redondear(25 * pesoRef, 10);
   const tipoProt = d.renal ? 'renal' : seguro ? 'seguro' : m.prot;
   const gkg = PROTEINA[tipoProt].gkg;
   const proteina = Math.round(gkg * pesoRef);
@@ -160,6 +167,7 @@ export function objetivosDiarios(d) {
   const cuidados = [];
   if (d.embarazo || d.lactancia || motivos.includes('posparto')) cuidados.push('embarazo');
   if (d.hipertension) cuidados.push('hipertension');
+  if (d.renal) cuidados.push('renal');
   // C-NUT-MENU-5: en los casos de seguridad la energía es un suelo (nunca por debajo); con el riñón, la proteína es
   // un techo (nunca por encima).
   // Con la proteína de salud (1,0-1,2 g/kg) o la de seguridad, la cifra es un mínimo orientativo: pasarse un poco

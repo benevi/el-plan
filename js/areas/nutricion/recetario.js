@@ -82,13 +82,14 @@ export function prefsNormales(p = {}) {
     evitar: [...new Set(Array.isArray(p.evitar) ? p.evitar : [])].sort(),
     embarazo: p.embarazo === true,
     hipertension: p.hipertension === true,
+    renal: p.renal === true,
   };
 }
 // Memorizada para las preferencias congeladas (las de motor.preferencias), que no pueden cambiar.
 const clavesPrefs = new WeakMap();
 export function clavePrefs(p) {
   if (clavesPrefs.has(p)) return clavesPrefs.get(p);
-  const k = JSON.stringify([p.dieta, p.sinLactosa, p.alergias, p.evitar, p.embarazo, p.hipertension]);
+  const k = JSON.stringify([p.dieta, p.sinLactosa, p.alergias, p.evitar, p.embarazo, p.hipertension, p.renal]);
   if (Object.isFrozen(p)) clavesPrefs.set(p, k);
   return k;
 }
@@ -106,6 +107,7 @@ export function vale(id, p) {
   if (p.sinLactosa && a.lac) return false;
   if (p.embarazo && a.noEmb) return false;
   if (p.hipertension && a.sal) return false;
+  if (p.renal && a.potasio) return false; // C-NUT-SEG-8: fuera lo muy rico en potasio que solo hace de relleno
   return true;
 }
 

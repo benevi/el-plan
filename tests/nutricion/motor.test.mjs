@@ -20,6 +20,8 @@ const platos = menu => menu.dias.flatMap((d, i) => Object.entries(d).flatMap(([c
 const ingredientes = (menu, p) => menu.dias.flatMap(d => Object.values(d).flatMap(cm => [
   ...cm.platos.flatMap(x => RC.plato(x, p).i), ...cm.extras.flatMap(x => RC.extra(x, p).i),
 ]));
+// Estado mínimo de la app: las funciones de las pantallas lo exigen (sacan de él los cuidados de seguridad).
+const estadoDe = nutricion => ({ perfil: {}, medidas: [], nutricion });
 const sinFecha = m => ({ ...m, creado: null });
 
 test('C-NUT-MENU-1: 7 días con las comidas pedidas y platos de su comida', () => {
@@ -193,7 +195,7 @@ test('C-NUT-MENU-5: cada día dentro de su tolerancia (±10 % de energía y ±15
   }
   assert.ok(dias >= 700);
   assert.deepEqual(fallos, []);
-  assert.ok(excepciones <= dias * 0.04, `${excepciones} días de excepción`);
+  assert.ok(excepciones <= dias * 0.01, `${excepciones} días de excepción`);
 });
 
 test('C-NUT-MENU-6: si con las restricciones no se llega, el menú lo dice', () => {
@@ -238,8 +240,8 @@ test('C-NUT-CAMBIO-1: cambiar un plato por otro equivalente sin romper reglas', 
   const { menu, p, nutricion } = menuDe({ alergias: ['huevo'] });
   let probados = 0;
   for (const x of platos(menu)) {
-    const alt = M.alternativas(menu, x.dia, x.c, x.j, nutricion);
-    const r = M.cambiarPlato(menu, x.dia, x.c, x.j, nutricion);
+    const alt = M.alternativas(menu, x.dia, x.c, x.j, estadoDe(nutricion));
+    const r = M.cambiarPlato(menu, x.dia, x.c, x.j, estadoDe(nutricion));
     if (!alt.length) { assert.equal(r, null); continue; }
     probados++;
     const viejo = RC.plato({ r: x.r, f: x.f }, p), nuevo = RC.plato(r.plato, p);
@@ -264,8 +266,8 @@ test('C-NUT-CAMBIO-1: cambiar un plato por otro equivalente sin romper reglas', 
   // El menú de entrada no se toca, y «saltar» va rotando.
   const antes = JSON.stringify(menu);
   const x = platos(menu).find(z => z.c === 'cena');
-  const a1 = M.cambiarPlato(menu, x.dia, x.c, x.j, nutricion);
-  const a2 = M.cambiarPlato(menu, x.dia, x.c, x.j, nutricion, { saltar: [a1.plato.r] });
+  const a1 = M.cambiarPlato(menu, x.dia, x.c, x.j, estadoDe(nutricion));
+  const a2 = M.cambiarPlato(menu, x.dia, x.c, x.j, estadoDe(nutricion), { saltar: [a1.plato.r] });
   assert.equal(JSON.stringify(menu), antes);
   assert.ok(a2 && a2.plato.r !== a1.plato.r);
 });
@@ -276,14 +278,14 @@ test('C-NUT-CAMBIO-1: si quitar unas legumbres deja la semana corta, el cambio e
   const leg = platos(menu).filter(x => (x.c === 'comida' || x.c === 'cena') && RC.gruposReceta(RC.receta(x.r)).includes('legumbre'));
   assert.ok(leg.length);
   for (const x of leg) {
-    const alt = M.alternativas(menu, x.dia, x.c, x.j, nutricion);
+    const alt = M.alternativas(menu, x.dia, x.c, x.j, estadoDe(nutricion));
     if (f.legumbre - 1 < 3) for (const a of alt) assert.ok(RC.gruposReceta(RC.receta(a.r), RC.adaptarReceta(RC.receta(a.r), p).i).includes('legumbre'), a.r);
   }
 });
 
 test('C-NUT-COMPRA: lista de la compra sumada, por secciones y en unidades de compra', () => {
   const { menu, p, nutricion } = menuDe({ alergias: ['gluten'] });
-  const lista = M.listaCompra(menu, nutricion);
+  const lista = M.listaCompra(menu, estadoDe(nutricion));
   const suma = new Map();
   for (const [id, g] of ingredientes(menu, p)) suma.set(id, (suma.get(id) || 0) + g);
   const items = lista.secciones.flatMap(s => s.items.map(it => ({ ...it, sec: s.id })));
@@ -303,7 +305,7 @@ test('C-NUT-COMPRA: lista de la compra sumada, por secciones y en unidades de co
   const orden = lista.secciones.map(s => s.id);
   assert.deepEqual(orden, Object.keys(SECCIONES).filter(k => orden.includes(k)), 'en el orden de la tienda');
   // Solo unos días: menos cosas.
-  const lunes = M.listaCompra(menu, nutricion, { dias: [0] });
+  const lunes = M.listaCompra(menu, estadoDe(nutricion), { dias: [0] });
   const total = l => l.secciones.reduce((s, x) => s + x.items.reduce((t, it) => t + it.gramos, 0), 0);
   assert.ok(total(lunes) < total(lista) / 4);
   // Texto de unidades.
@@ -316,10 +318,10 @@ test('C-NUT-COMPRA: lista de la compra sumada, por secciones y en unidades de co
 
 test('detallePlato: lo que necesita la pantalla de una receta, con los cambios de ingrediente', () => {
   const nut = { alergias: ['gluten'] };
-  const d = M.detallePlato({ r: 'tostada-jamon-tomate', f: 1 }, nut);
+  const d = M.detallePlato({ r: 'tostada-jamon-tomate', f: 1 }, estadoDe(nut));
   assert.equal(d.nombre, 'Tostada de tomate y jamón serrano');
   assert.ok(d.ingredientes.some(i => i.id === 'pan-sin-gluten'));
   assert.deepEqual(d.cambios, [{ de: 'Pan integral', a: 'Pan sin gluten' }]);
   assert.ok(d.pasos.length >= 3 && d.macros.kcal > 0);
-  assert.equal(M.detallePlato({ r: 'no-existe', f: 1 }), null);
+  assert.equal(M.detallePlato({ r: 'no-existe', f: 1 }, estadoDe({})), null);
 });
