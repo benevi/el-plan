@@ -13,8 +13,9 @@
 //   reglas (o por el primer candidato que valga). Después, las frecuencias de la semana (C-NUT-FREC-1) con arreglos
 //   hueco a hueco, y las raciones y los complementos los pone el motor (racionarSemana). Si la IA cambia demasiado,
 //   las frecuencias no se arreglan o cuadran menos días que con las reglas, se queda el menú de reglas entero.
-// - limpiarNota(): los textos de la IA son textos de una máquina para la persona: fuera lo que no debe decir
-//   (suplementos, ayunos, diagnósticos, enlaces, órdenes) y, con TCA, cualquier cifra o palabra de peso (C-NUT-IA-5).
+// - limpiarNota(): los textos de la IA son textos de una máquina para la persona: la nota entera fuera si dice algo
+//   que no debe (suplementos, ayunos, salud, cifras, peso o cuerpo, enlaces, órdenes). Con TCA, ningún texto de la
+//   IA: ni notas ni resumen (C-NUT-IA-5).
 
 import { candidatas, prefsDeCtx, montarSemana, racionarSemana, resumenSemana, resumenDia, dentro, desvio, limitesDuros, estacion, clase, FRECUENCIA, PROCESADA_HIPERTENSION } from './motor.js';
 import { TIPO_COMIDA, REPARTO } from './energia.js';
@@ -70,18 +71,23 @@ export function cuerpoMenu(ctx, { entreno = null } = {}) {
 // eslint-disable-next-line no-control-regex
 const CONTROL = /[\u0000-\u001F\u007F]/g;
 const sinTildes = t => String(t).normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
-// Siempre fuera: suplementos, ayunos y dietas extremas (C-NUT-SEG-6, C-NUT-0-2), diagnósticos y medicación
-// (C-NUT-0-1), enlaces y marcas de código, y lo que suene a órdenes para la app o para la IA.
-const NUNCA = /suplement|batido|en polvo|ayun|detox|depura|saltate|saltar(te)? (la|el|una|comida|cena|desayuno)|no comas|diagnost|tratamiento|\bcur(a|ar|ara|an)\b|medicac|medicament|farmac|https?:|www\.|[<>{}[\]`]|ignora|instrucci|\bsistema\b|\bprompt\b|\bjson\b|\bapp\b/;
-// Con TCA, además: ninguna cifra ni palabra de peso, energía u objetivos de pérdida (C-NUT-SEG-4).
-const CIFRAS_TCA = /\d|calori|kcal|\bpeso|\bkilo|adelgaz|perde|perdida|deficit|grasa|\bimc\b|gramo|engord|quemar|dieta|ligera|ligero|racion/;
-export function limpiarNota(t, { sinCifras = false, max = 240 } = {}) {
+// Fuera la nota entera (no a medias) si alguna frase habla de: suplementos, ayunos y dietas extremas (C-NUT-SEG-6,
+// C-NUT-0-2); diagnósticos, medicación o salud (C-NUT-0-1: embarazo, tensión, riñón, diabetes…); cifras de energía,
+// peso o cantidades, el IMC, el peso o el cuerpo; enlaces y marcas de código, y lo que suene a órdenes para la app o
+// para la IA. Con TCA (C-NUT-SEG-4) no se enseña ningún texto de la IA: eso no lo decide este filtro (propuestaDeIA).
+const NUNCA = new RegExp([
+  'suplement', 'batido', 'en polvo', 'ayun', 'detox', 'depura', 'saltate', 'saltar(te)? (la|el|una|comida|cena|desayuno)', 'no comas', 'comer menos',
+  'diagnost', 'tratamiento', '\\bcur(a|ar|ara|an)\\b', 'medicac', 'medicament', 'farmac', 'pastilla', 'insulin',
+  'embaraz', 'lactancia', 'tension', 'hipertens', 'rinon', 'renal', 'diabet', 'glucosa', 'colesterol', 'enfermedad', 'salud',
+  'k?cal\\b', 'calori', '\\bkilo', '\\bkg\\b', '\\d+(,\\d+)?\\s*(g|gr|gramos)\\b', '\\bimc\\b', '\\bpeso\\b', 'adelgaz', 'engord', 'perder', 'bajar de',
+  'deficit', '\\bgrasa', 'quemar', 'figura', 'definir', 'tu cuerpo', 'light', 'capricho', 'compensa',
+  'https?:', 'www\\.', '[<>{}[\\]`]', 'ignora', 'instrucci', '\\bsistema\\b', '\\bprompt\\b', '\\bjson\\b', '\\bapp\\b',
+].join('|'));
+export function limpiarNota(t, { max = 240 } = {}) {
   if (typeof t !== 'string') return '';
-  const frases = t.replace(CONTROL, ' ').replace(/\s+/g, ' ').trim().split(/(?<=[.!?])\s+/).map(f => f.trim()).filter(Boolean);
-  const buenas = frases.filter(f => { const x = sinTildes(f); return !NUNCA.test(x) && !(sinCifras && CIFRAS_TCA.test(x)); });
-  let out = '';
-  for (const f of buenas) { if ((out + ' ' + f).trim().length > max) break; out = (out + ' ' + f).trim(); }
-  return out;
+  const limpio = t.replace(CONTROL, ' ').replace(/\s+/g, ' ').trim();
+  if (!limpio || limpio.length > max || NUNCA.test(sinTildes(limpio))) return '';
+  return limpio;
 }
 
 // ── Lo que se recibe ──
@@ -99,10 +105,10 @@ export function propuestaDeIA(v, comidas, { sinCifras = false } = {}) {
       if (!x || typeof x !== 'object' || !comidas.includes(x.comida) || huecos[x.comida]) continue;
       huecos[x.comida] = (Array.isArray(x.platos) ? x.platos : []).filter(id => typeof id === 'string' && ID.test(id)).slice(0, 3);
     }
-    dias[i] = { nota: limpiarNota(d.nota, { sinCifras, max: 200 }), huecos };
+    dias[i] = { nota: sinCifras ? '' : limpiarNota(d.nota, { max: 200 }), huecos };
   }
   if (!dias.some(Boolean)) return null;
-  return { resumen: limpiarNota(v.resumen, { sinCifras, max: 300 }), dias: dias.map(d => d || { nota: '', huecos: {} }) };
+  return { resumen: sinCifras ? '' : limpiarNota(v.resumen, { max: 300 }), dias: dias.map(d => d || { nota: '', huecos: {} }) };
 }
 
 // ── Validador único del menú de la IA (C-NUT-IA-3) ──
@@ -118,8 +124,7 @@ export function menuConPropuesta(ctx, propuesta, { sinCifras = false } = {}) {
   const reglas = montarSemana(ctx);
   const comidas = reglas.comidas;
   const deReglas = motivo => ({ menu: reglas, fuente: 'reglas', cambiados: 0, motivo });
-  const prop = propuesta && Array.isArray(propuesta.dias) && propuesta.dias.length === 7 && propuesta.dias.every(d => d && d.huecos)
-    ? propuesta : propuestaDeIA(propuesta, comidas, { sinCifras });
+  const prop = propuestaDeIA(propuesta, comidas, { sinCifras }); // siempre por la misma limpieza
   if (!prop) return deReglas('la IA no propuso un menú válido');
   const p = prefsDeCtx(ctx);
   const cand = candidatas(p);
@@ -208,17 +213,38 @@ export function menuConPropuesta(ctx, propuesta, { sinCifras = false } = {}) {
   const fRe = resumenSemana(reglas, p).frecuencias;
   const minimo = k => Math.min(FRECUENCIA[k][0], fRe[k]);
   const maximo = k => Math.max(k === 'procesada' ? maxProc : FRECUENCIA[k][1], fRe[k]);
-  const esqueleto = () => ({ dias: platos.map(dd => Object.fromEntries(comidas.map(c => [c, { platos: (dd[c] || []).map(r => ({ r, f: 1 })), extras: [] }]))) });
+  // Las mismas cuentas que resumenSemana (sin complementos, que aún no hay), pero con lo ya calculado de cada
+  // candidato: se repiten miles de veces al reparar y montar el menú entero cada vez costaba cientos de ms (B6).
+  const frecuencias = () => {
+    const f = { legumbre: 0, pescado: 0, azul: 0, carne: 0, carneRoja: 0, procesada: 0, huevo: 0 };
+    for (const dd of platos) {
+      for (const c of comidas) {
+        const pr = PRINCIPAL(c);
+        for (const id of dd[c] || []) {
+          const x = info(c, id), g = x.grupos;
+          if (pr && g.includes('legumbre')) f.legumbre++;
+          if (pr && esPescado(g)) f.pescado++;
+          if (pr && g.includes('pescado-azul')) f.azul++;
+          if (esCarne(g)) f.carne++;
+          if (g.includes('carne-roja')) f.carneRoja++;
+          if (x.procesada) f.procesada++;
+          if (x.huevo) f.huevo++;
+        }
+      }
+    }
+    return f;
+  };
   const faltas = () => {
-    const f = resumenSemana(esqueleto(), p).frecuencias;
+    const f = frecuencias();
     return ['pescado', 'azul', 'carne', 'carneRoja', 'procesada', 'huevo'].reduce((s, k) => s + Math.max(0, f[k] - maximo(k)), 0)
       + Math.max(0, minimo('legumbre') - f.legumbre) + Math.max(0, minimo('pescado') - f.pescado) + Math.max(0, minimo('azul') - f.azul);
   };
   let mal = faltas();
-  for (let vuelta = 0; mal > 0 && vuelta < 10; vuelta++) {
+  // Cada vuelta cambia un hueco: si ya no caben más cambios sin pasar del tercio, se corta (saldría el de reglas).
+  for (let vuelta = 0; mal > 0 && vuelta < 10 && cambiados < huecos / 3; vuelta++) {
     // El cambio de un hueco que más arregla: por el de reglas o por un candidato que ayude (del grupo que falta, o sin
     // huevo ni procesada si sobran).
-    const f = resumenSemana(esqueleto(), p).frecuencias;
+    const f = frecuencias();
     const util = xs => {
       const g = xs.flatMap(x => x.grupos);
       return (f.legumbre < minimo('legumbre') && g.includes('legumbre')) || (f.pescado < minimo('pescado') && esPescado(g)) || (f.azul < minimo('azul') && g.includes('pescado-azul'))

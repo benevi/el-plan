@@ -10,7 +10,7 @@ import { llamarEnVivo, enLinea, textoError } from '../../nucleo/api.js';
 import { esLibre } from '../../modo.js';
 import { ex } from '../../reglas/catalogo.js';
 import { datosNutricion, objetivosDiarios } from './energia.js';
-import { montarSemana } from './motor.js';
+import { montarSemana, prefsDeCtx } from './motor.js';
 import { cuerpoMenu, menuConPropuesta } from './propuesta.js';
 
 export const iaMenuPosible = () => !esLibre();
@@ -43,28 +43,56 @@ export function entrenoDeLaSemana(S, semana) {
   });
 }
 
+// Huella de lo que decide el menú: preferencias (alergias, dieta, «no lo quiero», gustos, comidas), cuidados,
+// objetivo, TCA y semana. Si cambia mientras la IA piensa (Perfil › Salud, una copia importada, otra pestaña…), lo
+// que llegue se vuelve a validar con los datos de ahora antes de guardarlo (revalidar).
+export function huellaMenu(S, semana) {
+  const ctx = contextoMenu(S, { semana });
+  if (!ctx) return '';
+  const o = ctx.objetivo;
+  return JSON.stringify({ semana, p: prefsDeCtx(ctx), tca: ctx.nutricion.tca === true, o: [o.kcal, o.proteina, o.tolerancia || null, !!o.ocultarCifras, o.cuidados || null] });
+}
+
+// El menú final a partir de la respuesta de la IA (o null si no llegó) con el contexto de ahora.
+function armar(ctx, propuesta, motivoFallo, huella) {
+  const sinCifras = !!(ctx.objetivo && ctx.objetivo.ocultarCifras) || ctx.nutricion.tca === true;
+  const base = { ok: true, objetivo: ctx.objetivo, propuesta: propuesta || null, huella };
+  const reglas = motivo => {
+    const menu = montarSemana(ctx);
+    if (motivo && !esLibre()) menu.iaFallo = { motivo };
+    return { ...base, menu, motivo };
+  };
+  if (!propuesta) return reglas(motivoFallo);
+  const v = menuConPropuesta(ctx, propuesta, { sinCifras });
+  if (v.fuente !== 'ia') return { ...base, menu: { ...v.menu, iaFallo: { motivo: v.motivo } }, motivo: v.motivo };
+  return { ...base, menu: v.menu, motivo: '' };
+}
+
+// Vuelve a montar lo que devolvió menuSemana con los datos de ahora (la misma propuesta de la IA o, si no la hubo,
+// las reglas con el mismo motivo).
+export function revalidar(S, { semana, semilla = 0 }, r) {
+  const ctx = contextoMenu(S, { semana, semilla });
+  if (!ctx) return { ok: false };
+  return armar(ctx, r && r.propuesta, (r && r.motivo) || '', huellaMenu(S, semana));
+}
+
 // Devuelve { ok: false } (faltan datos) o { ok: true, menu, objetivo, motivo } con el menú listo para guardar
 // (fuente 'ia' y sus notas, o el de reglas con iaFallo). op: { semana, semilla, signal, alProgreso, conIA }.
 export async function menuSemana(S, { semana, semilla = 0, signal, alProgreso, conIA = true } = {}) {
   const ctx = contextoMenu(S, { semana, semilla });
   if (!ctx) return { ok: false };
-  const reglas = motivo => {
-    const menu = montarSemana(ctx);
-    if (motivo && !esLibre()) menu.iaFallo = { motivo };
-    return { ok: true, menu, objetivo: ctx.objetivo, motivo };
-  };
-  if (!conIA || esLibre()) return reglas('');
-  if (!(S.ajustes && S.ajustes.codigo)) return reglas('no has puesto el código de acceso');
-  if (!enLinea()) return reglas('no hay conexión con el servidor');
+  // La huella, de cuando se pide: el estado puede cambiar (en el mismo objeto) mientras la IA piensa.
+  const huella = huellaMenu(S, semana);
+  if (!conIA || esLibre()) return armar(ctx, null, '', huella);
+  if (!(S.ajustes && S.ajustes.codigo)) return armar(ctx, null, 'no has puesto el código de acceso', huella);
+  if (!enLinea()) return armar(ctx, null, 'no hay conexión con el servidor', huella);
   const cuerpo = cuerpoMenu(ctx, { entreno: entrenoDeLaSemana(S, semana) });
   let r;
   try {
     r = await llamarEnVivo('entrenador', cuerpo, { signal, alProgreso });
   } catch (e) {
-    return reglas(textoError(e));
+    return armar(ctx, null, textoError(e), huella);
   }
-  if (!r || !r.menu || typeof r.menu !== 'object') return reglas('la IA no propuso un menú válido');
-  const v = menuConPropuesta(ctx, r.menu, { sinCifras: cuerpo.menu.sinCifras });
-  if (v.fuente !== 'ia') return { ok: true, menu: { ...v.menu, iaFallo: { motivo: v.motivo } }, objetivo: ctx.objetivo, motivo: v.motivo };
-  return { ok: true, menu: v.menu, objetivo: ctx.objetivo, motivo: '' };
+  if (!r || !r.menu || typeof r.menu !== 'object') return armar(ctx, null, 'la IA no propuso un menú válido', huella);
+  return armar(ctx, r.menu, '', huella);
 }

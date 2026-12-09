@@ -1,7 +1,9 @@
 // Comida con la IA (nutrición, parte 3; docs/nutricion.md, C-NUT-IA-6) en jsdom, versión completa con el código
 // puesto y /api/entrenador simulado: «Preparando tu menú…» con lo que lleva, el menú de la IA con su línea discreta y
 // sus notas, «Otro menú» y «Reintentar con IA» por la IA, «Hacerlo ya con la app», una respuesta que no vale (el de
-// reglas con su nota), cambiar una alergia mientras espera (se descarta) y sin código (no llama y lo dice).
+// reglas con su nota), cambiar una alergia mientras espera (se descarta aunque la respuesta llegue), un cambio por
+// otro camino mientras espera (lo que llega se vuelve a validar: huellaMenu), la semilla de «Otro menú» solo al llegar
+// y sin código (no llama y lo dice).
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { estadoBase, fijarFecha, modulo } from '../ayuda/comun.mjs';
@@ -25,14 +27,15 @@ function fetchFalso(url, o = {}) {
   try { cuerpo = JSON.parse(o.body || '{}'); } catch { /* nada */ }
   if (!/\/api\/entrenador$/.test(u) || cuerpo.modo !== 'menu') return Promise.reject(new TypeError('sin red en la prueba'));
   return new Promise((resolver, rechazar) => {
-    const p = { cuerpo, cabeceras: o.headers || {}, soltar: null };
+    // El menú «de la IA» sale del contexto de cuando se pidió (como la IA de verdad), no del de cuando llega.
+    const ctx = IA.contextoMenu(a.estado.estado(), { semana: '2026-W50' });
+    const p = { cuerpo, cabeceras: o.headers || {}, soltar: null, menu: M.montarSemana({ ...ctx, semilla: 40 + pedidas.length }) };
     o.signal && o.signal.addEventListener('abort', () => rechazar(Object.assign(new Error('aborted'), { name: 'AbortError' })));
     p.soltar = () => {
       let fin;
       if (respuesta === 'mala') fin = { menu: { resumen: '', dias: [] } };
       else {
-        const ctx = IA.contextoMenu(a.estado.estado(), { semana: '2026-W50' });
-        const m = M.montarSemana({ ...ctx, semilla: 40 + pedidas.length });
+        const m = p.menu;
         fin = { menu: { resumen: 'Semana de cuchara al mediodía y cenas ligeras de pescado.', dias: m.dias.map((d, i) => ({ dia: i + 1, nota: `Nota del día ${['uno', 'dos', 'tres', 'cuatro', 'cinco', 'seis', 'siete'][i]}.`, comidas: Object.entries(d).map(([c, cm]) => ({ comida: c, platos: cm.platos.map(x => x.r) })) })) } };
       }
       resolver(new Response(sse({ t: 'inicio', modo: 'menu' }) + sse({ t: 'progreso', fase: 'escribiendo', dias: 7, de: 7 }) + sse({ t: 'fin', ...fin }), { status: 200, headers: { 'content-type': 'text/event-stream' } }));
@@ -51,6 +54,7 @@ const a = await montar({
 M = await import(modulo('js/areas/nutricion/motor.js'));
 IA = await import(modulo('js/areas/nutricion/ia.js'));
 const P = await import(modulo('js/areas/nutricion/propuesta.js'));
+const R = await import(modulo('js/areas/nutricion/recetario.js'));
 after(() => { reloj.restaurar(); a.cerrar(); });
 const { doc } = a;
 const $ = s => doc.querySelector(s);
@@ -87,9 +91,10 @@ test('C-NUT-IA-6: «Otro menú» también lo pide a la IA; si su respuesta no va
   a.clic('[data-act="comida.otroMenu"]');
   await confirmarHoja();
   await esperar(() => pedidas.length === 2 && $('.comida-espera'));
+  assert.equal(nut().semilla, semilla, 'mientras espera, la semilla no se adelanta');
   pedidas[1].soltar();
   await esperar(() => $('.nota-fallo'), { que: 'la nota de reglas' });
-  assert.equal(nut().semilla, semilla + 1);
+  assert.equal(nut().semilla, semilla + 1, 'al llegar, sí');
   assert.equal(nut().menu.fuente, undefined);
   assert.match($('.nota-fallo').textContent, /Menú hecho por la app porque la IA no propuso un menú válido\./);
   assert.ok($('[data-act="comida.reintentarIA"]'), 'Reintentar con IA');
@@ -107,6 +112,7 @@ test('C-NUT-IA-6: «Reintentar con IA» pregunta y, con una respuesta buena, dej
 });
 
 test('C-NUT-IA-6: «Hacerlo ya con la app» cancela la espera y sale el de reglas al momento', async () => {
+  const semilla = nut().semilla;
   await a.ir('comida/ajustes');
   a.clic('[data-act="comida.otroMenu"]');
   await confirmarHoja();
@@ -116,21 +122,54 @@ test('C-NUT-IA-6: «Hacerlo ya con la app» cancela la espera y sale el de regla
   assert.equal(nut().menu.fuente, undefined);
   assert.ok(nut().menu.iaFallo.motivo.length > 3);
   assert.ok($('.comida-dias'));
+  assert.equal(nut().semilla, semilla + 1, 'el menú de reglas, ya con la semilla nueva');
 });
 
-test('C-NUT-IA-6: si cambia una alergia mientras espera, la respuesta se descarta y las reglas rehacen el menú', async () => {
+const pausa = ms => new Promise(r => setTimeout(r, ms));
+const todosValen = () => { const pr = M.preferencias(a.estado.estado()); return nut().menu.dias.every(d => Object.values(d).every(cm => cm.platos.every(x => R.plato(x, pr)))); };
+const conPescado = menu => { const pr = M.preferencias(a.estado.estado()); return menu.dias.some(d => Object.values(d).some(cm => cm.platos.some(x => !R.plato(x, pr)))); };
+
+test('C-NUT-IA-6: si cambia una alergia mientras espera, la respuesta se descarta (ni un instante se guarda) y las reglas rehacen el menú', async () => {
   await a.ir('comida/ajustes');
   a.clic('[data-act="comida.otroMenu"]');
   await confirmarHoja();
   await esperar(() => pedidas.length === 5 && $('.comida-espera'));
   await a.ir('comida/ajustes');
-  a.clic('[data-act="comida.alergia"][data-v="pescado"]');
-  await esperar(() => nut().alergias.includes('pescado') && nut().menu && !nut().menu.iaFallo && nut().menu.fuente === undefined, { que: 'menú de reglas con la alergia' });
-  pedidas[4].soltar(); // tarde: no pisa nada
-  await a.tic(); await a.tic();
+  // Todo lo que se guarde desde aquí: la petición cancelada vuelve (con «cancelaste la espera») y no debe guardarse
+  // nunca, ni siquiera durante los milisegundos que tardan las reglas en rehacer el menú con la alergia.
+  const vistos = [], viejo = nut().menu; // el de antes (el de «Hacerlo ya con la app», con su iaFallo) no cuenta
+  const dejar = a.estado.escuchar(() => { const m = nut().menu; if (m !== viejo) vistos.push(m ? { fuente: m.fuente, fallo: m.iaFallo ? m.iaFallo.motivo : '' } : null); });
+  try {
+    a.clic('[data-act="comida.alergia"][data-v="pescado"]');
+    await esperar(() => nut().alergias.includes('pescado') && nut().menu && !nut().menu.iaFallo && nut().menu.fuente === undefined, { que: 'menú de reglas con la alergia' });
+    pedidas[4].soltar(); // tarde: ya no hay nadie esperándola
+    await pausa(60); await a.tic();
+  } finally { dejar(); }
+  assert.ok(vistos.length > 0);
+  assert.deepEqual(vistos.filter(v => v && (v.fuente || v.fallo)), [], 'lo de la petición descartada no se guarda nunca');
   assert.equal(nut().menu.fuente, undefined);
   await a.ir('comida');
   assert.match($('.comida-semana').textContent, /menú de la app/);
+});
+
+test('C-NUT-IA-6: si lo que decide el menú cambia por otro camino mientras espera, lo que llega se valida con lo de ahora', async () => {
+  a.estado.cambiar(X => { X.nutricion.alergias = []; }, 'nutricion');
+  await a.ir('comida');
+  await esperar(() => nut().menu && !nut().alergias.length);
+  await a.ir('comida/ajustes');
+  a.clic('[data-act="comida.otroMenu"]');
+  await confirmarHoja();
+  await esperar(() => pedidas.length === 6 && $('.comida-espera'));
+  // Como una copia importada u otra pestaña: cambia el estado sin pasar por Comida › Ajustes (no hay descartarEspera).
+  a.estado.cambiar(X => { X.nutricion.alergias = ['pescado']; }, 'nutricion');
+  assert.ok(conPescado(pedidas[5].menu), 'la IA eligió platos con pescado (los pidió sin la alergia)');
+  pedidas[5].soltar();
+  await esperar(() => nut().menu.fuente === 'ia' && !$('.comida-espera'), { que: 'el menú de la IA, revalidado' });
+  assert.ok(todosValen(), 'ningún plato con pescado');
+  await pausa(60); await a.tic();
+  assert.equal(nut().menu.fuente, 'ia', 'no hizo falta rehacerlo después');
+  assert.ok(todosValen());
+  a.estado.cambiar(X => { X.nutricion.alergias = []; }, 'nutricion');
 });
 
 test('C-NUT-IA-6: sin código de acceso no se llama a la IA y la nota lleva a Perfil › Ajustes', async () => {

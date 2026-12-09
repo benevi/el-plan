@@ -46,21 +46,22 @@ const BASE = `Eres el planificador de menús de Pipos Fitness: dietista-nutricio
 ## Criterio
 - Variedad de verdad: sabores, cocciones y cocinas distintas a lo largo de la semana; platos de cuchara y guisos en días de frío, más frescos en verano ("temp" dice la estación del plato; "estacion", la de esta semana).
 - Prefiere los que llevan "gusta". Platos rápidos ("t", minutos) entre semana y los más elaborados el fin de semana.
-- "entreno" dice, si se sabe, qué hace cada día (fuerza, suave, piscina o descanso; "zona" pierna, torso o completo): los días de fuerza o de piscina, comidas con hidratos de verdad (legumbre, arroz, pasta, patata) a mediodía; los de descanso, cenas sencillas.
-
-## Lo que escribes
-- "nota" de cada día: una frase corta en español de España, en segunda persona, con el porqué de ese día («El jueves entrenas pierna: arroz a mediodía para rendir»), o vacía. "resumen": una o dos frases sobre cómo has organizado la semana. Sin enlaces, sin listas y sin hablar de la app.`;
+- "entreno" dice, si se sabe, qué hace cada día (fuerza, suave, piscina o descanso; "zona" pierna, torso o completo): los días de fuerza o de piscina, comidas con hidratos de verdad (legumbre, arroz, pasta, patata) a mediodía; los de descanso, cenas sencillas.`;
 
 const CON_CIFRAS = `
 
 ## Objetivo
 - "objetivo" lleva su meta ("perder" grasa, ganar "musculo", ganar "fuerza" o "mantener") y la energía ("kcal") y la proteína ("proteina", en gramos) de su día. Cada candidato lleva "kcal" y "p" (proteína) de su ración base; la app ajusta las raciones, pero elige platos con los que se pueda llegar: con mucha proteína, segundos y platos únicos con proteína de verdad; con poca energía, platos ligeros.
-- En las notas no des cifras de energía ni de proteína ni hables de kilos.`;
+
+
+## Lo que escribes
+- "nota" de cada día: una frase corta en español de España, en segunda persona, sobre los platos de ese día («El jueves, lentejas a mediodía y una cena de pescado al horno»), o vacía. "resumen": una o dos frases sobre cómo has organizado la semana. Sin enlaces, sin listas y sin hablar de la app.
+- Habla solo de los platos, el sabor, la variedad, la temporada y cómo encajan en su semana. Nunca escribas cifras (energía, proteína, gramos, kilos), ni hables de peso, de su cuerpo o de su figura, ni de salud (embarazo, tensión, riñón, diabetes, medicación): si una frase lo necesitara, no la escribas.`;
 
 const SIN_CIFRAS = `
 
-## Tono
-- Esta persona no quiere ver cifras. En las notas y el resumen no escribas ningún número ni hables de cantidades, de cuerpo ni de objetivos: solo de los platos, el sabor, la variedad y su semana.`;
+## Lo que escribes
+- Nada: deja "resumen" y la "nota" de cada día vacíos (""). Solo eliges los platos.`;
 
 export const SISTEMA_MENU = BASE + CON_CIFRAS;
 export const SISTEMA_MENU_SIN_CIFRAS = BASE + SIN_CIFRAS;
@@ -161,7 +162,7 @@ export function limpiarMenu(v, menu) {
   let descartados = 0;
   const dias = Array.isArray(v && v.dias) ? v.dias : [];
   v.dias = dias.filter(d => d && Number.isInteger(d.dia) && d.dia >= 1 && d.dia <= 7).slice(0, 7).map(d => ({
-    dia: d.dia, nota: texto(d.nota, 400),
+    dia: d.dia, nota: menu.sinCifras ? '' : texto(d.nota, 400), // con TCA no se enseña ningún texto de la IA
     comidas: (Array.isArray(d.comidas) ? d.comidas : []).filter(x => x && menu.comidas.includes(x.comida)).map(x => {
       const pl = Array.isArray(x.platos) ? x.platos : [];
       const buenos = pl.filter(id => typeof id === 'string' && validos.has(id)).slice(0, 2);
@@ -169,6 +170,6 @@ export function limpiarMenu(v, menu) {
       return { comida: x.comida, platos: buenos };
     }),
   }));
-  v.resumen = texto(v && v.resumen, 600);
+  v.resumen = menu.sinCifras ? '' : texto(v && v.resumen, 600);
   return descartados;
 }

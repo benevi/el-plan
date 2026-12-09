@@ -40,7 +40,7 @@ import { datosNutricion, objetivosDiarios, cuidadosDe, NOMBRE_COMIDA, AVISO_GENE
 import { menuDesdeEstado, recetasDe, preferencias, resumenDia, alternativas, listaCompra, lunesDe, ajustarRaciones, plural } from './motor.js';
 import { receta, plato, extra, etiquetas, DIETAS } from './recetario.js';
 import { RECETAS, COMPLEMENTOS } from '../../datos/recetas.js';
-import { menuSemana, iaMenuPosible } from './ia.js';
+import { menuSemana, iaMenuPosible, huellaMenu, revalidar } from './ia.js';
 import { firmaDia } from './propuesta.js';
 import { enLinea, esTopeIA } from '../../nucleo/api.js';
 
@@ -130,6 +130,10 @@ function fueraDeLimites(m, obj) {
 // ¿El menú guardado vale para hoy? 'nuevo' (no hay o es de otra semana), 'rehacer' (ya no encaja con las comidas,
 // las alergias, la dieta o la salud, o hay un cambio de preferencias a punto de rehacerlo), 'ajustar' (los platos
 // valen, pero las raciones quedan por debajo del suelo de seguridad o por encima del techo) u 'ok'.
+// Los platos marcados «No me gusta» o «No lo quiero» no rehacen la semana: comida.gusto los cambia al momento en
+// todos sus huecos y, si no hay otro parecido, se quedan a propósito (se avisa); los menús nuevos ya no los eligen
+// (candidatas) y una respuesta de la IA que llegue tarde se vuelve a validar con ellos (huellaMenu). No son un
+// límite de seguridad como las alergias, que sí rehacen (plato() devuelve null).
 function estadoMenu(S, c = contexto(S)) {
   const m = c.n.menu;
   if (!m || m.semana !== semanaActual()) return 'nuevo';
@@ -216,23 +220,40 @@ function textoEspera() {
   if (!espera) return '';
   return espera.dias > 0 ? `La IA está eligiendo los platos: lleva ${Math.min(espera.dias, 7)} de 7 días.` : 'La IA está eligiendo los platos de cada día.';
 }
+// La semilla nueva («Otro menú») solo se guarda cuando llega el menú: si la app se cierra o se recarga a medias, no
+// queda una semilla adelantada con el menú viejo (la petición se pierde sin dejar rastro y se puede volver a pedir).
+// Al recargar o cerrar la app, el navegador corta la petición: ese «fallo» no es de la IA y no se guarda nada (ni el
+// menú de reglas ni la semilla nueva); al volver sigue el menú de antes y se puede pedir otra vez.
+// (Si la salida no sigue adelante, la marca se quita sola al segundo: no se queda ignorando las respuestas.)
+let saliendo = false, tSaliendo = null;
+const marcarSalida = () => { saliendo = true; clearTimeout(tSaliendo); tSaliendo = setTimeout(() => { saliendo = false; }, 1000); };
+if (typeof window !== 'undefined') {
+  window.addEventListener('beforeunload', marcarSalida);
+  window.addEventListener('pagehide', marcarSalida);
+  window.addEventListener('pageshow', e => { saliendo = false; if (e.persisted && !espera && enComida()) pintar(); }); // vuelta desde la caché
+}
 async function prepararConIA({ semilla, listo = '' } = {}) {
   if (espera) return;
   const semana = semanaActual();
   const ctrl = new AbortController();
   const yo = espera = { ctrl, descartar: false, dias: 0 };
-  cambiar(X => { if (X.nutricion) rodarSemana(X.nutricion, semana, semilla); }, 'nutricion'); // y pinta la espera
+  cambiar(X => { if (X.nutricion) rodarSemana(X.nutricion, semana); }, 'nutricion'); // y pinta la espera
+  const sem = Number.isInteger(semilla) ? semilla : (nut(estado()).semilla || 0);
   const alProgreso = ev => {
     if (espera !== yo) return;
     yo.dias = Math.max(0, Math.round(+ev.dias || 0));
     const el = $('#n-espera-fase'); if (el) el.textContent = textoEspera();
   };
   let r = null;
-  try { r = await menuSemana(estado(), { semana, semilla: nut(estado()).semilla || 0, signal: ctrl.signal, alProgreso }); } catch (e) { r = null; }
+  try { r = await menuSemana(estado(), { semana, semilla: sem, signal: ctrl.signal, alProgreso }); } catch (e) { r = null; }
   if (espera === yo) espera = null;
+  if (saliendo) return;
   if (yo.descartar || !nutricionActiva(estado()) || semanaActual() !== semana) { if (enComida()) pintar(); return; }
-  if (!r || !r.ok) { rehacerMenu(); return; }
-  cambiar(X => { X.nutricion.menu = { ...r.menu, motivos: [...segDe(r.objetivo)] }; }, 'nutricion');
+  // Si mientras tanto cambió lo que decide el menú por otro camino (Perfil › Salud, una copia importada, otra
+  // pestaña), lo que llegó se vuelve a validar con los datos de ahora; nunca se guarda tal cual.
+  if (r && r.ok && r.huella !== huellaMenu(estado(), semana)) r = revalidar(estado(), { semana, semilla: sem }, r);
+  if (!r || !r.ok) { rehacerMenu({ semilla: sem }); return; }
+  cambiar(X => { X.nutricion.semilla = sem; X.nutricion.menu = { ...r.menu, motivos: [...segDe(r.objetivo)] }; }, 'nutricion');
   if (listo) aviso(listo);
 }
 function vistaEspera() {
@@ -246,7 +267,7 @@ function vistaEspera() {
 // Quién ha hecho el menú (discreto, como en el entrenador) y, si la IA no pudo, por qué y «Reintentar con IA».
 const enlaceCodigo = motivo => (/código de acceso/.test(motivo) ? '<button type="button" class="boton boton--secundario" data-act="perfil.irAjustes">Cambiar el código en Perfil › Ajustes</button>' : '');
 const firmaSemana = m => m.dias.map(firmaDia).join(';');
-function notaFuente(m) {
+function notaFuente(m, cifras = true) {
   if (esLibre()) return '';
   const f = m.iaFallo;
   if (f) {
@@ -258,12 +279,13 @@ function notaFuente(m) {
   }
   if (m.fuente !== 'ia' || !m.ia) return '';
   const aj = m.ia.ajustados || 0;
-  const resumen = m.ia.resumen && firmaSemana(m) === m.ia.firmas.join(';') ? ' ' + m.ia.resumen : '';
+  // Con TCA (C-NUT-IA-5), ningún texto de la IA: aunque el menú se hiciera antes de marcarlo.
+  const resumen = cifras && m.ia.resumen && firmaSemana(m) === m.ia.firmas.join(';') ? ' ' + m.ia.resumen : '';
   return `<p class="porque comida-ia">${ICONOS.ia}<span>${h(`Menú elegido por la IA${aj ? `; la app ha cambiado ${aj === 1 ? 'un plato que no encajaba' : `${aj} platos que no encajaban`}` : ''}.${resumen}`)}</span></p>`;
 }
 // La nota de la IA para el día, solo si el día sigue con los platos para los que se escribió.
-function notaDia(m, d) {
-  if (esLibre() || m.fuente !== 'ia' || !m.ia || !m.ia.dias || !m.ia.dias[d]) return '';
+function notaDia(m, d, cifras = true) {
+  if (!cifras || esLibre() || m.fuente !== 'ia' || !m.ia || !m.ia.dias || !m.ia.dias[d]) return '';
   if (firmaDia(m.dias[d]) !== m.ia.firmas[d]) return '';
   return `<p class="porque comida-ia-dia">${ICONOS.ia}<span>${h(m.ia.dias[d])}</span></p>`;
 }
@@ -417,11 +439,11 @@ function vistaMenu(S, c) {
   const hoy = d === indiceHoy();
   return `<h1 class="titulo-pantalla">Comida</h1>
     <p class="comida-semana">Semana ${h(rangoSemana(m.semana))}${esLibre() || m.fuente === 'ia' || m.iaFallo ? '' : ' · menú de la app'}</p>
-    ${notaFuente(m)}
+    ${notaFuente(m, c.cifras)}
     ${accionesArriba}
     ${tiraDias(m, d)}
     <h2 class="comida-dia-t" id="n-dia-t">${h(DIAS[d + 1])} ${fechaDe(m.semana, d).getUTCDate()}${hoy ? ' <small>hoy</small>' : ''}</h2>
-    ${notaDia(m, d)}
+    ${notaDia(m, d, c.cifras)}
     ${resumenHtml(S, c, m, d)}
     <div class="comida-lista">${m.comidas.map(k => comidaHtml(m.dias[d][k], k, d, c)).join('')}</div>
     ${notaOrientativa()}`;

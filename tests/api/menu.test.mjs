@@ -86,7 +86,7 @@ test('C-NUT-IA-5: con TCA va el prompt sin cifras y el servidor quita las cifras
   conCifras.menu.sinCifras = true; // TCA, pero con objetivo y kcal (un móvil viejo o manipulado)
   await pedir(conCifras);
   const p = cliente.llamadas[0].params;
-  assert.ok(textoSistema(p).includes('no quiere ver cifras'));
+  assert.ok(textoSistema(p).includes('Solo eliges los platos') && !textoSistema(p).includes('Nunca escribas cifras'), 'con TCA no se le piden textos');
   assert.ok(!textoSistema(p).includes('"objetivo" lleva su meta'));
   assert.doesNotMatch(textoUsuario(p), /kcal|proteina|objetivo|\\"p\\":/);
   // Sin el campo, lo prudente: sin cifras.
@@ -96,6 +96,11 @@ test('C-NUT-IA-5: con TCA va el prompt sin cifras y el servidor quita las cifras
   // El cuerpo real con TCA tampoco lleva nada.
   assert.equal(sanearMenu(realTCA).menu.sinCifras, true);
   assert.ok(SISTEMA_MENU_SIN_CIFRAS.length > 1000);
+  // Y lo que conteste la IA con TCA sale sin notas ni resumen, digan lo que digan.
+  const v = JSON.parse(JSON.stringify(menuIA)); v.resumen = 'Hoy menos cantidad.'; v.dias.forEach(d => { d.nota = 'Cena con energía para mañana.'; });
+  limpiarMenu(v, sanearMenu(realTCA).menu);
+  assert.equal(v.resumen, '');
+  assert.ok(v.dias.length === 7 && v.dias.every(d => d.nota === ''));
 });
 
 test('C-NUT-IA-4: cuerpos malos → 400 sin llamar a Claude', async () => {
@@ -170,6 +175,23 @@ test('C-NUT-IA-4: cupo diario propio de menús (15); pasado, 429 con su mensaje;
   ponerClienteIA(cliente);
   assert.equal((await pedir()).codigo, 200);
   assert.equal((await pedir()).codigo, 429);
+});
+
+test('C-NUT-IA-4: el cupo de menús va aparte de verdad: sin cupo de sesiones (CUPO_IA_SESIONES=0), los menús siguen; y al revés', async () => {
+  const ses = { modo: 'sesion', catalogo: [{ id: 'remo', m: ['espalda'], l: ['gym'], niv: 1, t: 'reps' }] };
+  const clienteSesion = clienteSimulado(() => mensaje({ nombre: 'x', foco: 'y', cambios: [], explicacion: ['z'], calentamiento: [], vueltaCalma: [], ejercicios: [] }));
+  try {
+    process.env.CUPO_IA_SESIONES = '0'; reiniciarFrenos();
+    ponerClienteIA(clienteSesion);
+    assert.equal((await pedir(ses)).codigo, 429, 'la sesión ya no cabe');
+    ponerClienteIA(cliente);
+    for (let i = 0; i < 3; i++) assert.equal((await pedir()).codigo, 200, 'menú ' + i);
+    delete process.env.CUPO_IA_SESIONES;
+    process.env.CUPO_IA_MENUS = '0'; reiniciarFrenos();
+    assert.equal((await pedir()).codigo, 429, 'el menú ya no cabe');
+    ponerClienteIA(clienteSesion);
+    assert.equal((await pedir(ses)).codigo, 200, 'la sesión sí');
+  } finally { delete process.env.CUPO_IA_SESIONES; }
 });
 
 test('C-NUT-IA-4: en vivo: inicio, progreso de días y «fin» con el menú', async () => {

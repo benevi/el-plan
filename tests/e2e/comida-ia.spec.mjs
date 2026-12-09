@@ -1,7 +1,8 @@
 // Comida con la IA (nutrición, parte 3; docs/nutricion.md, C-NUT-IA-6) en un Chromium de verdad, con las cabeceras de
 // vercel.json (CSP estricta). /api/entrenador lo atiende la función real (api/entrenador.js, en vivo, modo 'menu') con
 // la API de Anthropic simulada: «Preparando tu menú…», el menú elegido por la IA con su línea y la nota del día, «Otro
-// menú» con la IA caída (el de reglas con «Menú hecho por la app porque…») y «Reintentar con IA». Gasto en la API real: cero.
+// menú» con la IA caída (el de reglas con «Menú hecho por la app porque…») y «Reintentar con IA»; «Hacerlo ya con la
+// app» y recargar a media petición (la semilla no se adelanta y se puede volver a pedir). Gasto en la API real: cero.
 import { test, expect } from '@playwright/test';
 import { crearServidor } from './servidor.mjs';
 import { medirEnPagina } from './medir-contraste.mjs';
@@ -27,7 +28,7 @@ srv.control.api = (req, res) => {
 
 // La propuesta de la IA simulada: los platos de un menú de reglas con otra semilla (solo ids de los candidatos) y
 // una nota por día. Comprueba que el mensaje lleva los candidatos y no lleva datos de la persona.
-let pedidas = [], caida = false;
+let pedidas = [], caida = false, pensar = 900;
 async function propuesta(params) {
   const M = await import(modulo('js/areas/nutricion/motor.js'));
   const E = await import(modulo('js/areas/nutricion/energia.js'));
@@ -45,7 +46,7 @@ function clienteIA() {
   const c = clienteEnVivo(async (emitir, señal) => {
     emitir({ type: 'message_start', message: {} });
     emitir({ type: 'content_block_start', index: 0, content_block: { type: 'thinking' } });
-    await espera(900);
+    await espera(pensar);
     if (caida) { const e = new Error('overloaded'); e.status = 529; throw e; }
     const texto = JSON.stringify(await propuesta(params));
     emitir({ type: 'content_block_start', index: 1, content_block: { type: 'text' } });
@@ -129,3 +130,65 @@ test('menú con la IA: espera, menú elegido por la IA, IA caída → reglas con
   expect(errores).toEqual([]);
   await ctx.close();
 });
+
+async function abrir(browser) {
+  const ctx = await browser.newContext({ ...test.info().project.use, viewport: { width: 390, height: 844 }, baseURL: BASE });
+  await ctx.route(/fonts\.(googleapis|gstatic)\.com|i\.ytimg\.com/, r => r.fulfill({ status: 200, body: '' }));
+  const datos = estadoBase();
+  datos.ajustes.codigo = 'secreto';
+  datos.perfil.datos = { sexo: 'h', altura: 180, nacimiento: '1985' };
+  datos.perfil.disponibilidad.dias = 4;
+  datos.medidas = [{ fecha: '2026-12-01', peso: 78 }];
+  await ctx.addInitScript(d => { if (!localStorage.getItem('pipos4')) localStorage.setItem('pipos4', d); }, JSON.stringify(datos));
+  const page = await ctx.newPage();
+  await page.clock.setFixedTime(HOY);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  const errores = [];
+  page.on('pageerror', e => errores.push('pageerror: ' + e.message));
+  return { ctx, page, errores };
+}
+const guardado = page => page.evaluate(() => JSON.parse(localStorage.getItem('pipos4') || '{}').nutricion || {});
+
+test('«Hacerlo ya con la app» y recargar a media petición: la semilla no se adelanta y se puede volver a pedir', async ({ browser }) => {
+  test.setTimeout(90_000);
+  reiniciarFrenos(); pedidas = []; caida = false; pensar = 4000;
+  ponerClienteIA(clienteIA());
+  const { ctx, page, errores } = await abrir(browser);
+  try {
+    await page.goto('/#comida');
+    await page.click('[data-act="comida.empezar"]');
+    await expect(page.locator('.comida-espera h2')).toHaveText('Preparando tu menú…');
+    // «Hacerlo ya con la app»: el de reglas al momento, sin esperar a la IA, con su nota.
+    await page.click('[data-act="comida.sinIA"]');
+    await expect(page.locator('.comida-espera')).toHaveCount(0, { timeout: 2_000 });
+    await expect(page.locator('.comida-comida')).toHaveCount(4);
+    await expect(page.locator('.nota-fallo')).toContainText('Menú hecho por la app porque');
+    await expect(page.locator('.comida-ia')).toHaveCount(0);
+    await expect.poll(async () => (await guardado(page)).menu && (await guardado(page)).menu.semana).toBe('2026-W50');
+    const antes = await guardado(page);
+    const platos = JSON.stringify(antes.menu.dias);
+
+    // «Otro menú» y, a media petición, recargar: no queda nada a medias.
+    await page.goto('/#comida/ajustes');
+    await page.click('[data-act="comida.otroMenu"]');
+    await page.click('.hoja [data-r="1"]');
+    await expect(page.locator('.comida-espera h2')).toHaveText('Preparando tu menú…');
+    await page.waitForTimeout(400);
+    expect((await guardado(page)).semilla || 0).toBe(antes.semilla || 0);
+    await page.reload();
+    await expect(page.locator('.comida-comida')).toHaveCount(4);
+    await expect(page.locator('.comida-espera')).toHaveCount(0);
+    const despues = await guardado(page);
+    expect(despues.semilla || 0).toBe(antes.semilla || 0); // la semilla no se adelantó
+    expect(JSON.stringify(despues.menu.dias)).toBe(platos); // el menú de antes, tal cual
+    // Y se puede volver a pedir: ahora llega el de la IA, con la semilla nueva.
+    pensar = 300;
+    await page.goto('/#comida/ajustes');
+    await page.click('[data-act="comida.otroMenu"]');
+    await page.click('.hoja [data-r="1"]');
+    await expect(page.locator('.comida-ia')).toContainText('Menú elegido por la IA', { timeout: 20_000 });
+    await expect.poll(async () => (await guardado(page)).semilla || 0).toBe((antes.semilla || 0) + 1);
+    expect(errores).toEqual([]);
+  } finally { pensar = 900; await ctx.close(); }
+});
+
