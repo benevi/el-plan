@@ -399,6 +399,22 @@ export async function recorridoRevision(modo) {
     assert.match(fila.textContent, /Revisa la etiqueta/);
   });
 
+  test(`${modo}: embarazo, lactancia y posparto solo se preguntan a una mujer`, async () => {
+    const sexo = S().perfil.datos.sexo;
+    a.estado.cambiar(X => { X.perfil.datos.sexo = 'h'; X.perfil.salud.posparto = 10; }, 'perfil');
+    await a.ir('comida/ajustes');
+    assert.equal($('[data-cambio="comida.salud"][data-k="embarazo"]'), null);
+    assert.equal($('[data-cambio="comida.salud"][data-k="lactancia"]'), null);
+    assert.equal($('[data-act="comida.lactancia"]'), null);
+    a.estado.cambiar(X => { X.perfil.datos.sexo = 'm'; }, 'perfil');
+    await a.tic();
+    assert.ok($('[data-cambio="comida.salud"][data-k="embarazo"]'));
+    assert.ok($('[data-act="comida.lactancia"]'));
+    a.estado.cambiar(X => { X.perfil.datos.sexo = sexo; delete X.perfil.salud.posparto; }, 'perfil');
+    await a.ir('comida');
+    await esperar(() => $('.comida-dias'));
+  });
+
   test(`${modo}: el día elegido sigue a «hoy» al pasar la medianoche, salvo que se haya elegido otro`, async () => {
     await a.ir('comida');
     await esperar(() => $('.comida-dias'));

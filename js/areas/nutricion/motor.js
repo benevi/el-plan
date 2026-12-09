@@ -13,11 +13,11 @@
 //   avisos?: [{ tipo: 'seguridad' | 'objetivo' | 'frecuencia' | 'variedad', texto }] }
 // Los gramos no se guardan: salen de la receta, el factor y las preferencias (recetario.js: plato(), extra()).
 //
-// API para las pantallas. `fuente` es el estado de la app (S) o, en las pruebas, S.nutricion: los cuidados de
+// API para las pantallas. Reciben siempre el estado de la app (S); con otra cosa lanzan un TypeError. Los cuidados de
 // seguridad salen del estado (perfil.salud y las preguntas de nutrición) y de la marca `seg` del menú, nunca de un
 // parámetro opcional.
-//   menuDesdeEstado(S) · montarSemana(ctx) · alternativas(menu, d, c, idx, fuente) · cambiarPlato(…, fuente)
-//   listaCompra(menu, fuente) · detallePlato(x, fuente, menu) · resumenDia(dia, p) · resumenSemana(menu, p)
+//   menuDesdeEstado(S) · montarSemana(ctx) · alternativas(menu, d, c, idx, S) · cambiarPlato(…, S)
+//   listaCompra(menu, S) · detallePlato(x, S, menu) · resumenDia(dia, p) · resumenSemana(menu, p)
 
 import { RECETAS, COMPLEMENTOS } from '../../datos/recetas.js';
 import { ALIMENTOS, SECCIONES } from '../../datos/alimentos.js';
@@ -80,17 +80,26 @@ export function preferencias(fuente = {}, ...contextos) {
   const esEstado = fuente && typeof fuente === 'object' && ('perfil' in fuente || 'medidas' in fuente);
   const nut = (esEstado ? fuente.nutricion : fuente) || {};
   const cuidados = new Set(esEstado ? cuidadosDe(fuente) : []);
-  if (nut.lactancia === true) cuidados.add('embarazo');
+  if (nut.lactancia === true && !esEstado) cuidados.add('embarazo'); // con el estado, cuidadosDe ya lo mira (y el sexo)
+  if (nut.renal === true) cuidados.add('renal');
   for (const x of [nut.menu, ...contextos]) {
     if (!x || typeof x !== 'object') continue;
     for (const c of [...(Array.isArray(x.cuidados) ? x.cuidados : []), ...(Array.isArray(x.seg) ? x.seg : [])]) cuidados.add(c);
   }
   return Object.freeze({
-    ...prefsNormales({ ...nut, embarazo: cuidados.has('embarazo'), hipertension: cuidados.has('hipertension') }),
+    ...prefsNormales({ ...nut, embarazo: cuidados.has('embarazo'), hipertension: cuidados.has('hipertension'), renal: cuidados.has('renal') }),
     gustos: nut.gustos && typeof nut.gustos === 'object' ? nut.gustos : {},
     comidas: [3, 4, 5].includes(nut.comidas) ? nut.comidas : 4,
     cuidados: [...cuidados].sort(),
   });
+}
+// Las funciones de las pantallas reciben siempre el estado de la app (S): los cuidados de seguridad (embarazo,
+// tensión alta, riñón) salen de él. Con otra cosa (p. ej. S.nutricion sola) lanzan un error en vez de arriesgarse a
+// enseñar jamón serrano en el embarazo (C-NUT-SEG-5).
+const esEstadoApp = x => !!x && typeof x === 'object' && ('perfil' in x || 'medidas' in x);
+function prefsPantalla(S, menu) {
+  if (!esEstadoApp(S)) throw new TypeError('Nutrición: pasa el estado de la app (S), no S.nutricion');
+  return preferencias(S, menu);
 }
 const rechazada = (id, gustos) => gustos[id] === 'rechazo' || gustos[id] === 'nogusta';
 
@@ -109,7 +118,10 @@ function candidatas(p) {
   }
   return out;
 }
-const complementosVale = p => COMPLEMENTOS.filter(c => adaptarComplemento(c, p));
+// C-NUT-SEG-8: con el riñón, complementos de energía con poca proteína y poco potasio (los marcados `renal`) y fuera
+// el aguacate, el plátano, la patata y los frutos secos como relleno.
+const SIN_RENAL = ['medio-aguacate', 'platano', 'guarnicion-patata', 'frutos-secos'];
+const complementosVale = p => COMPLEMENTOS.filter(c => (c.renal ? p.renal : !(p.renal && SIN_RENAL.includes(c.id))) && adaptarComplemento(c, p));
 
 // C-NUT-FREC-2: reparto de categorías de proteína entre las 14 comidas y cenas de la semana (AESAN 2022).
 function cuotas(p, rnd, disp) {
@@ -182,20 +194,30 @@ function colocar(fichas, rnd, hay) {
 // Banda: energía ±10 % y proteína ±15 %. Con seguridad, la energía es un suelo (0 a +10 %); con el riñón, la
 // proteína es un techo (−30 % a 0); con la proteína de salud o de seguridad, un mínimo (desde −10 %).
 const TOL = { energia: { banda: [-0.10, 0.10], suelo: [0, 0.10] }, proteina: { banda: [-0.15, 0.15], techo: [-0.30, 0], minimo: [-0.10, 0.30] } };
-// Con el mínimo, el techo es lo mayor de +30 %, 1,6 g/kg o el 20 % de la energía: más de lo que se pide, pero
-// nunca una dieta alta en proteína (el rango aceptable va del 10 al 35 % de la energía).
+// Con el mínimo, el techo es lo mayor de +30 % y 1,6 g/kg, pero nunca más del 20 % de la energía: más de lo que
+// se pide, sin llegar a ser una dieta alta en proteína.
 function tolerancia(obj) {
   const tp = obj.tolerancia || {};
   let p = TOL.proteina[tp.proteina] || TOL.proteina.banda;
   if (tp.proteina === 'minimo' && obj.proteina > 0) {
     const porPeso = obj.pesoRef > 0 ? 1.6 * obj.pesoRef / obj.proteina - 1 : 0, porEnergia = 0.2 * obj.kcal / 4 / obj.proteina - 1;
-    p = [p[0], r2(Math.max(p[1], porPeso, porEnergia))];
+    p = [p[0], r2(Math.max(p[0] + 0.1, Math.min(Math.max(p[1], porPeso), porEnergia)))];
   }
   return { k: TOL.energia[tp.energia] || TOL.energia.banda, p };
 }
 export function desvio(r, obj) { return { k: (r.kcal - obj.kcal) / obj.kcal, p: (r.p - obj.proteina) / obj.proteina }; }
 const fueraDe = (x, [lo, hi]) => Math.max(0, lo - x, x - hi);
 // ¿Está el día dentro? (con un margen de redondeo de medio punto)
+// Límites duros (C-NUT-SEG-8): con suelo de energía, nunca por debajo del −10 % ni de 25 kcal/kg del peso de
+// referencia (KDOQI 2020: 25-35 kcal/kg); con techo de proteína (riñón), nunca por encima de 1,0 g/kg; con el
+// mínimo de proteína, nunca por encima de su tope.
+export function limitesDuros(obj) {
+  const tol = obj.tolerancia || {};
+  const sueloK = tol.energia === 'suelo' ? Math.min(0, Math.max(-0.10, obj.pesoRef > 0 ? 25 * obj.pesoRef / obj.kcal - 1 : -0.10)) : -Infinity;
+  const techoP = tol.proteina === 'techo' && obj.pesoRef > 0 ? 1.0 * obj.pesoRef / obj.proteina - 1
+    : tol.proteina === 'minimo' ? tolerancia(obj).p[1] : Infinity; // con el mínimo, su tope (≤ 1,6 g/kg o 20 % de la energía)
+  return { sueloK, techoP };
+}
 export function dentro(r, obj) { const v = desvio(r, obj), t = tolerancia(obj); return fueraDe(v.k, t.k) <= 0.005 && fueraDe(v.p, t.p) <= 0.005; }
 // Punto al que apunta el motor dentro de cada banda (el centro de la banda interior).
 const centro = ([lo, hi]) => (lo + hi) / 2;
@@ -255,8 +277,12 @@ export function resumenDia(dia, p) {
   return t;
 }
 
-// Complementos que no se repiten en el mismo día (como mucho esas unidades al día).
+// Complementos que no se repiten en el mismo día (como mucho esas unidades al día). Con el riñón hay más margen
+// para la energía sin proteína (aceite y pan con aceite), y caben más complementos por comida (C-NUT-SEG-8).
 const POR_DIA = { 'medio-aguacate': 1, 'frutos-secos': 1, 'huevo-duro': 1, 'tortilla-claras': 1, 'aceite-extra': 2 };
+const POR_DIA_RENAL = { ...POR_DIA, 'aceite-extra': 4, 'pan-aceite': 3 };
+const MAX_RENAL = { 'aceite-extra': 2 };
+export const FACTOR_MIN_RENAL = 0.3;
 
 // Ajuste fino de un día (C-NUT-MENU-4): mover los factores en pasos de 0,05 y añadir o quitar complementos hasta
 // acercarse a la energía y la proteína del día. Nunca toca la bebida ni el postre que ya estaban.
@@ -271,14 +297,21 @@ function afinar(dia, comidas, p, obj, compl, puede) {
   // pesan igual: si los dos a la vez no se pueden cumplir (riñón con mucha energía y poca proteína), se reparte el
   // desvío en vez de dejar el día muy corto de energía, y el menú lo avisa.
   const tol = obj.tolerancia || {};
+  const { sueloK, techoP } = limitesDuros(obj);
   const duroK = dk => (tol.energia === 'suelo' ? Math.max(0, t.k[0] - dk) : 0);
-  const duroP = dp => (tol.proteina === 'techo' ? Math.max(0, dp - t.p[1]) : 0);
+  const blandoP = dp => (tol.proteina === 'techo' ? Math.max(0, dp - t.p[1]) : 0);
+  // Por debajo del suelo duro de energía o por encima del techo duro de proteína pesa muchísimo; la energía manda.
+  const roto = (dk, dp) => 400 * Math.max(0, sueloK - dk) + 100 * Math.max(0, dp - techoP);
   const E = (k, pr, añadidos) => {
     const dk = (k - tk) / tk, dp = (pr - tp) / tp;
-    return fueraDe(dk, bk) ** 2 + fueraDe(dp, bp) ** 2 + 4 * (fueraDe(dk, t.k) + fueraDe(dp, t.p)) + 20 * (duroK(dk) + duroP(dp))
+    return fueraDe(dk, bk) ** 2 + fueraDe(dp, bp) ** 2 + 4 * (fueraDe(dk, t.k) + fueraDe(dp, t.p)) + 20 * duroK(dk) + 5 * blandoP(dp) + roto(dk, dp)
       + 0.05 * ((dk - ck) ** 2 + (dp - cp) ** 2)
       + 0.00002 * añadidos;
   };
+  const porDia = p.renal ? POR_DIA_RENAL : POR_DIA, maxComida = p.renal ? 5 : 3;
+  const maxDe = def => (p.renal && MAX_RENAL[def.id]) || def.max;
+  // Con el riñón, un plato puede bajar hasta 0,3 de la ración base (unos 35-40 g de carne o pescado).
+  const fMin = p.renal ? FACTOR_MIN_RENAL : FACTOR_MIN;
   // Cada cambio toca un solo plato o complemento: se prueba sumando su diferencia (macros memorizados por pieza) y
   // solo se copia el día al quedarse con el mejor cambio.
   const memo = new Map();
@@ -314,7 +347,7 @@ function afinar(dia, comidas, p, obj, compl, puede) {
         const m0 = mPlato(x.r, x.f);
         for (const d of [-0.2, -0.1, -0.05, 0.05, 0.1, 0.2]) {
           const f = r2(x.f + d);
-          if (f < FACTOR_MIN - 1e-9 || f > FACTOR_MAX + 1e-9) continue;
+          if (f < fMin - 1e-9 || f > FACTOR_MAX + 1e-9) continue;
           const m = mPlato(x.r, f);
           probar(m.kcal - m0.kcal, m.p - m0.p, 0, dd => { dd[c].platos[i].f = f; }, `${c}:${i}`);
         }
@@ -324,15 +357,15 @@ function afinar(dia, comidas, p, obj, compl, puede) {
         const m0 = mExtra(x.c, x.k);
         probar(-m0.kcal, -m0.p, -1, dd => { dd[c].extras.splice(i, 1); });
         const def = compl.find(k => k.id === x.c);
-        if (def && x.k < def.max && (usos.get(x.c) || 0) < (POR_DIA[x.c] || 9) && puedeHoy(x.c)) {
+        if (def && x.k < maxDe(def) && (usos.get(x.c) || 0) < (porDia[x.c] || 9) && puedeHoy(x.c)) {
           const m = mExtra(x.c, x.k + 1);
           probar(m.kcal - m0.kcal, m.p - m0.p, 0, dd => { dd[c].extras[i].k = x.k + 1; });
         }
       });
-      if (cm.extras.filter(x => x.añadido).length < 3) {
+      if (cm.extras.filter(x => x.añadido).length < maxComida) {
         const conFruta = cm.extras.some(x => (compl.find(y => y.id === x.c) || {}).tipo === 'fruta');
         for (const k of compl) {
-          if (!k.c.includes(TIPO_COMIDA[c]) || cm.extras.some(x => x.c === k.id) || (usos.get(k.id) || 0) >= (POR_DIA[k.id] || 9)) continue;
+          if (!k.c.includes(TIPO_COMIDA[c]) || cm.extras.some(x => x.c === k.id) || (usos.get(k.id) || 0) >= (porDia[k.id] || 9)) continue;
           if (k.tipo === 'fruta' && conFruta) continue; // una fruta por comida
           if (!puedeHoy(k.id)) continue;
           const m = mExtra(k.id, 1);
@@ -372,7 +405,10 @@ function cuentaDia(d, p) {
 export function montarSemana(ctx) {
   const obj = ctx.objetivo;
   if (!obj || !obj.ok) throw new Error('Faltan datos para calcular el objetivo del día');
-  const p = preferencias(ctx.nutricion || {}, obj);
+  // Los cuidados de un menú nuevo salen del objetivo (del estado actual, cuidadosDe), nunca de la marca `seg` del menú
+  // viejo: al acabar el embarazo, el menú nuevo ya no lleva sus cuidados. `menu.seg` solo vale para consultar ese menú.
+  const { menu: _viejo, ...nutSinMenu } = ctx.nutricion || {};
+  const p = preferencias(nutSinMenu, obj);
   const semana = ctx.semana || semanaISO();
   const semilla = Number.isInteger(ctx.semilla) ? ctx.semilla : 0;
   const rnd = azar(`${semana}|${semilla}|${ctx.persona || ''}`);
@@ -386,6 +422,7 @@ export function montarSemana(ctx) {
   const postre = compl.find(k => k.id === 'fruta-postre');
   const maxProcesada = p.hipertension ? PROCESADA_HIPERTENSION : FRECUENCIA.procesada[1];
   const t = tolerancia(obj);
+  const duros = limitesDuros(obj);
   const errorDia = errorCon((obj.tolerancia || {}).energia === 'suelo', (obj.tolerancia || {}).proteina === 'techo');
   // A dónde apunta cada comida: al centro de la banda (con suelo de energía, un poco por encima; con techo de
   // proteína, un poco por debajo).
@@ -508,7 +545,9 @@ export function montarSemana(ctx) {
     const extrasProc = Object.values(hecho).reduce((s, cm) => s + cm.extras.filter(x => x.c === 'pavo-lonchas').reduce((u, x) => u + x.k, 0), 0);
     cu.huevo += extrasHuevo; cu.procesada += extrasProc;
     const r = resumenDia(hecho, p), v = desvio(r, obj);
-    return { dia: hecho, us, cu, ok: dentro(r, obj), malo: fueraDe(v.k, t.k) + fueraDe(v.p, t.p) };
+    // Romper un límite duro (C-NUT-SEG-8) cuenta mucho más que salirse de la banda.
+    const roto = Math.max(0, duros.sueloK - v.k) + Math.max(0, v.p - duros.techoP);
+    return { dia: hecho, us, cu, ok: dentro(r, obj), malo: fueraDe(v.k, t.k) + fueraDe(v.p, t.p) + 10 * roto };
   };
 
   // C-NUT-MENU-5: si un día se queda fuera de la tolerancia, se vuelve a montar con otras opciones (hasta 12 intentos)
@@ -540,7 +579,12 @@ function avisosDe(menu, p, obj, usadas, cand) {
   if (obj.seguridad) avisos.push({ tipo: 'seguridad', texto: obj.seguridad.texto });
   if (p.cuidados.includes('hipertension')) avisos.push({ tipo: 'seguridad', texto: 'Con la tensión alta, el menú no lleva curados, ahumados ni salsa de soja y pone fiambre como mucho una vez a la semana. Cocina con poca sal y pregunta a tu médico si tienes dudas.' });
   const fuera = menu.dias.filter(dd => !dentro(resumenDia(dd, p), obj)).length;
-  if (fuera) {
+  if (fuera && p.renal) {
+    // C-NUT-SEG-8: lo que no cuadra lo causa el riñón (mucha energía y poca proteína), no las preferencias.
+    avisos.push({ tipo: 'seguridad', texto: obj.ocultarCifras
+      ? 'Con tu riñón y tanto entreno, este menú no cubre del todo lo que necesitas: consúltalo con tu nefrólogo o tu dietista-nutricionista.'
+      : 'Con tu riñón y tanto entreno, el menú no puede cubrir tu energía sin pasarse de proteína: consúltalo con tu nefrólogo o tu dietista-nutricionista.' });
+  } else if (fuera) {
     const cuantos = fuera === 1 ? 'un día queda' : `${fuera} días quedan`;
     avisos.push({ tipo: 'objetivo', texto: obj.ocultarCifras
       ? `Con tus preferencias y alergias, ${cuantos} menos equilibrado${fuera === 1 ? '' : 's'} de lo previsto: tómalo como orientación y, si puedes, consúltalo con un dietista-nutricionista.`
@@ -606,8 +650,8 @@ export function resumenSemana(menu, p) {
 // energía parecida (±15 %) con la ración ajustada, proteína parecida (±25 % o ±8 g), sin alérgenos ni platos
 // rechazados, sin repetir en la semana ni la proteína del otro plato principal del día, y sin romper las
 // frecuencias. Devuelve [{ r, f, kcal, p }] de la más parecida a la menos.
-export function alternativas(menu, d, c, idx, fuente = {}) {
-  const p = preferencias(fuente, menu);
+export function alternativas(menu, d, c, idx, fuente) {
+  const p = prefsPantalla(fuente, menu);
   const dia = menu.dias[d];
   const actual = dia && dia[c] && dia[c].platos[idx];
   if (!actual) return [];
@@ -657,7 +701,7 @@ export function alternativas(menu, d, c, idx, fuente = {}) {
 }
 // Cambia el plato por la primera alternativa que no esté en `saltar` (las ya vistas, para ir rotando).
 // Devuelve { menu (nuevo, sin tocar el de entrada), plato } o null si no hay ninguna.
-export function cambiarPlato(menu, d, c, idx, fuente = {}, { saltar = [] } = {}) {
+export function cambiarPlato(menu, d, c, idx, fuente, { saltar = [] } = {}) {
   const alt = alternativas(menu, d, c, idx, fuente).filter(x => !saltar.includes(x.r));
   if (!alt.length) return null;
   const nuevo = JSON.parse(JSON.stringify(menu));
@@ -692,8 +736,8 @@ export function cantidadCompra(id, g) {
   const total = Math.max(tam, Math.ceil(g / tam) * tam);
   return { n: total, unidad: 'g', texto: `${a.n}: ${kg(total)}` };
 }
-export function listaCompra(menu, fuente = {}, { dias = [0, 1, 2, 3, 4, 5, 6] } = {}) {
-  const p = preferencias(fuente, menu);
+export function listaCompra(menu, fuente, { dias = [0, 1, 2, 3, 4, 5, 6] } = {}) {
+  const p = prefsPantalla(fuente, menu);
   const suma = new Map();
   for (const d of dias) {
     const dia = menu.dias[d];
@@ -717,8 +761,8 @@ export function listaCompra(menu, fuente = {}, { dias = [0, 1, 2, 3, 4, 5, 6] } 
 
 // ── Detalle de un plato para las pantallas ──
 // `fuente`: el estado (S) o S.nutricion; `menu`: el menú del que sale el plato (lleva la marca `seg`).
-export function detallePlato(x, fuente = {}, menu = null) {
-  const p = preferencias(fuente, menu);
+export function detallePlato(x, fuente, menu = null) {
+  const p = prefsPantalla(fuente, menu);
   const pl = plato(x, p);
   if (!pl) return null;
   return {
@@ -734,10 +778,15 @@ export function detallePlato(x, fuente = {}, menu = null) {
 // Mismas recetas en los mismos huecos (también las cambiadas a mano): escala los factores a la energía nueva y afina
 // cada día como al montarlo (C-NUT-MENU-4), pudiendo quitar, subir o añadir complementos sin romper las frecuencias
 // de huevo y procesada; la bebida del desayuno y la fruta de postre se quedan. Los avisos se recalculan.
-// `fuente`: el estado (S) o S.nutricion. Devuelve { menu (nuevo, sin tocar el de entrada), fuera: días que no cuadran }.
-export function ajustarRaciones(menu, fuente = {}, objetivo = null) {
+// Respeta los límites duros de seguridad (limitesDuros, C-NUT-SEG-8) a través de afinar y, con el riñón, deja bajar
+// los platos hasta FACTOR_MIN_RENAL. `S`: el estado de la app (los cuidados salen de él y del objetivo, no de la marca
+// `seg` del menú, como al montarlo). Devuelve { menu (nuevo, sin tocar el de entrada), fuera: días que no cuadran }.
+export function ajustarRaciones(menu, S, objetivo = null) {
+  if (!esEstadoApp(S)) throw new TypeError('Nutrición: pasa el estado de la app (S), no S.nutricion');
   if (!objetivo || !objetivo.ok) throw new Error('Faltan datos para calcular el objetivo del día');
-  const p = preferencias(fuente, menu, objetivo);
+  const p = preferencias({ ...S, nutricion: { ...(S.nutricion || {}), menu: null } }, objetivo);
+  const fMin = p.renal ? FACTOR_MIN_RENAL : FACTOR_MIN;
+  const acotar = f => Math.min(FACTOR_MAX, Math.max(fMin, Math.round(f * 20) / 20));
   const compl = complementosVale(p).filter(k => ['energia', 'proteina', 'fruta'].includes(k.tipo));
   const comidas = menu.comidas;
   const maxProcesada = p.hipertension ? PROCESADA_HIPERTENSION : FRECUENCIA.procesada[1];
@@ -749,7 +798,7 @@ export function ajustarRaciones(menu, fuente = {}, objetivo = null) {
   for (let i = 0; i < 7; i++) {
     const dia = dias[i];
     for (const c of comidas) {
-      dia[c].platos.forEach(x => { x.f = acotarFactor(x.f * escala); });
+      dia[c].platos.forEach(x => { x.f = acotar(x.f * escala); });
       dia[c].extras.forEach(x => { if (!fijo(c, x.c)) x.añadido = true; });
     }
     // Huevo y procesada del resto de la semana (los días ya ajustados y los que faltan), para no pasarse.

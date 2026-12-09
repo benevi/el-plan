@@ -66,6 +66,8 @@ export const NOMBRE_SUSTITUTO = {
   'yogur-soja': { 'yogur-natural': 'Un yogur natural', 'yogur-sin-lactosa': 'Un yogur sin lactosa' },
   pan: { 'pan-sin-gluten': 'Pan sin gluten' },
   'tostada-aceite': { 'pan-sin-gluten': 'Tostada de pan sin gluten con aceite' },
+  'pan-aceite': { 'pan-sin-gluten': 'Pan sin gluten con aceite' },
+  'guarnicion-pasta': { 'pasta-sin-gluten': 'Guarnición de pasta sin gluten' },
   'frutos-secos': { nueces: 'Un puñado de nueces', 'pipas-calabaza': 'Un puñado de pipas de calabaza' },
 };
 const nombreAlimento = id => minus(ALIMENTOS[id] ? ALIMENTOS[id].n : id);
@@ -156,11 +158,9 @@ function montarEn(X, { semilla } = {}) {
     n.semilla = 0;
   }
   if (Number.isInteger(semilla)) n.semilla = semilla;
-  // Sin el menú viejo: sus cuidados (`seg`) no pasan al nuevo si ya no tocan (fin del embarazo o de la lactancia).
-  const viejo = n.menu;
-  n.menu = null;
+  // montarSemana no hereda los cuidados (`seg`) del menú viejo: salen del estado de ahora.
   const r = menuDesdeEstado(X, { semana, semilla: n.semilla });
-  if (!r.ok) { n.menu = viejo; return false; }
+  if (!r.ok) return false;
   n.menu = { ...r.menu, motivos: [...segDe(r.objetivo)] };
   return true;
 }
@@ -226,9 +226,11 @@ function bloquePrefs(S, n) {
 }
 // Preguntas de seguridad (C-NUT-SEG-2). Embarazo y diabetes son los de Perfil › Salud.
 function bloqueSalud(S, n) {
-  const s = S.perfil.salud || {}, mujer = (S.perfil.datos || {}).sexo !== 'h';
+  // Embarazo, lactancia y posparto solo cuentan en una mujer (energia.js): con otro sexo o sin decirlo no se preguntan
+  // (si quedara alguno marcado, se enseña para poder quitarlo).
+  const s = S.perfil.salud || {}, mujer = (S.perfil.datos || {}).sexo === 'm';
   const diabetesMed = s.diabetes === true && (s.medicacion || []).includes('azucar');
-  const posparto = +s.posparto > 0 && +s.posparto <= 52;
+  const posparto = mujer && +s.posparto > 0 && +s.posparto <= 52;
   return `<section class="tarjeta comida-sec" aria-labelledby="n-salud-t"><h2 id="n-salud-t">Tu salud</h2>
     <p class="ayuda">Opcional. Si alguna es tu caso, la app no te propone comer menos ni más de lo que gastas: un menú de mantenimiento orientativo, y te recomienda consultarlo.</p>
     ${mujer || +s.embarazo > 0 ? casilla('comida.salud', 'embarazo', +s.embarazo > 0, 'Estoy embarazada') : ''}

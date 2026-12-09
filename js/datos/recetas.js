@@ -598,7 +598,8 @@ export const RECETAS = Object.freeze([
 // Complementos que el motor añade para cuadrar el día (C-NUT-MENU-4): en `c`, las comidas en que pueden ir.
 // `tipo`: bebida (va con el desayuno), fruta (de postre o entre horas), energia o proteina (para acercarse
 // al objetivo del día). Se cuentan en unidades (k = 1, 2…), sin escalar los gramos.
-const k = (id, n, c, tipo, max, i) => Object.freeze({ id, n, c: Object.freeze(c.split(' ')), tipo, max, i: Object.freeze(i.map(Object.freeze)) });
+// `renal: true`: solo con enfermedad renal (C-NUT-SEG-8): energía con poca proteína y poco potasio.
+const k = (id, n, c, tipo, max, i, x = {}) => Object.freeze({ id, n, c: Object.freeze(c.split(' ')), tipo, max, i: Object.freeze(i.map(Object.freeze)), renal: x.renal === true });
 export const COMPLEMENTOS = Object.freeze([
   k('cafe-con-leche', 'Café con leche', 'desayuno', 'bebida', 1, [['leche-semi', 200], ['cafe', 2]]),
   k('fruta-postre', 'Una pieza de fruta', 'comida cena desayuno merienda', 'fruta', 1, [['fruta', 150]]),
@@ -620,4 +621,8 @@ export const COMPLEMENTOS = Object.freeze([
   k('yogur-soja', 'Un yogur de soja', 'merienda desayuno cena', 'proteina', 2, [['yogur-soja', 125]]),
   k('edamame', 'Edamame', 'merienda cena comida', 'proteina', 1, [['edamame', 100]]),
   k('tofu-plancha', 'Tofu a la plancha', 'comida cena', 'proteina', 1, [['tofu', 100], ['aceite-oliva', 3]]),
+  k('pan-aceite', 'Pan blanco con aceite', 'desayuno comida merienda cena', 'energia', 2, [['pan-blanco', 40], ['aceite-oliva', 10]], { renal: true }),
+  k('guarnicion-pasta', 'Guarnición de pasta', 'comida cena', 'energia', 1, [['pasta', 50]], { renal: true }),
+  k('manzana-pera', 'Una manzana o una pera', 'desayuno comida merienda cena', 'fruta', 1, [['manzana', 180]], { renal: true }),
+  k('mermelada', 'Una cucharada de mermelada', 'desayuno merienda', 'energia', 1, [['mermelada', 20]], { renal: true }),
 ]);

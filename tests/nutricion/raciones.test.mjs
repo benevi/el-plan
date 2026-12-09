@@ -8,6 +8,8 @@ const E = await import(modulo('js/areas/nutricion/energia.js'));
 const M = await import(modulo('js/areas/nutricion/motor.js'));
 
 const perfil = (x = {}) => ({ sexo: 'm', peso: 62, altura: 165, edad: 38, dias: 3, objetivos: ['musculo'], nivel: 1, falta: [], ...x });
+// Estado mínimo de la app para las funciones de las pantallas (los cuidados salen de él).
+const estadoCon = nutricion => ({ perfil: {}, medidas: [], nutricion });
 const huecos = m => m.dias.map(d => Object.fromEntries(Object.entries(d).map(([c, cm]) => [c, cm.platos.map(x => x.r)])));
 
 test('mismos platos en los mismos huecos, raciones al objetivo nuevo y cada día dentro de margen', () => {
@@ -17,7 +19,7 @@ test('mismos platos en los mismos huecos, raciones al objetivo nuevo y cada día
   const copia = JSON.stringify(menu);
   const ahora = E.objetivosDiarios(perfil({ peso: 66 }));
   assert.ok(ahora.kcal > antes.kcal);
-  const r = M.ajustarRaciones(menu, nutricion, ahora);
+  const r = M.ajustarRaciones(menu, estadoCon(nutricion), ahora);
   assert.equal(JSON.stringify(menu), copia, 'no toca el menú de entrada');
   assert.deepEqual(huecos(r.menu), huecos(menu));
   assert.deepEqual(r.menu.objetivo, { kcal: ahora.kcal, proteina: ahora.proteina, grasa: ahora.grasa, hidratos: ahora.hidratos });
@@ -35,10 +37,35 @@ test('un objetivo que no se alcanza con esos platos se cuenta en `fuera` y en un
   const nutricion = { comidas: 3 };
   const menu = M.montarSemana({ objetivo: antes, nutricion, semana: '2026-W50' });
   const lejos = { ...E.objetivosDiarios(perfil({ peso: 120, altura: 190, sexo: 'h', dias: 6 })) };
-  const r = M.ajustarRaciones(menu, nutricion, lejos);
+  const r = M.ajustarRaciones(menu, estadoCon(nutricion), lejos);
   assert.ok(r.fuera > 0);
   assert.ok(r.menu.avisos.every(a => a.tipo && typeof a.texto === 'string'), 'avisos con tipo');
   assert.match(r.menu.avisos.map(a => a.texto).join(' '), /lejos de tu objetivo/);
   assert.equal(r.menu.avisos.filter(a => a.tipo === 'objetivo').length, 1, 'el aviso no se duplica');
-  assert.throws(() => M.ajustarRaciones(menu, nutricion, { ok: false }));
+  assert.throws(() => M.ajustarRaciones(menu, estadoCon(nutricion), { ok: false }));
+  assert.throws(() => M.ajustarRaciones(menu, nutricion, lejos), TypeError, 'sin el estado, error');
+});
+
+test('riñón con 7 días de entreno, de 62 a 80 kg: energía y proteína dentro de los límites duros (C-NUT-SEG-8)', () => {
+  const nutricion = { comidas: 4, renal: true };
+  const antes = E.objetivosDiarios(perfil({ dias: 7, renal: true }));
+  const ahora = E.objetivosDiarios(perfil({ dias: 7, renal: true, peso: 80 }));
+  assert.equal(ahora.tolerancia.energia, 'suelo');
+  assert.equal(ahora.tolerancia.proteina, 'techo');
+  const menu = M.montarSemana({ objetivo: antes, nutricion, semana: '2026-W50' });
+  const r = M.ajustarRaciones(menu, estadoCon(nutricion), ahora);
+  assert.deepEqual(huecos(r.menu), huecos(menu), 'mismos platos');
+  assert.ok(r.menu.seg.includes('renal'));
+  const p = M.preferencias(estadoCon(nutricion), ahora);
+  const { sueloK, techoP } = M.limitesDuros(ahora);
+  for (const d of r.menu.dias) {
+    const v = M.desvio(M.resumenDia(d, p), ahora);
+    assert.ok(v.k >= sueloK - 0.005, `energía por encima del suelo duro: ${JSON.stringify(v)}`);
+    assert.ok(v.p <= techoP + 0.005, `proteína por debajo del techo duro: ${JSON.stringify(v)}`);
+    for (const cm of Object.values(d)) for (const x of cm.platos) assert.ok(x.f >= 0.3 && x.f <= 1.8);
+  }
+  // Y como un menú nuevo con ese objetivo: los días que no cuadran del todo se cuentan.
+  const nuevo = M.montarSemana({ objetivo: ahora, nutricion, semana: '2026-W50' });
+  const fueraNuevo = nuevo.dias.filter(d => !M.dentro(M.resumenDia(d, p), ahora)).length;
+  assert.ok(r.fuera <= Math.max(fueraNuevo, 2), `ajustar no queda mucho peor que montar de nuevo: ${r.fuera} frente a ${fueraNuevo}`);
 });
