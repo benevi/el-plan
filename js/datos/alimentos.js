@@ -87,7 +87,7 @@ const FILAS = [
   ['mango', 'Mango', 62, 0.8, 13.4, 0.4, 1.6, V, 'ud:300', fruta],
   ['caqui', 'Caqui', 71, 0.6, 15, 0.2, 3.6, V, 'ud:200', fruta],
   ['frutos-rojos', 'Frutos rojos congelados', 46, 0.8, 8.5, 0.3, 3.5, CO, 'paq:300', { ...fruta, udn: 'bolsa' }],
-  ['datiles', 'Dátiles', 282, 2.5, 63, 0.4, 8, DE, 'paq:200', fruta],
+  ['datiles', 'Dátiles', 282, 2.5, 63, 0.4, 8, DE, 'paq:200', { ...fruta, potasio: true }], // ~650 mg de potasio por 100 g
   ['pasas', 'Uvas pasas', 300, 3.1, 69, 0.5, 3.7, DE, 'paq:200', { ...fruta, al: ['sulfitos'] }],
   // ── Legumbres y proteína vegetal ──
   ['lentejas', 'Lentejas (secas)', 331, 24, 50, 1.5, 11, DE, 'paq:500', { gr: 'legumbre', fam: 'lentejas' }],
@@ -114,6 +114,7 @@ const FILAS = [
   ['cuscus', 'Cuscús', 355, 12.8, 72, 0.6, 5, DE, 'paq:500', { gr: 'cereal', al: ['gluten'] }],
   ['copos-avena', 'Copos de avena', 373, 13.5, 59, 7, 10, DE, 'paq:500', { gr: 'cereal', al: ['gluten'] }],
   ['pan-integral', 'Pan integral', 245, 9, 41, 3.5, 7, PA, 'ud:400', { gr: 'cereal', fam: 'pan', al: ['gluten'], udn: 'barra' }],
+  ['pan-blanco', 'Pan blanco', 258, 8.5, 51, 1.6, 2.2, PA, 'ud:250', { gr: 'cereal', fam: 'pan', al: ['gluten'], udn: 'barra' }], // BEDCA (pan de barra); con el riñón, menos fósforo y potasio que el integral
   ['pan-sin-gluten', 'Pan sin gluten', 253, 4, 45, 5, 6, PA, 'paq:300', { gr: 'cereal', fam: 'pan' }],
   ['tortilla-trigo', 'Tortillas de trigo (wraps)', 300, 8.5, 48, 7.5, 3, PA, 'paq:240', { gr: 'cereal', fam: 'tortilla', al: ['gluten'], ent: 40 }],
   ['tortilla-maiz', 'Tortillas de maíz', 220, 5.7, 40, 2.8, 6, PA, 'paq:300', { gr: 'cereal', fam: 'tortilla', ent: 30 }],
@@ -203,6 +204,7 @@ const FILAS = [
   ['mostaza', 'Mostaza', 70, 4, 5, 3.3, 3, DE, 'bas', { al: ['mostaza'] }],
   ['vinagre', 'Vinagre de vino', 18, 0, 0.5, 0, 0, DE, 'bas', { al: ['sulfitos'] }],
   ['miel', 'Miel', 305, 0.3, 76, 0, 0.2, DE, 'paq:500', { o: 'a', udn: 'tarro' }],
+  ['mermelada', 'Mermelada', 278, 0.4, 69, 0.1, 1.1, DE, 'paq:350', { udn: 'tarro' }], // USDA FDC (jams and preserves)
   ['chocolate-negro', 'Chocolate negro 85 %', 570, 9.5, 23, 46, 11, DE, 'paq:100', { al: ['soja'], udn: 'tableta' }],
   ['cacao', 'Cacao puro en polvo', 326, 20, 15, 14, 30, DE, 'paq:250' ],
   ['cafe', 'Café', 2, 0.1, 0, 0, 0, BA, 'bas'],
@@ -231,7 +233,7 @@ export const ALIMENTOS = Object.freeze(Object.fromEntries(FILAS.map(([id, n, kca
   return [id, Object.freeze({
     id, n, kcal, p, h, g, f, sec, compra: Object.freeze({ tipo, tam: tam ? +tam : null }),
     al: Object.freeze(x.al || []), o: x.o || 'v', gr: x.gr || null, fam: x.fam || id,
-    lac: !!x.lac, ent: x.ent || null, noEmb: !!x.noEmb, sal: !!x.sal, revisar: !!x.revisar, udn: x.udn || null,
+    lac: !!x.lac, ent: x.ent || null, noEmb: !!x.noEmb, sal: !!x.sal, potasio: !!x.potasio, revisar: !!x.revisar, udn: x.udn || null,
   })];
 })));
 
@@ -250,6 +252,7 @@ export const SUSTITUTOS = {
   'yogur-soja': ['yogur-natural', 'yogur-sin-lactosa'],
   kefir: ['yogur-sin-lactosa', 'yogur-soja'],
   'pan-integral': ['pan-sin-gluten'],
+  'pan-blanco': ['pan-sin-gluten'],
   'pasta-integral': ['pasta-sin-gluten'],
   pasta: ['pasta-sin-gluten'],
   cuscus: ['quinoa'],

@@ -53,7 +53,7 @@ test('una receta que ya no existe en el recetario no rompe nada: el motor la sal
   m.dias[0].comida.platos[0] = { r: 'receta-que-ya-no-existe', f: 1 };
   const p = M.preferencias({ comidas: 5 }, objetivo);
   assert.doesNotThrow(() => M.resumenSemana(m, p));
-  assert.doesNotThrow(() => M.listaCompra(m, { comidas: 5 }));
+  assert.doesNotThrow(() => M.listaCompra(m, { perfil: {}, medidas: [], nutricion: { comidas: 5 } }));
   assert.ok(M.resumenDia(m.dias[0], p).kcal > 0);
 });
 

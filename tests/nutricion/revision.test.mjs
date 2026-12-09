@@ -21,6 +21,7 @@ const estado = (salud = {}, nutricion = {}, datos = {}) => ({
 const platos = menu => menu.dias.flatMap((d, i) => Object.entries(d).flatMap(([c, cm]) => cm.platos.map((x, j) => ({ dia: i, c, j, ...x }))));
 const idsDetalle = (x, ...a) => (M.detallePlato(x, ...a) || { ingredientes: [] }).ingredientes.map(g => g.id);
 const idsCompra = lista => lista.secciones.flatMap(s => s.items.map(i => i.id));
+const SIN_SALUD = { perfil: {}, medidas: [], nutricion: { v: 1 } };
 const conRiesgo = ids => ids.filter(id => ALIMENTOS[id] && ALIMENTOS[id].noEmb);
 
 test('1 · embarazo: detalle, compra, alternativas y cambio no dependen de pasar el objetivo (C-NUT-SEG-5)', () => {
@@ -33,16 +34,22 @@ test('1 · embarazo: detalle, compra, alternativas y cambio no dependen de pasar
   const riesgo = RECETAS.filter(x => x.i.some(([id]) => ALIMENTOS[id].noEmb)).slice(0, 12).map(x => ({ r: x.id, f: 1 }));
   assert.ok(riesgo.length >= 5);
   for (const x of [...platos(r.menu), ...riesgo]) {
-    // Desde el estado, desde S.nutricion (con el menú guardado) o con el menú aparte: nunca vuelve el jamón.
+    // Desde el estado, o desde un estado sin la salud pero con el menú (su marca seg): nunca vuelve el jamón.
     assert.deepEqual(conRiesgo(idsDetalle(x, S)), [], `${x.r} (estado)`);
-    assert.deepEqual(conRiesgo(idsDetalle(x, S.nutricion)), [], `${x.r} (S.nutricion)`);
-    assert.deepEqual(conRiesgo(idsDetalle(x, {}, r.menu)), [], `${x.r} (menu.seg)`);
+    assert.deepEqual(conRiesgo(idsDetalle(x, SIN_SALUD, r.menu)), [], `${x.r} (menu.seg)`);
   }
-  assert.deepEqual(conRiesgo(idsCompra(M.listaCompra(r.menu, {}))), []);
+  // Con otra cosa que no sea el estado (S.nutricion sola, nada) no adivina: lanza un error.
+  for (const f of [S.nutricion, {}, undefined]) {
+    assert.throws(() => M.detallePlato(platos(r.menu)[0], f), TypeError);
+    assert.throws(() => M.listaCompra(r.menu, f), TypeError);
+    assert.throws(() => M.alternativas(r.menu, 0, 'comida', 0, f), TypeError);
+    assert.throws(() => M.cambiarPlato(r.menu, 0, 'comida', 0, f), TypeError);
+  }
   assert.deepEqual(conRiesgo(idsCompra(M.listaCompra(r.menu, S))), []);
+  assert.deepEqual(conRiesgo(idsCompra(M.listaCompra(r.menu, SIN_SALUD))), []);
   for (const x of platos(r.menu).slice(0, 10)) {
-    for (const a of M.alternativas(r.menu, x.dia, x.c, x.j, {})) assert.deepEqual(conRiesgo(RC.plato(a, M.preferencias({}, r.menu)).i.map(([id]) => id)), [], a.r);
-    const c = M.cambiarPlato(r.menu, x.dia, x.c, x.j, {});
+    for (const a of M.alternativas(r.menu, x.dia, x.c, x.j, SIN_SALUD)) assert.deepEqual(conRiesgo(RC.plato(a, M.preferencias({}, r.menu)).i.map(([id]) => id)), [], a.r);
+    const c = M.cambiarPlato(r.menu, x.dia, x.c, x.j, SIN_SALUD);
     if (c) assert.deepEqual(c.menu.seg, ['embarazo']);
   }
   // La marca sobrevive al normalizador (copias, espejo, carga).
@@ -118,7 +125,7 @@ test('5 · reparto AESAN 2022: carne ≤ 3 (roja ≤ 1), legumbres ≥ 4, pescad
 });
 
 test('6 · rendimiento: el peor caso conocido se monta rápido (C-NUT-MENU-5)', () => {
-  // En un PC tarda menos de 150 ms; el tope de la prueba deja margen para máquinas de CI lentas.
+  // En un PC tarda menos de 150 ms; el tope de la prueba (200 ms) deja algo de margen para la CI.
   const casos = [
     [{ sexo: 'h', peso: 84, altura: 178, edad: 30, dias: 4, objetivos: ['musculo'], nivel: 2, falta: [] }, { dieta: 'vegana', comidas: 5, alergias: ['soja'] }],
     [{ sexo: 'h', peso: 110, altura: 178, edad: 30, dias: 6, objetivos: ['musculo'], nivel: 2, falta: [] }, { dieta: 'vegana', comidas: 3, alergias: ['soja', 'gluten'] }],
@@ -130,13 +137,19 @@ test('6 · rendimiento: el peor caso conocido se monta rápido (C-NUT-MENU-5)', 
     const objetivo = E.objetivosDiarios(pf);
     M.montarSemana({ objetivo, nutricion, semana: '2026-W01', semilla: 99 }); // en caliente
     for (let s = 0; s < 3; s++) {
-      const t = performance.now();
-      M.montarSemana({ objetivo, nutricion, semana: `2026-W1${s}`, semilla: s });
-      tiempos.push(performance.now() - t);
+      // Cada semana se mide dos veces y vale la mejor: así un parón del equipo (otras pruebas en paralelo, el recolector)
+      // no se confunde con un menú lento; el peor de los menús sigue teniendo que bajar de 200 ms.
+      let mejor = Infinity;
+      for (let r = 0; r < 2; r++) {
+        const t = performance.now();
+        M.montarSemana({ objetivo, nutricion, semana: `2026-W1${s}`, semilla: s });
+        mejor = Math.min(mejor, performance.now() - t);
+      }
+      tiempos.push(mejor);
     }
   }
   const peor = Math.max(...tiempos);
-  assert.ok(peor < 600, `peor ${Math.round(peor)} ms`);
+  assert.ok(peor < 200, `peor ${Math.round(peor)} ms`);
 });
 
 test('7 · tolerancias asimétricas: riñón → la proteína es techo; IMC < 18,5 → la energía es suelo (C-NUT-MENU-5)', () => {
@@ -270,4 +283,99 @@ test('17 · plato() no se puede estropear desde fuera; sin ingredientes de sobra
   assert.match(pasos('batido-verde'), /plátano/);
   assert.doesNotMatch(pasos('menestra'), /limón/);
   for (const [id, palabra] of [['arroz-tofu-verduras', /verdura|pimiento|calabac|brócoli|zanahoria/], ['cuscus-pollo', /verdura|calabac|pimiento|zanahoria/], ['pollo-curry-ligero', /verdura|pimiento|calabac|cebolla|espinaca/]]) assert.match(pasos(id), palabra, id);
+});
+
+test('A · riñón con mucho entreno: energía ≥ −10 % (y ≥ 25 kcal/kg) y proteína ≤ 1,0 g/kg, con poco potasio (C-NUT-SEG-8)', () => {
+  const malos = [];
+  let dias = 0;
+  for (const sexo of ['h', 'm']) {
+    for (const peso of [50, 65, 80, 95, 120]) {
+      for (const diasEntreno of [6, 7]) {
+        for (const dieta of ['omnivora', 'vegetariana', 'vegana']) {
+          const objetivo = E.objetivosDiarios({ sexo, peso, altura: sexo === 'h' ? 178 : 163, edad: 45, dias: diasEntreno, objetivos: ['musculo'], nivel: 1, renal: true, falta: [] });
+          assert.ok(objetivo.kcal >= 25 * objetivo.pesoRef - 5, 'el objetivo ya cumple 25 kcal/kg');
+          const nutricion = { comidas: 3, dieta, renal: true };
+          const menu = M.montarSemana({ objetivo, nutricion, semana: '2026-W50', semilla: diasEntreno + peso });
+          assert.ok(menu.seg.includes('renal'));
+          const p = M.preferencias(nutricion, menu);
+          for (const d of menu.dias) {
+            dias++;
+            const r = M.resumenDia(d, p), k = r.kcal / objetivo.kcal - 1, gkg = r.p / objetivo.pesoRef;
+            // Unos 1,0 g/kg: medio punto de margen de redondeo en la energía y un 5 % en la proteína.
+            if (k < -0.105 || r.kcal / objetivo.pesoRef < 24.9 || gkg > 1.05) malos.push(`${sexo}${peso} ${diasEntreno}d ${dieta}: ${Math.round(k * 100)} %, ${gkg.toFixed(2)} g/kg`);
+            const ids = Object.values(d).flatMap(cm => [...cm.platos.flatMap(x => RC.plato(x, p).i), ...cm.extras.flatMap(x => RC.extra(x, p).i)]).map(([id]) => id);
+            assert.ok(!ids.includes('aguacate') || !Object.values(d).some(cm => cm.extras.some(x => x.c === 'medio-aguacate')), 'sin aguacate de relleno');
+            assert.ok(!Object.values(d).some(cm => cm.extras.some(x => ['platano', 'guarnicion-patata', 'medio-aguacate', 'frutos-secos'].includes(x.c))), 'sin relleno rico en potasio');
+            assert.ok(!ids.includes('datiles'), 'sin dátiles');
+          }
+          // Si algún día no cuadra, el aviso es el del riñón (no culpa a las preferencias).
+          const avisos = menu.avisos || [];
+          assert.ok(!avisos.some(a => /preferencias y alergias/.test(a.texto)));
+          if (menu.dias.some(d => !M.dentro(M.resumenDia(d, p), objetivo))) assert.ok(avisos.some(a => a.tipo === 'seguridad' && /riñón/.test(a.texto) && /nefrólogo/.test(a.texto)));
+        }
+      }
+    }
+  }
+  assert.equal(dias, 420);
+  assert.deepEqual(malos, []);
+  // Sin riñón, los complementos renales no salen.
+  const normal = M.montarSemana({ objetivo: E.objetivosDiarios({ sexo: 'h', peso: 80, altura: 178, edad: 45, dias: 6, objetivos: ['musculo'], nivel: 1, falta: [] }), nutricion: { comidas: 3 }, semana: '2026-W50', semilla: 1 });
+  assert.ok(!normal.dias.some(d => Object.values(d).some(cm => cm.extras.some(x => ['pan-aceite', 'guarnicion-pasta', 'manzana-pera', 'mermelada'].includes(x.c)))));
+});
+
+test('B · mínimo de proteína en los casos de seguridad: nunca por encima de lo mayor de +30 % y 1,6 g/kg, ni del 20 % de la energía', () => {
+  for (const d of [
+    { sexo: 'm', peso: 58, altura: 165, edad: 32, dias: 6, objetivos: ['salud'], nivel: 1, embarazo: true, semanasEmbarazo: 32 },
+    { sexo: 'm', peso: 55, altura: 165, edad: 32, dias: 5, objetivos: ['perder'], nivel: 1, lactancia: true },
+    { sexo: 'h', peso: 55, altura: 175, edad: 17, dias: 6, objetivos: ['musculo'], nivel: 1 },
+    { sexo: 'h', peso: 50, altura: 178, edad: 30, dias: 6, objetivos: ['salud'], nivel: 1 },
+  ]) {
+    const o = E.objetivosDiarios({ ...d, falta: [] });
+    assert.equal(o.tolerancia.proteina, 'minimo');
+    const tope = Math.min(Math.max(o.proteina * 1.3, 1.6 * o.pesoRef), 0.2 * o.kcal / 4);
+    for (let s = 0; s < 3; s++) {
+      const nutricion = { comidas: [3, 4, 5][s] };
+      const menu = M.montarSemana({ objetivo: o, nutricion, semana: `2026-W3${s}`, semilla: s });
+      for (const dd of M.resumenSemana(menu, M.preferencias(nutricion, menu)).dias) {
+        assert.ok(dd.p <= tope * 1.03 + 0.5, `${JSON.stringify(d)}: ${dd.p} g > ${tope}`);
+        assert.ok(M.desvio(dd, o).k >= -0.105, 'la energía, como mucho un 10 % por debajo');
+      }
+    }
+  }
+});
+
+test('D · la lactancia, el embarazo y el posparto no cuentan en un hombre', () => {
+  const S = estado({ embarazo: 20, posparto: 4 }, { lactancia: true }, { sexo: 'h' });
+  const d = E.datosNutricion(S, HOY);
+  assert.equal(d.lactancia, false);
+  assert.equal(d.embarazo, false);
+  assert.equal(d.posparto, false);
+  assert.deepEqual(E.cuidadosDe(S, HOY), []);
+  const o = E.objetivosDiarios(d);
+  assert.equal(o.extra, 0);
+  assert.equal(o.seguridad, null);
+  assert.deepEqual(o.cuidados, []);
+  // Y directamente en objetivosDiarios.
+  assert.equal(E.objetivosDiarios({ sexo: 'h', peso: 80, altura: 178, edad: 40, dias: 3, objetivos: ['salud'], nivel: 1, falta: [], lactancia: true }).extra, 0);
+  assert.equal(E.objetivosDiarios({ sexo: 'm', peso: 60, altura: 165, edad: 30, dias: 3, objetivos: ['salud'], nivel: 1, falta: [], lactancia: true }).extra, 500);
+  assert.deepEqual(M.preferencias(S).cuidados, []);
+});
+
+test('los cuidados de un menú nuevo salen del estado actual, no del menú viejo (embarazo → parto → menú nuevo)', () => {
+  const S = estado({ embarazo: 30 });
+  const r1 = M.menuDesdeEstado(S, { semana: '2026-W40', semilla: 0, hoy: HOY });
+  assert.deepEqual(r1.menu.seg, ['embarazo']);
+  S.nutricion.menu = r1.menu;
+  // Parto hace más de un año (o sin lactancia): ya no hay cuidados de embarazo en el estado.
+  S.perfil.salud = {};
+  S.nutricion.lactancia = false;
+  const r2 = M.menuDesdeEstado(S, { semana: '2026-W41', semilla: 0, hoy: HOY });
+  assert.deepEqual(r2.menu.seg, []);
+  assert.deepEqual(M.preferencias(S.nutricion, r2.objetivo).cuidados.includes('embarazo'), true, 'preferencias(nut) sí mira el menú guardado (consultas)');
+  // Con el menú nuevo guardado, las consultas tampoco llevan ya los cuidados.
+  S.nutricion.menu = r2.menu;
+  assert.ok(!M.preferencias(S, r2.menu).cuidados.includes('embarazo'));
+  // Y montar de nuevo con el menú viejo aún guardado tampoco los hereda.
+  S.nutricion.menu = r1.menu;
+  assert.deepEqual(M.menuDesdeEstado(S, { semana: '2026-W42', semilla: 1, hoy: HOY }).menu.seg, []);
 });
