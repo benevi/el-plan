@@ -71,3 +71,15 @@ test('la excepción de la nutrición es estrecha: solo su sección y los identif
   // Y la sección existe donde se dice (si se mueve, esta prueba tiene que moverse con ella).
   assert.ok(fs.existsSync(path.join(RAIZ, SECCION_NUTRICION, 'motor.js')));
 });
+
+// Nutrición, parte 3 (C-NUT-IA-4): el menú tiene su propio prompt en api/_menu.js; el del entrenador no cambia ni lo
+// incluye, y la sesión y el plan siguen sin hablar de comida aunque la función sea la misma.
+test('el prompt del menú vive aparte (api/_menu.js) y no entra en el del entrenador', async () => {
+  const { SISTEMA, SISTEMA_SESION, SISTEMA_PLAN } = await import(path.join(RAIZ, 'api', 'entrenador.js'));
+  const { SISTEMA_MENU, SISTEMA_MENU_SIN_CIFRAS } = await import(path.join(RAIZ, 'api', '_menu.js'));
+  for (const s of [SISTEMA, SISTEMA_SESION, SISTEMA_PLAN]) {
+    assert.ok(!s.includes('planificador de menús'));
+    assert.ok(!SISTEMA_MENU.includes(s.slice(0, 80)) && !SISTEMA_MENU_SIN_CIFRAS.includes(s.slice(0, 80)));
+  }
+  assert.match(SISTEMA_MENU, /^Eres el planificador de menús/);
+});

@@ -18,6 +18,8 @@
 // parámetro opcional.
 //   menuDesdeEstado(S) · montarSemana(ctx) · alternativas(menu, d, c, idx, S) · cambiarPlato(…, S)
 //   listaCompra(menu, S) · detallePlato(x, S, menu) · resumenDia(dia, p) · resumenSemana(menu, p)
+//   Para la IA (parte 3, propuesta.js): candidatas(p) y racionarSemana(ctx, platos), que pone las raciones y los
+//   complementos a una semana con los platos ya elegidos, con las mismas reglas que montarSemana.
 
 import { RECETAS, COMPLEMENTOS } from '../../datos/recetas.js';
 import { ALIMENTOS, SECCIONES } from '../../datos/alimentos.js';
@@ -66,9 +68,9 @@ export function estacion(semana) {
 // C-NUT-FREC-1 (AESAN 2022): mínimos y máximos por semana. `carne` es ave, conejo y carne roja en comidas y cenas;
 // `procesada` y `huevo` se cuentan por ingrediente en todas las comidas y en los complementos.
 export const FRECUENCIA = { legumbre: [4, 7], pescado: [3, 4], azul: [1, 2], carne: [0, 3], carneRoja: [0, 1], procesada: [0, 3], huevo: [3, 4] };
-const PROCESADA_HIPERTENSION = 1; // C-NUT-SEG-7
+export const PROCESADA_HIPERTENSION = 1; // C-NUT-SEG-7
 const CLASE = { 'pescado-blanco': 'mar', 'pescado-azul': 'mar', marisco: 'mar', ave: 'carne', 'carne-roja': 'carne' };
-const clase = cat => (cat ? CLASE[cat] || cat : null);
+export const clase = cat => (cat ? CLASE[cat] || cat : null);
 const esPescado = g => g.includes('pescado-blanco') || g.includes('pescado-azul') || g.includes('marisco');
 const esCarne = g => g.includes('ave') || g.includes('carne-roja');
 const BEBIDAS = ['leche-semi', 'leche-sin-lactosa', 'bebida-soja', 'bebida-avena', 'kefir'];
@@ -103,8 +105,9 @@ function prefsPantalla(S, menu) {
 }
 const rechazada = (id, gustos) => gustos[id] === 'rechazo' || gustos[id] === 'nogusta';
 
-// Candidatas de cada tipo de comida con estas preferencias.
-function candidatas(p) {
+// Candidatas de cada tipo de comida con estas preferencias (sin alérgenos, dieta, «no lo quiero», cuidados ni platos
+// rechazados: C-NUT-ALER-2, C-NUT-SEG-5/7, C-NUT-VAR-5). Son también los únicos platos que puede elegir la IA.
+export function candidatas(p) {
   const out = { desayuno: [], merienda: [], comida: [], cena: [] };
   for (const rec of RECETAS) {
     if (rechazada(rec.id, p.gustos)) continue;
@@ -409,6 +412,13 @@ function cuentaDia(d, p) {
 // ── Menú de la semana ──
 // ctx: { objetivo (de objetivosDiarios, ok), nutricion (S.nutricion o parecido), semana, semilla, anteriores: [idReceta],
 //        persona (opcional: el dueño, para que dos personas no tengan el mismo menú con la misma semilla) }
+// Las preferencias de un menú nuevo a partir de su contexto (lo mismo en montarSemana, racionarSemana y en lo que se
+// manda a la IA, propuesta.js).
+export function prefsDeCtx(ctx) {
+  const { menu: _viejo, ...nutSinMenu } = ctx.nutricion || {};
+  if (ctx.objetivo && Array.isArray(ctx.objetivo.cuidados)) delete nutSinMenu.lactancia;
+  return preferencias(nutSinMenu, ctx.objetivo);
+}
 export function montarSemana(ctx) {
   const obj = ctx.objetivo;
   if (!obj || !obj.ok) throw new Error('Faltan datos para calcular el objetivo del día');
@@ -416,9 +426,7 @@ export function montarSemana(ctx) {
   // viejo: al acabar el embarazo, el menú nuevo ya no lleva sus cuidados. `menu.seg` solo vale para consultar ese menú.
   // Con un objetivo de objetivosDiarios (con `cuidados`), la lactancia ya viene filtrada por el sexo: la marca suelta
   // de S.nutricion no se vuelve a sumar (un hombre con una lactancia de antes no lleva los cuidados del embarazo).
-  const { menu: _viejo, ...nutSinMenu } = ctx.nutricion || {};
-  if (Array.isArray(obj.cuidados)) delete nutSinMenu.lactancia;
-  const p = preferencias(nutSinMenu, obj);
+  const p = prefsDeCtx(ctx);
   const semana = ctx.semana || semanaISO();
   const semilla = Number.isInteger(ctx.semilla) ? ctx.semilla : 0;
   const rnd = azar(`${semana}|${semilla}|${ctx.persona || ''}`);
@@ -577,6 +585,80 @@ export function montarSemana(ctx) {
     objetivo: { kcal: obj.kcal, proteina: obj.proteina, grasa: obj.grasa, hidratos: obj.hidratos },
     seg: p.cuidados, dias,
   };
+  const avisos = avisosDe(menu, p, obj, usadas, cand);
+  if (avisos.length) menu.avisos = avisos;
+  return menu;
+}
+
+// ── Raciones de una semana con los platos ya elegidos (la IA, docs/nutricion.md C-NUT-IA-3) ──
+// `platos`: 7 × { comida: [idReceta…] } (en comida y cena, un plato único o primero y segundo, en ese orden). Pone
+// a cada comida su ración como montarSemana (apunta a lo que falta del día según el reparto, C-NUT-REP-2), con lo fijo
+// (café con leche y fruta de postre, C-NUT-MENU-2), y afina el día con los mismos complementos y topes (C-NUT-MENU-4):
+// el huevo duro y el pavo solo si no rompen las frecuencias de la semana. No elige ni cambia ningún plato: eso lo hace
+// quien llama (propuesta.js), que ya ha comprobado que todos son candidatos. Devuelve el menú con sus avisos.
+export function racionarSemana(ctx, platos) {
+  const obj = ctx.objetivo;
+  if (!obj || !obj.ok) throw new Error('Faltan datos para calcular el objetivo del día');
+  const p = prefsDeCtx(ctx);
+  const semana = ctx.semana || semanaISO();
+  const reparto = REPARTO[p.comidas];
+  const comidas = Object.keys(reparto);
+  const cand = candidatas(p);
+  const info = new Map();
+  for (const tt of Object.keys(cand)) for (const x of cand[tt]) info.set(x.rec.id, x);
+  const compl = complementosVale(p);
+  const bebida = compl.find(k => k.id === 'cafe-con-leche');
+  const postre = compl.find(k => k.id === 'fruta-postre');
+  const complAfinar = compl.filter(k => ['energia', 'proteina', 'fruta'].includes(k.tipo));
+  const maxProcesada = p.hipertension ? PROCESADA_HIPERTENSION : FRECUENCIA.procesada[1];
+  const t = tolerancia(obj);
+  const errorDia = errorCon((obj.tolerancia || {}).energia === 'suelo', (obj.tolerancia || {}).proteina === 'techo');
+  const total = { kcal: obj.kcal * (1 + centro(t.k)), p: obj.proteina * (1 + centro(t.p)) };
+  // Huevos y procesada de los platos de toda la semana (no dependen de la ración): los complementos se suman encima.
+  const esqueleto = { dias: platos.map(d => Object.fromEntries(comidas.map(c => [c, { platos: (d[c] || []).map(r => ({ r, f: 1 })), extras: [] }]))) };
+  const fr = resumenSemana(esqueleto, p).frecuencias;
+  let extrasHuevo = 0, extrasProc = 0;
+  const dias = [];
+  for (let d = 0; d < 7; d++) {
+    const dia = nuevoDia(comidas);
+    let hechoK = 0, hechoP = 0, repartoQueda = 1;
+    for (const c of comidas) {
+      const share = reparto[c];
+      const tk = Math.max(80, (total.kcal - hechoK) * share / repartoQueda);
+      const tp = Math.max(3, (total.p - hechoP) * share / repartoQueda);
+      repartoQueda -= share;
+      const op = (platos[d][c] || []).map(id => info.get(id));
+      if (!op.length || op.some(x => !x)) throw new Error('Plato que no es candidato: ' + c);
+      const fijos = [];
+      if (c === 'desayuno' && bebida && !op.some(x => x.bebida)) fijos.push({ c: bebida.id, k: 1 });
+      if (c === 'comida' && postre) fijos.push({ c: postre.id, k: 1 });
+      const fijo = fijos.reduce((s, x) => { const m = extra(x, p).macros; return { kcal: s.kcal + m.kcal, p: s.p + m.p }; }, { kcal: 0, p: 0 });
+      const a = ajustar(op, tk, tp, fijo, errorDia);
+      const cm = dia[c];
+      op.forEach((x, i) => cm.platos.push({ r: x.rec.id, f: a.fs[i] }));
+      cm.extras.push(...fijos);
+      const m = macrosComida(cm, p);
+      hechoK += m.kcal; hechoP += m.p;
+    }
+    const puede = (dd, id) => {
+      if (id === 'huevo-duro') return cuentaDia(dd, p).huevo === 0 && fr.huevo + extrasHuevo < FRECUENCIA.huevo[1];
+      if (id === 'pavo-lonchas') { const ya = Object.values(dd).reduce((s, cm) => s + cm.extras.filter(x => x.c === id).reduce((u, x) => u + x.k, 0), 0); return fr.procesada + extrasProc + ya < maxProcesada; }
+      return true;
+    };
+    const hecho = limpiarMarcas(afinar(dia, comidas, p, obj, complAfinar, puede));
+    for (const cm of Object.values(hecho)) for (const x of cm.extras) {
+      if (x.c === 'huevo-duro') extrasHuevo += x.k;
+      if (x.c === 'pavo-lonchas') extrasProc += x.k;
+    }
+    dias.push(hecho);
+  }
+  const menu = {
+    semana, creado: new Date().toISOString(), semilla: Number.isInteger(ctx.semilla) ? ctx.semilla : 0, comidas,
+    objetivo: { kcal: obj.kcal, proteina: obj.proteina, grasa: obj.grasa, hidratos: obj.hidratos },
+    seg: p.cuidados, dias,
+  };
+  const usadas = new Map();
+  for (const d of dias) for (const cm of Object.values(d)) for (const x of cm.platos) usadas.set(x.r, (usadas.get(x.r) || 0) + 1);
   const avisos = avisosDe(menu, p, obj, usadas, cand);
   if (avisos.length) menu.avisos = avisos;
   return menu;

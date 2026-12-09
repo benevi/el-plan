@@ -281,3 +281,28 @@ test('adaptador: un cuerpo de más de 6 MB → 413 sin llegar a la función', as
   const r = await aWeb(() => { throw new Error('no debería llegar'); }, peticionWeb({ tipo: 'application/octet-stream', cuerpo: Buffer.alloc(LIMITE_LECTURA + 1) }), contexto());
   assert.equal(r.status, 413);
 });
+
+// Nutrición, parte 3 (C-NUT-IA-4): el modo 'menu' va por el mismo camino en Netlify (fondo, tramos y cupo propio).
+test('menú de la semana en tramos: progreso de días y «fin» con el mismo menú que en Vercel; con el cupo agotado, 429', async () => {
+  const cands = ['desayuno', 'comida', 'merienda', 'cena'].map(c => ({ id: 'plato-' + c, n: 'Plato', c: [c], pl: 'unico', cat: null }));
+  const cuerpo = { modo: 'menu', menu: { comidas: ['desayuno', 'comida', 'merienda', 'cena'], sinCifras: true, estacion: 'invierno', recientes: [], candidatos: cands } };
+  const menu = { resumen: 'Semana sencilla.', dias: [1, 2, 3, 4, 5, 6, 7].map(dia => ({ dia, nota: '', comidas: cands.map(x => ({ comida: x.c[0], platos: [x.id, 'inventado'] })) })) };
+  ponerClienteIA(clienteEnVivo(escribe(JSON.stringify(menu), 10), Anthropic.APIUserAbortError));
+  const { todos } = await seguir(await pedir(cuerpo));
+  assert.equal(todos[0].modo, 'menu');
+  const prog = todos.filter(e => e.t === 'progreso');
+  assert.equal(prog.at(-1).dias, 7);
+  assert.equal(prog.at(-1).de, 7);
+  const fin = todos.at(-1);
+  assert.equal(fin.t, 'fin');
+  ponerClienteIA(clienteSimulado(() => mensaje(menu)));
+  const json = new Respuesta();
+  await vercel(peticion({ cuerpo }), json);
+  assert.deepEqual({ menu: fin.menu }, json.cuerpo);
+  assert.ok(!JSON.stringify(fin).includes('inventado'));
+  await Promise.all(fondos);
+  process.env.CUPO_IA_MENUS = '2';
+  const r = await pedir(cuerpo, { cabeceras: {} });
+  assert.equal(r.status, 429);
+  delete process.env.CUPO_IA_MENUS;
+});

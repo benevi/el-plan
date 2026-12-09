@@ -1,11 +1,13 @@
-// Entrenador IA de Pipos Fitness. Un solo punto con dos modos:
+// Entrenador IA de Pipos Fitness. Un solo punto con tres modos:
 //   modo 'sesion' → la sesión de hoy (calentamiento, rehabilitación, principal y vuelta a la calma) con su porqué.
 //   modo 'plan'   → el plan de la semana con los días que esa persona tiene esta semana.
+//   modo 'menu'   → el menú de comida de la semana (nutrición, parte 3; prompt, esquema y saneado en _menu.js, que
+//                   no comparte nada con el prompt del entrenador: este sigue sin hablar de comida, C-NUT-0-4).
 // El móvil manda el catálogo ya filtrado por seguridad; aquí solo se aceptan ids de ese catálogo.
 // El cuerpo llega ya saneado (lista blanca de claves y recortes, ver _comun.js).
 //
 // Dos formas de responder con el mismo resultado:
-//   · JSON (por defecto; scripts/casos-ia.mjs): 200 con { sesion } o { plan } al terminar, o el error con su estado.
+//   · JSON (por defecto; scripts/casos-ia.mjs): 200 con { sesion }, { plan } o { menu } al terminar, o el error con su estado.
 //   · En vivo (D6), si la petición trae «Accept: text/event-stream» (el móvil): los errores de la puerta y de
 //     los datos siguen siendo una respuesta normal (401, 400…); una vez aceptada, 200 en text/event-stream con
 //     una línea «data: {json}» por evento: {t:'inicio'}, {t:'progreso', fase, ejercicios, dias, de},
@@ -16,6 +18,7 @@
 // tope de la función en Vercel (maxDuration 300 s en vercel.json) se corta con un error claro (LIMITE_MS).
 import { gastarCupo, devolverCupo, vuelveCupo } from './_freno.js';
 import { comprobar, sanear, clienteIA, pedirJSON, cancelarAlCerrar, responderError, registrarError, errorPara, ErrorIA, categoria } from './_comun.js';
+import { sanearMenu, SISTEMA_MENU, SISTEMA_MENU_SIN_CIFRAS, esquemaMenu, mensajeMenu, limpiarMenu } from './_menu.js';
 
 export const INACTIVIDAD_IA_MS = 150_000; // el razonamiento no manda eventos (los «ping» no llegan al SDK)
 export const LATIDO_MS = 10_000;
@@ -238,12 +241,12 @@ function pruebasDe(req, modo) {
 // Cuenta solo sobre el trozo nuevo más una cola corta (lo que pudo quedar partido entre dos trozos), así
 // que el coste es lineal en lo que escribe Claude, no cuadrático.
 export function contador(modo, alCambiar) {
-  const patron = modo === 'plan' ? /"diaSemana"\s*:/g : /"rol"\s*:/g;
+  const patron = modo === 'plan' ? /"diaSemana"\s*:/g : modo === 'menu' ? /"dia"\s*:/g : /"rol"\s*:/g;
   const COLA = 24;
   let cola = '', n = 0, fase = 'pensando', ultimo = '';
   const cuenta = t => (t.match(patron) || []).length;
   const avisar = () => {
-    const p = { fase, ...(modo === 'plan' ? { dias: n } : { ejercicios: n }) };
+    const p = { fase, ...(modo === 'plan' || modo === 'menu' ? { dias: n } : { ejercicios: n }) };
     const clave = JSON.stringify(p);
     if (clave !== ultimo) { ultimo = clave; alCambiar(p); }
   };
@@ -283,6 +286,7 @@ export function limpiarIds(s, ids, idsTarea) {
 // preparar(): con el cuerpo ya comprobado (comprobar() de _comun.js), sanea, valida y gasta el cupo. Devuelve el
 // trabajo (solo datos, se puede guardar como JSON) o null si ya ha respondido (400 o 429).
 export async function preparar(req, res, crudo, inicio = Date.now()) {
+  if (crudo.modo === 'menu') return prepararMenu(req, res, crudo, inicio);
   const { cuerpo: body, catalogoDescartados } = sanear(crudo);
   const catalogo = body.catalogo;
   const ids = [...new Set(catalogo.map(e => e.id))];
@@ -312,6 +316,23 @@ export async function preparar(req, res, crudo, inicio = Date.now()) {
   return { inicio, modo, body, ids, idsTarea, pruebas, registro, de };
 }
 
+// El menú de la semana (_menu.js): su propio saneado (los candidatos son recetas, no ejercicios), su cupo y su registro.
+async function prepararMenu(req, res, crudo, inicio) {
+  const r = sanearMenu(crudo);
+  if (r.error) { res.status(400).json({ error: r.error }); return null; }
+  const pruebas = { activa: (req.headers || {})['x-pruebas'] === '1' };
+  if (!await gastarCupo('menu')) {
+    console.log(JSON.stringify({ entrenador: { modo: 'menu', resultado: 'cupo', ms: Date.now() - inicio } }));
+    res.status(429).json({ error: TOPE_DIARIO_MENU, vuelve: vuelveCupo() });
+    return null;
+  }
+  // Sin datos de la persona: cuántos candidatos, si va sin cifras y lo descartado.
+  const registro = { modo: 'menu', esfuerzo: 'medium', candidatos: r.menu.candidatos.length, sinCifras: r.menu.sinCifras, candidatosDescartados: r.descartados };
+  if (pruebas.activa) registro.pruebas = true;
+  return { inicio, modo: 'menu', body: { modo: 'menu', menu: r.menu }, ids: [], idsTarea: [], pruebas, registro, de: 7 };
+}
+export const TOPE_DIARIO_MENU = 'se ha llegado al tope diario de llamadas a la IA; hoy la app hace el menú con sus reglas';
+
 // Si la IA falla antes de responder (saturada, sin conexión, clave o saldo, o el móvil cancela), la llamada no
 // ha costado nada: se devuelve al cupo.
 export const SIN_COSTE = new Set(['sobrecarga', 'conexion', 'ritmo', 'clave', 'permiso', 'saldo', 'tope', 'cancelada']);
@@ -323,10 +344,21 @@ export const usoDe = (registro, inicio) => ({ modelo: registro.modelo, modeloPed
 // Los eventos de «progreso» que ve el móvil, a partir del stream de Claude.
 export const progresoDe = (t, enviar) => contador(t.modo, p => enviar({ t: 'progreso', ...p, ...(t.de ? { de: t.de } : {}) }));
 
-// ejecutar(): la llamada a Claude con un trabajo de preparar(). Resuelve { clave: 'sesion' | 'plan', valor } (ya sin
+// ejecutar(): la llamada a Claude con un trabajo de preparar(). Resuelve { clave: 'sesion' | 'plan' | 'menu', valor } (ya sin
 // ids de fuera del catálogo, apuntado en t.registro) o lanza el error de la IA.
 export async function ejecutar(t, { signal, alEvento, inactividadMs = tiempos.inactividad } = {}) {
   const { modo, body, ids, registro, pruebas } = t;
+  if (modo === 'menu') {
+    const menu = body.menu;
+    const valor = await pedirJSON(clienteIA(), {
+      sistema: menu.sinCifras ? SISTEMA_MENU_SIN_CIFRAS : SISTEMA_MENU,
+      usuario: mensajeMenu(menu),
+      esquema: esquemaMenu(), esfuerzo: registro.esfuerzo, maxTokens: 32000, signal, registro, alEvento, inactividadMs,
+    });
+    registro.descartados = limpiarMenu(valor, menu);
+    registro.resultado = 'ok';
+    return { clave: 'menu', valor };
+  }
   const idsTarea = new Set(t.idsTarea);
   const comun = { perfil: body.perfil, lesiones: body.lesiones || [], historial: body.historial || {}, analisis: body.analisis || {}, hoy: body.hoy, diaSemana: body.diaSemana, catalogo: body.catalogo };
   const comunPedir = { signal, registro, alEvento, inactividadMs };

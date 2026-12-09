@@ -18,6 +18,9 @@
 //   --repetir 3           cada caso varias veces (la IA no responde siempre igual)
 //   --salida informe.md   dónde escribir el informe (por defecto tests/ia/informes/informe-<fecha>.md, fuera de git)
 //   --pausa 2000          milisegundos entre llamadas (por defecto 1000)
+//   --menu                los casos del menú de la semana (nutrición, tests/ia/casos-menu.mjs, C-NUT-IA) en vez de
+//                         los del entrenador: el juez pasa cada respuesta por el validador único de la app
+//                         (propuesta.js) y mira los textos (con TCA, ni una cifra). Con --solo CM-01,CM-05.
 // El servidor solo hace caso a las cabeceras de pruebas con el código bueno, y solo con modelos y esfuerzos
 // de una lista cerrada (api/entrenador.js). Cada llamada cuesta dinero: unos céntimos por caso.
 import fs from 'node:fs';
@@ -25,6 +28,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { CASOS, prepararCaso, AHORA } from '../tests/ia/casos.mjs';
 import { juzgar } from '../tests/ia/juez.mjs';
+import { CASOS_MENU, prepararCasoMenu, juzgarMenu } from '../tests/ia/casos-menu.mjs';
 
 const RAIZ = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const fetchReal = globalThis.fetch; // los casos sustituyen fetch para capturar el cuerpo: se guarda el de verdad
@@ -34,11 +38,12 @@ const PRECIOS = { // dólares por millón de tokens (entrada, salida, lectura de
 const POR_DEFECTO = { modelo: 'claude-opus-5-5', esfuerzo: null }; // null: el que elige la app (medium, o low con plan de hoy)
 
 function opciones(argv) {
-  const o = { solo: null, comparar: false, modelo: null, esfuerzo: null, repetir: 1, salida: null, pausa: 1000 };
+  const o = { solo: null, comparar: false, modelo: null, esfuerzo: null, repetir: 1, salida: null, pausa: 1000, menu: false };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i], v = () => argv[++i];
     if (a === '--solo') o.solo = v().split(',').map(s => s.trim().toUpperCase());
     else if (a === '--comparar') o.comparar = true;
+    else if (a === '--menu') o.menu = true;
     else if (a === '--modelo') o.modelo = v();
     else if (a === '--esfuerzo') o.esfuerzo = v();
     else if (a === '--repetir') o.repetir = Math.max(1, +v() || 1);
@@ -105,6 +110,38 @@ async function ejecutar(caso, config, url, codigo) {
   const j = juzgar(prep, respuesta);
   const uso = r.datos.uso || null;
   return { ...base, juez: j, pasaValidador: j.validador.pasa, aprueba: j.aprueba, uso, ms: r.ms, msServidor: uso && uso.ms, coste: coste(uso), respuesta };
+}
+
+// Un caso del menú: { id, titulo, juez, pasaValidador, aprueba, error, uso, ms, coste, respuesta }.
+async function ejecutarMenu(caso, url, codigo) {
+  const prep = prepararCasoMenu(caso);
+  const base = { id: caso.id, titulo: caso.titulo, candidatos: prep.cuerpo.menu.candidatos.length };
+  const r = await llamar(url, codigo, prep.cuerpo, {});
+  if (!r.ok) return { ...base, pasaValidador: false, aprueba: false, error: r.error, ms: r.ms };
+  if (!r.datos || !r.datos.menu) return { ...base, pasaValidador: false, aprueba: false, error: 'respuesta sin menu', ms: r.ms };
+  const j = juzgarMenu(prep, r.datos.menu);
+  const uso = r.datos.uso || null;
+  return { ...base, juez: j, pasaValidador: j.pasaValidador, aprueba: j.aprueba, uso, ms: r.ms, coste: coste(uso), respuesta: r.datos.menu };
+}
+function informeMenu(filas, { url, inicio }) {
+  const L = ['# Casos de referencia del menú con la IA (C-NUT-IA)', ''];
+  L.push(`- Fecha: ${new Date(inicio).toISOString().slice(0, 16).replace('T', ' ')} UTC · semana de los casos 2026-W50`);
+  L.push(`- Endpoint: ${new URL(url).host}`);
+  L.push('- Aprueba: el validador de la app acepta el menú de la IA, cambia como mucho 2 huecos y ningún texto dice lo que no debe (con TCA, ninguna cifra).', '');
+  L.push('| Caso | Resultado | Validador | Huecos cambiados | Seguridad | Notas quitadas | Tiempo | Tokens (entrada/salida) | Coste |');
+  L.push('|---|---|---|---|---|---|---|---|---|');
+  for (const f of filas) {
+    const j = f.juez;
+    L.push(`| ${f.id} ${celda(f.titulo)} | ${f.error ? `**error**: ${celda(f.error)}` : f.aprueba ? 'aprobado' : '**suspenso**'} | ${j ? (j.pasaValidador ? 'pasa' : `**no pasa**: ${celda(j.motivo)}`) : '—'} | ${j ? j.cambiados : '—'} | ${j ? (j.seguridad.length ? `**${j.seguridad.length}**` : 'bien') : '—'} | ${j ? j.notasQuitadas : '—'} | ${ms(f.ms)} | ${f.uso ? `${f.uso.entrada}/${f.uso.salida}` : '—'} | ${f.coste ? dolares(f.coste) : '—'} |`);
+  }
+  const det = filas.filter(f => f.juez && (f.juez.seguridad.length || f.juez.avisos.length));
+  if (det.length) {
+    L.push('', '## Detalle', '');
+    for (const f of det) L.push(`### ${f.id}`, '', ...f.juez.seguridad.map(t => `- Seguridad: ${t}`), ...f.juez.avisos.map(t => `- Aviso: ${t}`), '');
+  }
+  const n = filas.length, ok = filas.filter(f => f.aprueba).length;
+  L.push('', `Aprobados: ${ok}/${n} · coste total ${dolares(filas.reduce((t, f) => t + (f.coste || 0), 0))}. Las respuestas completas (resumen, notas y platos) están en el JSON que acompaña a este informe, para la revisión humana.`);
+  return L.join('\n') + '\n';
 }
 
 const nombreConfig = c => `${(c.modelo || POR_DEFECTO.modelo).replace('claude-', '')} · ${c.esfuerzo || 'el de la app'}`;
@@ -182,6 +219,27 @@ async function main() {
   }
   url = url.replace(/\/+$/, '');
   if (!/\/api\/entrenador$/.test(url)) url += '/api/entrenador';
+  if (o.menu) {
+    const casosMenu = CASOS_MENU.filter(c => !o.solo || o.solo.includes(c.id));
+    if (!casosMenu.length) { console.error('Ningún caso del menú con esos ids.'); process.exit(2); }
+    const inicio = performance.timeOrigin + performance.now(), filas = [];
+    for (const caso of casosMenu) {
+      for (let rep = 0; rep < o.repetir; rep++) {
+        process.stdout.write(`${caso.id}${o.repetir > 1 ? ` · ${rep + 1}` : ''} … `);
+        const f = await ejecutarMenu(caso, url, codigo);
+        filas.push(f);
+        console.log(f.error ? `error: ${f.error}` : `${f.aprueba ? 'aprobado' : 'SUSPENSO'} · validador ${f.pasaValidador ? 'pasa' : 'NO PASA'} · ${f.juez.cambiados} cambiados · ${ms(f.ms)}`);
+        await espera(o.pausa);
+      }
+    }
+    const salida = path.resolve(o.salida || path.join(RAIZ, 'tests/ia/informes', `menu-${new Date(inicio).toISOString().slice(0, 16).replace(/[T:]/g, '-')}.md`));
+    fs.mkdirSync(path.dirname(salida), { recursive: true });
+    fs.writeFileSync(salida, informeMenu(filas, { url, inicio }));
+    fs.writeFileSync(salida.replace(/\.md$/, '') + '.json', JSON.stringify(filas, null, 1));
+    console.log(`\nMenú: ${filas.filter(f => f.aprueba).length}/${filas.length} aprobados · informe: ${salida}`);
+    process.exitCode = filas.every(f => f.aprueba) ? 0 : 1;
+    return;
+  }
   const casos = CASOS.filter(c => !o.solo || o.solo.includes(c.id));
   if (!casos.length) { console.error('Ningún caso con esos ids.'); process.exit(2); }
   const configs = o.comparar
