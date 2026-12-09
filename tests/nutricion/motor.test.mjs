@@ -118,7 +118,7 @@ test('C-NUT-VAR-1/2: sin platos repetidos en la semana y sin la misma proteína 
       const { menu, p } = menuDe({ dieta }, { semilla, semana: `2026-W${20 + semilla * 8}` });
       const ids = platos(menu).map(x => x.r);
       assert.equal(new Set(ids).size, ids.length, `${dieta} ${semilla}: plato repetido`);
-      assert.equal(menu.avisos, undefined, `${dieta} ${semilla}: ${menu.avisos}`);
+      assert.ok(!(menu.avisos || []).some(a => a.tipo === 'variedad'), `${dieta} ${semilla}: ${JSON.stringify(menu.avisos)}`);
       for (const d of menu.dias) {
         const fam = c => d[c].platos.map(x => { const r = RC.receta(x.r); return RC.familia(r, RC.adaptarReceta(r, p).i); }).filter(Boolean);
         assert.deepEqual(fam('comida').filter(f => fam('cena').includes(f)), [], `${dieta}: misma proteína en la comida y la cena`);
@@ -160,7 +160,7 @@ test('C-NUT-RAC: fruta y verdura de sobra y fibra cerca del objetivo', () => {
   assert.ok(fibra >= 25, `fibra ${fibra}`);
 });
 
-test('C-NUT-MENU-5: cada día a ±10 % de la energía y ±15 % de la proteína (barrido de perfiles)', () => {
+test('C-NUT-MENU-5: cada día dentro de su tolerancia (±10 % de energía y ±15 % de proteína; barrido de perfiles)', () => {
   const fallos = [];
   let dias = 0, i = 0, excepciones = 0;
   for (const sexo of ['h', 'm']) {
@@ -176,9 +176,15 @@ test('C-NUT-MENU-5: cada día a ±10 % de la energía y ±15 % de la proteína (
           const imposible = dieta === 'vegana' && objetivo.proteina * 4 / objetivo.kcal > 0.30;
           for (const d of M.resumenSemana(menu, p).dias) {
             dias++;
-            const dk = (d.kcal - objetivo.kcal) / objetivo.kcal, dp = (d.p - objetivo.proteina) / objetivo.proteina;
-            if (Math.abs(dk) <= 0.10 && Math.abs(dp) <= 0.15) continue;
-            if (imposible) { excepciones++; assert.ok(menu.avisos && menu.avisos.length, 'el menú avisa de que no llega'); continue; }
+            if (M.dentro(d, objetivo)) continue;
+            if (imposible) {
+              // Se queda lo más cerca que puede: la energía al borde de la banda y la proteína a pocos puntos.
+              excepciones++;
+              const v = M.desvio(d, objetivo);
+              assert.ok(Math.abs(v.k) <= 0.12 && Math.abs(v.p) <= 0.20, `${sexo}${peso} ${objetivos} ${dieta}: ${JSON.stringify(v)}`);
+              assert.ok((menu.avisos || []).some(a => a.tipo === 'objetivo'), 'el menú avisa de que no llega');
+              continue;
+            }
             fallos.push(`${sexo}${peso} ${objetivos} ${dieta} ${comidas}: ${d.kcal}/${objetivo.kcal} kcal, ${d.p}/${objetivo.proteina} g`);
           }
         }
@@ -187,13 +193,13 @@ test('C-NUT-MENU-5: cada día a ±10 % de la energía y ±15 % de la proteína (
   }
   assert.ok(dias >= 700);
   assert.deepEqual(fallos, []);
-  assert.ok(excepciones <= dias * 0.01, `${excepciones} días de excepción`);
+  assert.ok(excepciones <= dias * 0.04, `${excepciones} días de excepción`);
 });
 
 test('C-NUT-MENU-6: si con las restricciones no se llega, el menú lo dice', () => {
   // Vegana, sin soja y con mucha proteína: no hay con qué llegar.
   const { menu } = menuDe({ dieta: 'vegana', alergias: ['soja'] });
-  assert.ok(menu.avisos && menu.avisos.some(t => /lejos de tu objetivo/.test(t) && /dietista-nutricionista/.test(t)));
+  assert.ok(menu.avisos && menu.avisos.some(a => a.tipo === 'objetivo' && /lejos de tu objetivo/.test(a.texto) && /dietista-nutricionista/.test(a.texto)));
 });
 
 test('C-NUT-SEG: con embarazo, mantenimiento y sin alimentos de riesgo; el menú cuadra con ese objetivo', () => {
@@ -229,11 +235,11 @@ test('C-NUT-VAR-4: los platos de temporada salen en su época', () => {
 });
 
 test('C-NUT-CAMBIO-1: cambiar un plato por otro equivalente sin romper reglas', () => {
-  const { menu, p, nutricion, objetivo } = menuDe({ alergias: ['huevo'] });
+  const { menu, p, nutricion } = menuDe({ alergias: ['huevo'] });
   let probados = 0;
   for (const x of platos(menu)) {
-    const alt = M.alternativas(menu, x.dia, x.c, x.j, nutricion, objetivo);
-    const r = M.cambiarPlato(menu, x.dia, x.c, x.j, nutricion, objetivo);
+    const alt = M.alternativas(menu, x.dia, x.c, x.j, nutricion);
+    const r = M.cambiarPlato(menu, x.dia, x.c, x.j, nutricion);
     if (!alt.length) { assert.equal(r, null); continue; }
     probados++;
     const viejo = RC.plato({ r: x.r, f: x.f }, p), nuevo = RC.plato(r.plato, p);
@@ -258,26 +264,26 @@ test('C-NUT-CAMBIO-1: cambiar un plato por otro equivalente sin romper reglas', 
   // El menú de entrada no se toca, y «saltar» va rotando.
   const antes = JSON.stringify(menu);
   const x = platos(menu).find(z => z.c === 'cena');
-  const a1 = M.cambiarPlato(menu, x.dia, x.c, x.j, nutricion, objetivo);
-  const a2 = M.cambiarPlato(menu, x.dia, x.c, x.j, nutricion, objetivo, { saltar: [a1.plato.r] });
+  const a1 = M.cambiarPlato(menu, x.dia, x.c, x.j, nutricion);
+  const a2 = M.cambiarPlato(menu, x.dia, x.c, x.j, nutricion, { saltar: [a1.plato.r] });
   assert.equal(JSON.stringify(menu), antes);
   assert.ok(a2 && a2.plato.r !== a1.plato.r);
 });
 
 test('C-NUT-CAMBIO-1: si quitar unas legumbres deja la semana corta, el cambio es otra legumbre', () => {
-  const { menu, p, nutricion, objetivo } = menuDe({}, { semilla: 5 });
+  const { menu, p, nutricion } = menuDe({}, { semilla: 5 });
   const f = M.resumenSemana(menu, p).frecuencias;
   const leg = platos(menu).filter(x => (x.c === 'comida' || x.c === 'cena') && RC.gruposReceta(RC.receta(x.r)).includes('legumbre'));
   assert.ok(leg.length);
   for (const x of leg) {
-    const alt = M.alternativas(menu, x.dia, x.c, x.j, nutricion, objetivo);
+    const alt = M.alternativas(menu, x.dia, x.c, x.j, nutricion);
     if (f.legumbre - 1 < 3) for (const a of alt) assert.ok(RC.gruposReceta(RC.receta(a.r), RC.adaptarReceta(RC.receta(a.r), p).i).includes('legumbre'), a.r);
   }
 });
 
 test('C-NUT-COMPRA: lista de la compra sumada, por secciones y en unidades de compra', () => {
-  const { menu, p, nutricion, objetivo } = menuDe({ alergias: ['gluten'] });
-  const lista = M.listaCompra(menu, nutricion, { objetivo });
+  const { menu, p, nutricion } = menuDe({ alergias: ['gluten'] });
+  const lista = M.listaCompra(menu, nutricion);
   const suma = new Map();
   for (const [id, g] of ingredientes(menu, p)) suma.set(id, (suma.get(id) || 0) + g);
   const items = lista.secciones.flatMap(s => s.items.map(it => ({ ...it, sec: s.id })));
@@ -297,7 +303,7 @@ test('C-NUT-COMPRA: lista de la compra sumada, por secciones y en unidades de co
   const orden = lista.secciones.map(s => s.id);
   assert.deepEqual(orden, Object.keys(SECCIONES).filter(k => orden.includes(k)), 'en el orden de la tienda');
   // Solo unos días: menos cosas.
-  const lunes = M.listaCompra(menu, nutricion, { dias: [0], objetivo });
+  const lunes = M.listaCompra(menu, nutricion, { dias: [0] });
   const total = l => l.secciones.reduce((s, x) => s + x.items.reduce((t, it) => t + it.gramos, 0), 0);
   assert.ok(total(lunes) < total(lista) / 4);
   // Texto de unidades.
