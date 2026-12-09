@@ -208,14 +208,19 @@ function tolerancia(obj) {
 export function desvio(r, obj) { return { k: (r.kcal - obj.kcal) / obj.kcal, p: (r.p - obj.proteina) / obj.proteina }; }
 const fueraDe = (x, [lo, hi]) => Math.max(0, lo - x, x - hi);
 // ¿Está el día dentro? (con un margen de redondeo de medio punto)
-// Límites duros (C-NUT-SEG-8): con suelo de energía, nunca por debajo del −10 % ni de 25 kcal/kg del peso de
-// referencia (KDOQI 2020: 25-35 kcal/kg); con techo de proteína (riñón), nunca por encima de 1,0 g/kg; con el
-// mínimo de proteína, nunca por encima de su tope.
+// Límites duros (C-NUT-SEG-8 y C-NUT-MENU-5). Con el riñón (techo de proteína): la energía nunca por debajo del −10 %
+// ni de 25 kcal/kg del peso de referencia (KDOQI 2020: 25-35 kcal/kg) y la proteína nunca por encima de 1,0 g/kg.
+// En los demás casos de seguridad (suelo de energía sin riñón: menores, TCA, IMC bajo, embarazo, lactancia…) el
+// suelo duro es el 0 % y el tope del mínimo de proteína pesa solo de forma blanda: nunca se baja la energía por él.
+// Sin suelo de energía, el tope del mínimo de proteína sí es duro.
 export function limitesDuros(obj) {
   const tol = obj.tolerancia || {};
-  const sueloK = tol.energia === 'suelo' ? Math.min(0, Math.max(-0.10, obj.pesoRef > 0 ? 25 * obj.pesoRef / obj.kcal - 1 : -0.10)) : -Infinity;
-  const techoP = tol.proteina === 'techo' && obj.pesoRef > 0 ? 1.0 * obj.pesoRef / obj.proteina - 1
-    : tol.proteina === 'minimo' ? tolerancia(obj).p[1] : Infinity; // con el mínimo, su tope (≤ 1,6 g/kg o 20 % de la energía)
+  const renal = tol.proteina === 'techo', suelo = tol.energia === 'suelo';
+  const sueloK = !suelo ? -Infinity
+    : renal ? Math.min(0, Math.max(-0.10, obj.pesoRef > 0 ? 25 * obj.pesoRef / obj.kcal - 1 : -0.10))
+      : 0;
+  const techoP = renal && obj.pesoRef > 0 ? 1.0 * obj.pesoRef / obj.proteina - 1
+    : tol.proteina === 'minimo' && !suelo ? tolerancia(obj).p[1] : Infinity; // el mínimo: su tope (≤ 1,6 g/kg o 20 % de la energía)
   return { sueloK, techoP };
 }
 export function dentro(r, obj) { const v = desvio(r, obj), t = tolerancia(obj); return fueraDe(v.k, t.k) <= 0.005 && fueraDe(v.p, t.p) <= 0.005; }
@@ -280,7 +285,7 @@ export function resumenDia(dia, p) {
 // Complementos que no se repiten en el mismo día (como mucho esas unidades al día). Con el riñón hay más margen
 // para la energía sin proteína (aceite y pan con aceite), y caben más complementos por comida (C-NUT-SEG-8).
 const POR_DIA = { 'medio-aguacate': 1, 'frutos-secos': 1, 'huevo-duro': 1, 'tortilla-claras': 1, 'aceite-extra': 2 };
-const POR_DIA_RENAL = { ...POR_DIA, 'aceite-extra': 4, 'pan-aceite': 3 };
+const POR_DIA_RENAL = { ...POR_DIA, 'aceite-extra': 5, 'pan-aceite': 4, 'manzana-pera': 1, mermelada: 2 };
 const MAX_RENAL = { 'aceite-extra': 2 };
 export const FACTOR_MIN_RENAL = 0.3;
 
@@ -299,12 +304,14 @@ function afinar(dia, comidas, p, obj, compl, puede) {
   const tol = obj.tolerancia || {};
   const { sueloK, techoP } = limitesDuros(obj);
   const duroK = dk => (tol.energia === 'suelo' ? Math.max(0, t.k[0] - dk) : 0);
-  const blandoP = dp => (tol.proteina === 'techo' ? Math.max(0, dp - t.p[1]) : 0);
+  // Techo blando de proteína: el del riñón y, con suelo de energía, el tope del mínimo (que no es duro: C-NUT-MENU-5).
+  const pesoBlando = tol.proteina === 'techo' ? 5 : tol.proteina === 'minimo' && tol.energia === 'suelo' ? 60 : 0;
+  const blandoP = dp => (pesoBlando ? Math.max(0, dp - t.p[1]) : 0);
   // Por debajo del suelo duro de energía o por encima del techo duro de proteína pesa muchísimo; la energía manda.
   const roto = (dk, dp) => 400 * Math.max(0, sueloK - dk) + 100 * Math.max(0, dp - techoP);
   const E = (k, pr, añadidos) => {
     const dk = (k - tk) / tk, dp = (pr - tp) / tp;
-    return fueraDe(dk, bk) ** 2 + fueraDe(dp, bp) ** 2 + 4 * (fueraDe(dk, t.k) + fueraDe(dp, t.p)) + 20 * duroK(dk) + 5 * blandoP(dp) + roto(dk, dp)
+    return fueraDe(dk, bk) ** 2 + fueraDe(dp, bp) ** 2 + 4 * (fueraDe(dk, t.k) + fueraDe(dp, t.p)) + 20 * duroK(dk) + pesoBlando * blandoP(dp) + roto(dk, dp)
       + 0.05 * ((dk - ck) ** 2 + (dp - cp) ** 2)
       + 0.00002 * añadidos;
   };
@@ -407,7 +414,10 @@ export function montarSemana(ctx) {
   if (!obj || !obj.ok) throw new Error('Faltan datos para calcular el objetivo del día');
   // Los cuidados de un menú nuevo salen del objetivo (del estado actual, cuidadosDe), nunca de la marca `seg` del menú
   // viejo: al acabar el embarazo, el menú nuevo ya no lleva sus cuidados. `menu.seg` solo vale para consultar ese menú.
+  // Con un objetivo de objetivosDiarios (con `cuidados`), la lactancia ya viene filtrada por el sexo: la marca suelta
+  // de S.nutricion no se vuelve a sumar (un hombre con una lactancia de antes no lleva los cuidados del embarazo).
   const { menu: _viejo, ...nutSinMenu } = ctx.nutricion || {};
+  if (Array.isArray(obj.cuidados)) delete nutSinMenu.lactancia;
   const p = preferencias(nutSinMenu, obj);
   const semana = ctx.semana || semanaISO();
   const semilla = Number.isInteger(ctx.semilla) ? ctx.semilla : 0;
@@ -580,15 +590,23 @@ function avisosDe(menu, p, obj, usadas, cand) {
   if (p.cuidados.includes('hipertension')) avisos.push({ tipo: 'seguridad', texto: 'Con la tensión alta, el menú no lleva curados, ahumados ni salsa de soja y pone fiambre como mucho una vez a la semana. Cocina con poca sal y pregunta a tu médico si tienes dudas.' });
   const fuera = menu.dias.filter(dd => !dentro(resumenDia(dd, p), obj)).length;
   if (fuera && p.renal) {
-    // C-NUT-SEG-8: lo que no cuadra lo causa el riñón (mucha energía y poca proteína), no las preferencias.
+    // C-NUT-SEG-8: lo que no cuadra lo causa el riñón (mucha energía y poca proteína), no las preferencias. La causa
+    // que se nombra es la de verdad: el peso bajo, el entreno (4 días o más) o, si no, ninguna en concreto.
+    const causa = obj.imc > 0 && obj.imc < 18.5 ? 'Con tu riñón y tu peso bajo' : obj.factor >= 1.55 ? 'Con tu riñón y tanto entreno' : 'Con tu riñón';
     avisos.push({ tipo: 'seguridad', texto: obj.ocultarCifras
-      ? 'Con tu riñón y tanto entreno, este menú no cubre del todo lo que necesitas: consúltalo con tu nefrólogo o tu dietista-nutricionista.'
-      : 'Con tu riñón y tanto entreno, el menú no puede cubrir tu energía sin pasarse de proteína: consúltalo con tu nefrólogo o tu dietista-nutricionista.' });
+      ? `${causa}, este menú no cubre del todo lo que necesitas: consúltalo con tu nefrólogo o tu dietista-nutricionista.`
+      : `${causa}, el menú no puede cubrir tu energía sin pasarse de proteína: consúltalo con tu nefrólogo o tu dietista-nutricionista.` });
   } else if (fuera) {
     const cuantos = fuera === 1 ? 'un día queda' : `${fuera} días quedan`;
+    // Solo se culpa a las preferencias si las hay (dieta, alergias, sin lactosa, «no lo quiero» o rechazos).
+    const hayPrefs = p.dieta !== 'omnivora' || p.sinLactosa || p.alergias.length > 0 || p.evitar.length > 0
+      || Object.values(p.gustos).some(g => g === 'rechazo' || g === 'nogusta');
+    // Con TCA no se habla de energía ni de proteína (C-NUT-SEG-4).
+    const con = hayPrefs ? 'Con tus preferencias y alergias, ' : obj.ocultarCifras ? 'Esta semana, '
+      : (obj.tolerancia || {}).energia === 'suelo' ? 'Para cubrir tu energía sin pasarte de proteína, ' : 'Con los platos disponibles, ';
     avisos.push({ tipo: 'objetivo', texto: obj.ocultarCifras
-      ? `Con tus preferencias y alergias, ${cuantos} menos equilibrado${fuera === 1 ? '' : 's'} de lo previsto: tómalo como orientación y, si puedes, consúltalo con un dietista-nutricionista.`
-      : `Con tus preferencias y alergias, ${cuantos} lejos de tu objetivo de energía o de proteína: tómalo como orientación y, si puedes, consúltalo con un dietista-nutricionista.` });
+      ? `${con}${cuantos} menos equilibrado${fuera === 1 ? '' : 's'} de lo previsto: tómalo como orientación y, si puedes, consúltalo con un dietista-nutricionista.`
+      : `${con}${cuantos} lejos de tu objetivo de energía o de proteína: tómalo como orientación y, si puedes, consúltalo con un dietista-nutricionista.` });
   }
   // Frecuencias que no se pudieron cumplir con lo permitido (p. ej. alergia a crustáceos y pocos pescados).
   const f = resumenSemana(menu, p).frecuencias;

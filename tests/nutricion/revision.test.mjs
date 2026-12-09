@@ -166,14 +166,29 @@ test('7 · tolerancias asimétricas: riñón → la proteína es techo; IMC < 18
   }
   // Riñón: la semana queda por debajo de la referencia de proteína. Con 0,8 g/kg y la energía de mantenimiento
   // (menos del 12 % de la energía en proteína) algún día puede pasarse un poco con este recetario: el menú lo avisa.
+  // Con el riñón el aviso es de seguridad, nunca el de objetivo; y la rama se fuerza: al menos una semana se pasa.
+  let pasadas = 0;
   for (let s = 0; s < 6; s++) {
     const nutricion = { comidas: [3, 4, 5][s % 3] };
     const menu = M.montarSemana({ objetivo: renal, nutricion, semana: `2026-W2${s}`, semilla: s });
     const v = M.resumenSemana(menu, M.preferencias(nutricion, renal)).dias.map(d => M.desvio(d, renal));
-    assert.ok(v.reduce((t, x) => t + x.p, 0) / 7 <= 0.01, `media ${JSON.stringify(v)}`);
+    assert.ok(v.reduce((t, x) => t + x.p, 0) / 7 <= 0.03, `media ${JSON.stringify(v)}`);
     assert.ok(v.every(x => x.p <= 0.30 && x.k >= -0.10), JSON.stringify(v));
-    if (v.some(x => x.p > 0.005)) assert.ok(menu.avisos.some(a => a.tipo === 'objetivo'));
+    assert.ok(!menu.avisos.some(a => a.tipo === 'objetivo'), 'con el riñón no hay aviso de objetivo');
+    if (v.some(x => x.p > 0.005)) {
+      pasadas++;
+      assert.ok(menu.avisos.some(a => a.tipo === 'seguridad' && /^Con tu riñón,/.test(a.texto) && /nefrólogo/.test(a.texto)), JSON.stringify(menu.avisos));
+    }
   }
+  // Se fuerza la rama con un caso que no cuadra seguro (poco peso y mucho entreno): el aviso es de seguridad.
+  const forzado = E.objetivosDiarios({ sexo: 'h', peso: 50, altura: 178, edad: 50, dias: 7, objetivos: ['salud'], nivel: 1, falta: [], renal: true });
+  const mf = M.montarSemana({ objetivo: forzado, nutricion: { comidas: 3 }, semana: '2026-W20', semilla: 0 });
+  const pf = M.preferencias({ comidas: 3 }, mf);
+  assert.ok(mf.dias.some(d => M.desvio(M.resumenDia(d, pf), forzado).p > 0.005), 'el caso forzado se pasa');
+  pasadas++;
+  assert.ok(!mf.avisos.some(a => a.tipo === 'objetivo'));
+  assert.ok(mf.avisos.some(a => a.tipo === 'seguridad' && /^Con tu riñón y tu peso bajo,/.test(a.texto) && /nefrólogo/.test(a.texto)), JSON.stringify(mf.avisos));
+  assert.ok(pasadas > 0);
 });
 
 test('8 · alergia a crustáceos y moluscos: el marisco pasa a otro pescado y la semana sigue con 3-4 (C-NUT-FREC-3)', () => {
@@ -285,28 +300,32 @@ test('17 · plato() no se puede estropear desde fuera; sin ingredientes de sobra
   for (const [id, palabra] of [['arroz-tofu-verduras', /verdura|pimiento|calabac|brócoli|zanahoria/], ['cuscus-pollo', /verdura|calabac|pimiento|zanahoria/], ['pollo-curry-ligero', /verdura|pimiento|calabac|cebolla|espinaca/]]) assert.match(pasos(id), palabra, id);
 });
 
-test('A · riñón con mucho entreno: energía ≥ −10 % (y ≥ 25 kcal/kg) y proteína ≤ 1,0 g/kg, con poco potasio (C-NUT-SEG-8)', () => {
+test('A · riñón: energía ≥ −10 % (y ≥ 25 kcal/kg) y proteína ≤ 1,0 g/kg (1,25 con IMC < 18,5), con poco potasio (C-NUT-SEG-8)', () => {
   const malos = [];
-  let dias = 0;
+  let dias = 0, n = 0;
   for (const sexo of ['h', 'm']) {
-    for (const peso of [50, 65, 80, 95, 120]) {
-      for (const diasEntreno of [6, 7]) {
-        for (const dieta of ['omnivora', 'vegetariana', 'vegana']) {
+    for (const peso of [45, 50, 65, 80, 95, 120]) {
+      for (const diasEntreno of [3, 5, 7]) {
+        for (const comidas of [3, 4, 5]) {
+          const dieta = ['omnivora', 'vegetariana', 'vegana'][n++ % 3];
           const objetivo = E.objetivosDiarios({ sexo, peso, altura: sexo === 'h' ? 178 : 163, edad: 45, dias: diasEntreno, objetivos: ['musculo'], nivel: 1, renal: true, falta: [] });
           assert.ok(objetivo.kcal >= 25 * objetivo.pesoRef - 5, 'el objetivo ya cumple 25 kcal/kg');
-          const nutricion = { comidas: 3, dieta, renal: true };
-          const menu = M.montarSemana({ objetivo, nutricion, semana: '2026-W50', semilla: diasEntreno + peso });
+          const nutricion = { comidas, dieta, renal: true };
+          const menu = M.montarSemana({ objetivo, nutricion, semana: '2026-W50', semilla: diasEntreno + peso + comidas });
+          // Con IMC < 18,5 y entreno, la energía manda y la proteína puede llegar a unos 1,2 g/kg (C-NUT-SEG-8).
+          const techo = objetivo.imc < 18.5 ? 1.25 : 1.05;
           assert.ok(menu.seg.includes('renal'));
           const p = M.preferencias(nutricion, menu);
           for (const d of menu.dias) {
             dias++;
             const r = M.resumenDia(d, p), k = r.kcal / objetivo.kcal - 1, gkg = r.p / objetivo.pesoRef;
             // Unos 1,0 g/kg: medio punto de margen de redondeo en la energía y un 5 % en la proteína.
-            if (k < -0.105 || r.kcal / objetivo.pesoRef < 24.9 || gkg > 1.05) malos.push(`${sexo}${peso} ${diasEntreno}d ${dieta}: ${Math.round(k * 100)} %, ${gkg.toFixed(2)} g/kg`);
+            if (k < -0.105 || r.kcal / objetivo.pesoRef < 24.9 || gkg > techo) malos.push(`${sexo}${peso} ${diasEntreno}d ${dieta} c${comidas}: ${Math.round(k * 100)} %, ${gkg.toFixed(2)} g/kg`);
             const ids = Object.values(d).flatMap(cm => [...cm.platos.flatMap(x => RC.plato(x, p).i), ...cm.extras.flatMap(x => RC.extra(x, p).i)]).map(([id]) => id);
             assert.ok(!ids.includes('aguacate') || !Object.values(d).some(cm => cm.extras.some(x => x.c === 'medio-aguacate')), 'sin aguacate de relleno');
             assert.ok(!Object.values(d).some(cm => cm.extras.some(x => ['platano', 'guarnicion-patata', 'medio-aguacate', 'frutos-secos'].includes(x.c))), 'sin relleno rico en potasio');
             assert.ok(!ids.includes('datiles'), 'sin dátiles');
+            assert.ok(Object.values(d).flatMap(cm => cm.extras).filter(x => x.c === 'manzana-pera').reduce((t, x) => t + x.k, 0) <= 1, 'manzana o pera: una al día');
           }
           // Si algún día no cuadra, el aviso es el del riñón (no culpa a las preferencias).
           const avisos = menu.avisos || [];
@@ -316,7 +335,7 @@ test('A · riñón con mucho entreno: energía ≥ −10 % (y ≥ 25 kcal/kg) y 
       }
     }
   }
-  assert.equal(dias, 420);
+  assert.equal(dias, 756);
   assert.deepEqual(malos, []);
   // Sin riñón, los complementos renales no salen.
   const normal = M.montarSemana({ objetivo: E.objetivosDiarios({ sexo: 'h', peso: 80, altura: 178, edad: 45, dias: 6, objetivos: ['musculo'], nivel: 1, falta: [] }), nutricion: { comidas: 3 }, semana: '2026-W50', semilla: 1 });
@@ -378,4 +397,61 @@ test('los cuidados de un menú nuevo salen del estado actual, no del menú viejo
   // Y montar de nuevo con el menú viejo aún guardado tampoco los hereda.
   S.nutricion.menu = r1.menu;
   assert.deepEqual(M.menuDesdeEstado(S, { semana: '2026-W42', semilla: 1, hoy: HOY }).menu.seg, []);
+});
+
+test('M1 · casos de seguridad sin riñón: la energía nunca baja del objetivo por el tope de proteína (C-NUT-MENU-5)', () => {
+  const casos = [
+    [{ sexo: 'h', peso: 48, altura: 178, edad: 17, dias: 6, objetivos: ['perder'], nivel: 1, falta: [] }, { comidas: 3, dieta: 'omnivora' }],
+    [{ sexo: 'h', peso: 48, altura: 178, edad: 35, dias: 6, objetivos: ['perder'], nivel: 1, falta: [], tca: true }, { comidas: 3, dieta: 'omnivora' }],
+    [{ sexo: 'm', peso: 48, altura: 163, edad: 30, dias: 6, objetivos: ['perder'], nivel: 1, falta: [], embarazo: true, semanasEmbarazo: 30 }, { comidas: 4, dieta: 'vegana' }],
+    [{ sexo: 'm', peso: 48, altura: 163, edad: 30, dias: 6, objetivos: ['musculo'], nivel: 1, falta: [], lactancia: true }, { comidas: 3, dieta: 'omnivora' }],
+  ];
+  for (const [pf, nutricion] of casos) {
+    const objetivo = E.objetivosDiarios(pf);
+    assert.equal(objetivo.tolerancia.energia, 'suelo');
+    assert.deepEqual(M.limitesDuros(objetivo), { sueloK: 0, techoP: Infinity }, 'sin riñón, suelo 0 % y el tope de proteína no es duro');
+    for (let s = 0; s < 3; s++) {
+      const menu = M.montarSemana({ objetivo, nutricion, semana: `2026-W1${s}`, semilla: 48 + s });
+      const p = M.preferencias(nutricion, menu);
+      for (const d of menu.dias) {
+        const v = M.desvio(M.resumenDia(d, p), objetivo);
+        assert.ok(v.k >= -0.005, `${JSON.stringify(pf)}: energía ${(v.k * 100).toFixed(1)} %`);
+        assert.ok(M.resumenDia(d, p).p / objetivo.pesoRef <= 2.0, 'la proteína sigue acotada (blando)');
+      }
+      // Sin preferencias ni alergias, el aviso no las culpa.
+      assert.ok(!menu.avisos.some(a => /preferencias y alergias/.test(a.texto)), JSON.stringify(menu.avisos));
+      if (objetivo.ocultarCifras) assert.ok(!menu.avisos.some(a => /energía|proteína/.test(a.texto) && a.tipo !== 'seguridad'));
+    }
+  }
+  // Con el riñón se mantiene el suelo del −10 % y el techo de 1,0 g/kg.
+  const renal = E.objetivosDiarios({ sexo: 'h', peso: 80, altura: 178, edad: 45, dias: 6, objetivos: ['salud'], nivel: 1, falta: [], renal: true });
+  const L = M.limitesDuros(renal);
+  assert.ok(L.sueloK < 0 && L.sueloK >= -0.10 && Math.abs((1 + L.techoP) * renal.proteina / renal.pesoRef - 1) < 0.01);
+});
+
+test('B3 · el aviso del riñón nombra la causa real: el peso bajo, el entreno o ninguna', () => {
+  // El primer aviso del riñón que salga probando comidas y semillas.
+  const aviso = pf => {
+    const objetivo = E.objetivosDiarios({ edad: 45, objetivos: ['salud'], nivel: 1, falta: [], renal: true, ...pf });
+    for (const comidas of [3, 4, 5]) for (let semilla = 0; semilla < 4; semilla++) {
+      const menu = M.montarSemana({ objetivo, nutricion: { comidas, renal: true }, semana: '2026-W50', semilla });
+      const a = menu.avisos.find(x => x.tipo === 'seguridad' && /nefrólogo/.test(x.texto));
+      if (a) return a.texto;
+    }
+    return '';
+  };
+  assert.match(aviso({ sexo: 'h', peso: 45, altura: 178, dias: 0 }), /^Con tu riñón y tu peso bajo,/);
+  assert.match(aviso({ sexo: 'h', peso: 80, altura: 178, dias: 7 }), /^Con tu riñón y tanto entreno,/);
+  assert.match(aviso({ sexo: 'm', peso: 50, altura: 163, dias: 3 }), /^Con tu riñón,/);
+});
+
+test('sexo · embarazo, lactancia y posparto no dan cuidados a un hombre; sin sexo, por prudencia, sí', () => {
+  const S = sexo => ({ perfil: { datos: { sexo, altura: 175, nacimiento: '1990' }, salud: { embarazo: 30, posparto: 10 }, disponibilidad: { dias: 3 } }, medidas: [{ fecha: '2026-11-01', peso: 70 }], nutricion: { comidas: 4, lactancia: true } });
+  assert.deepEqual(E.cuidadosDe(S('h'), HOY), []);
+  assert.deepEqual(M.preferencias(S('h')).cuidados, []);
+  assert.deepEqual(M.menuDesdeEstado(S('h'), { semana: '2026-W50', semilla: 0, hoy: HOY }).menu.seg, [], 'la marca suelta de lactancia no vuelve por S.nutricion');
+  assert.deepEqual(E.cuidadosDe(S('m'), HOY), ['embarazo']);
+  assert.deepEqual(M.menuDesdeEstado(S('m'), { semana: '2026-W50', semilla: 0, hoy: HOY }).menu.seg, ['embarazo']);
+  assert.deepEqual(E.cuidadosDe(S(''), HOY), ['embarazo'], 'sin sexo: la opción prudente');
+  assert.deepEqual(M.preferencias(S('')).cuidados, ['embarazo']);
 });

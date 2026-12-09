@@ -624,5 +624,5 @@ export const COMPLEMENTOS = Object.freeze([
   k('pan-aceite', 'Pan blanco con aceite', 'desayuno comida merienda cena', 'energia', 2, [['pan-blanco', 40], ['aceite-oliva', 10]], { renal: true }),
   k('guarnicion-pasta', 'Guarnición de pasta', 'comida cena', 'energia', 1, [['pasta', 50]], { renal: true }),
   k('manzana-pera', 'Una manzana o una pera', 'desayuno comida merienda cena', 'fruta', 1, [['manzana', 180]], { renal: true }),
-  k('mermelada', 'Una cucharada de mermelada', 'desayuno merienda', 'energia', 1, [['mermelada', 20]], { renal: true }),
+  k('mermelada', 'Una cucharada de mermelada', 'desayuno merienda', 'energia', 2, [['mermelada', 20]], { renal: true }),
 ]);
