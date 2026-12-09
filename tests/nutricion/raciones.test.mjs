@@ -69,3 +69,36 @@ test('riñón con 7 días de entreno, de 62 a 80 kg: energía y proteína dentro
   const fueraNuevo = nuevo.dias.filter(d => !M.dentro(M.resumenDia(d, p), ahora)).length;
   assert.ok(r.fuera <= Math.max(fueraNuevo, 2), `ajustar no queda mucho peor que montar de nuevo: ${r.fuera} frente a ${fueraNuevo}`);
 });
+
+test('menor de 48 kg con 6 días de entreno: al ajustar, la energía nunca baja del objetivo (suelo duro del 0 %)', () => {
+  const nutricion = { comidas: 4 };
+  const antes = E.objetivosDiarios(perfil({ edad: 16, peso: 45, altura: 160, dias: 6 }));
+  const ahora = E.objetivosDiarios(perfil({ edad: 16, peso: 48, altura: 160, dias: 6 }));
+  assert.ok(ahora.seguridad.motivos.includes('menor'));
+  assert.equal(ahora.tolerancia.energia, 'suelo');
+  assert.equal(M.limitesDuros(ahora).sueloK, 0);
+  assert.equal(M.limitesDuros(ahora).techoP, Infinity, 'fuera del riñón no hay techo duro de proteína');
+  const menu = M.montarSemana({ objetivo: antes, nutricion, semana: '2026-W50' });
+  const r = M.ajustarRaciones(menu, estadoCon(nutricion), ahora);
+  assert.deepEqual(huecos(r.menu), huecos(menu), 'mismos platos');
+  const p = M.preferencias(estadoCon(nutricion), ahora);
+  for (const d of r.menu.dias) {
+    const v = M.desvio(M.resumenDia(d, p), ahora);
+    assert.ok(v.k >= -0.005, `energía por encima del objetivo: ${JSON.stringify(v)}`);
+  }
+  for (const a of r.menu.avisos || []) assert.doesNotMatch(a.texto, /riñón/);
+});
+
+test('los avisos del riñón (y el de «Para cubrir tu energía…») con TCA no llevan cifras ni hablan de energía o proteína', () => {
+  const CIFRAS = /\d[\d.,]*\s*(kcal|g\b|kg\b|ml\b|l\b|litros?|gramos|calor)|\bIMC\b|\d+,\d|energía|proteína/i;
+  const casos = [
+    { renal: true, dias: 7, peso: 80 }, { renal: true, dias: 2, peso: 45, altura: 170 }, { renal: true, dias: 2 },
+    { edad: 16, peso: 48, altura: 160, dias: 6 },
+  ];
+  for (const x of casos) {
+    const obj = E.objetivosDiarios(perfil({ ...x, tca: true }));
+    assert.equal(obj.ocultarCifras, true);
+    const menu = M.montarSemana({ objetivo: obj, nutricion: { comidas: 4, renal: x.renal }, semana: '2026-W50' });
+    for (const a of menu.avisos || []) if (a.tipo !== 'seguridad' || !/^Por /.test(a.texto)) assert.doesNotMatch(a.texto, CIFRAS, a.texto);
+  }
+});

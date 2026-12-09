@@ -415,6 +415,39 @@ export async function recorridoRevision(modo) {
     await esperar(() => $('.comida-dias'));
   });
 
+  test(`${modo}: los avisos del riñón y el de «Para cubrir tu energía…» se ven; con TCA, sin cifras ni energía o proteína`, async () => {
+    await a.ir('comida');
+    await esperar(() => $('.comida-dias'));
+    const guardados = nut().menu.avisos || [], motivos = nut().menu.motivos;
+    const causas = ['Con tu riñón y tu peso bajo', 'Con tu riñón y tanto entreno', 'Con tu riñón'];
+    const poner = avisos => a.estado.cambiar(X => { X.nutricion.menu.avisos = avisos; }, 'nutricion');
+    for (const causa of causas) {
+      poner([
+        { tipo: 'seguridad', texto: `${causa}, el menú no puede cubrir tu energía sin pasarse de proteína: consúltalo con tu nefrólogo o tu dietista-nutricionista.` },
+        { tipo: 'objetivo', texto: 'Para cubrir tu energía sin pasarte de proteína, 2 días quedan lejos de tu objetivo de energía o de proteína: tómalo como orientación y, si puedes, consúltalo con un dietista-nutricionista.' },
+      ]);
+      await a.tic();
+      assert.ok(vista().includes(`${causa}, el menú no puede cubrir tu energía`), causa);
+      assert.match(vista(), /Para cubrir tu energía sin pasarte de proteína, 2 días/);
+    }
+    // Con TCA: las variantes del motor sin cifras se ven; el resto se resume sin hablar de energía ni de proteína.
+    a.estado.cambiar(X => { X.nutricion.tca = true; X.nutricion.menu.motivos = E.objetivosDiarios(E.datosNutricion(X)).seguridad.motivos; }, 'nutricion-silencio');
+    for (const causa of causas) {
+      poner([
+        { tipo: 'seguridad', texto: `${causa}, este menú no cubre del todo lo que necesitas: consúltalo con tu nefrólogo o tu dietista-nutricionista.` },
+        { tipo: 'objetivo', texto: 'Para cubrir tu energía sin pasarte de proteína, 2 días quedan lejos de tu objetivo de energía o de proteína.' },
+      ]);
+      await a.tic();
+      const avisos = $$('.aviso').map(x => x.textContent).join(' ');
+      assert.ok(avisos.includes(`${causa}, este menú no cubre del todo`), causa);
+      assert.doesNotMatch(avisos, CIFRAS);
+      assert.doesNotMatch(avisos, /energía|proteína/i);
+    }
+    a.estado.cambiar(X => { X.nutricion.tca = false; X.nutricion.menu.avisos = guardados; X.nutricion.menu.motivos = motivos; }, 'nutricion');
+    await a.tic();
+    assert.ok($('.comida-dias'), 'el menú sigue valiendo');
+  });
+
   test(`${modo}: el día elegido sigue a «hoy» al pasar la medianoche, salvo que se haya elegido otro`, async () => {
     await a.ir('comida');
     await esperar(() => $('.comida-dias'));
