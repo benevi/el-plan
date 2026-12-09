@@ -151,7 +151,7 @@ Para todos (AESAN 2022, recomendaciones dietéticas sostenibles y de actividad f
 ## C-NUT-DATOS · Datos guardados
 
 - **C-NUT-DATOS-1** Todo vive en el móvil, como el resto: `S.nutricion` en `pipos4`, opcional. La forma de `pipos4` no cambia.
-- **C-NUT-DATOS-2** Forma (`js/areas/nutricion/forma.js`): `{ v: 1, activo, comidas, dieta, sinLactosa, alergias, evitar, gustos, lactancia?, renal?, tca?, semilla, recientes, menu, compra? }` (`compra`: lo tachado en la lista de la compra y de qué semana, desde la parte 2). El menú guarda solo receta y factor por plato y complemento y unidades por extra: los gramos salen del recetario. Pasa por el normalizador (copias a archivo y en la nube, espejo y carga); lo que no lleve `v: 1` (p. ej. restos de versiones anteriores) se descarta. Los cambios con motivo `nutricion` disparan la copia en la nube como los del perfil.
+- **C-NUT-DATOS-2** Forma (`js/areas/nutricion/forma.js`): `{ v: 1, activo, comidas, dieta, sinLactosa, alergias, evitar, gustos, lactancia?, renal?, tca?, semilla, recientes, menu, compra?, desdeComida? }` (`compra`: lo tachado en la lista de la compra y de qué semana, desde la parte 2; `desdeComida: ['diabetes']`: la diabetes de Perfil › Salud la marcó Comida, para quitarla si se desmarca allí; `menu.seg?`: los motivos de seguridad de C-NUT-SEG-2 con que se montó el menú, para rehacerlo si cambian). El menú guarda solo receta y factor por plato y complemento y unidades por extra: los gramos salen del recetario. Pasa por el normalizador (copias a archivo y en la nube, espejo y carga); lo que no lleve `v: 1` (p. ej. restos de versiones anteriores) se descarta. Los cambios con motivo `nutricion` disparan la copia en la nube como los del perfil.
 
 ## C-NUT-TEXTO · Dónde se habla de comida
 

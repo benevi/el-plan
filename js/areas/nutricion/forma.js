@@ -12,8 +12,10 @@
 //   semilla: entero,             // «otro menú» para la misma semana
 //   recientes: [idReceta],       // las del menú anterior, para rotar (C-NUT-VAR-3)
 //   menu: { semana, creado, semilla, comidas, objetivo: { kcal, proteina, grasa, hidratos },
-//           dias: [7 × { comida: { platos: [{ r, f }], extras: [{ c, k }] } }], avisos? } | null,
-//   compra?: { semana, tachados: [idAlimento] }   // lo tachado en la lista de la compra de esa semana (pantallas)
+//           dias: [7 × { comida: { platos: [{ r, f }], extras: [{ c, k }] } }], avisos?,
+//           seg?: [motivo] } | null,         // motivos de seguridad con que se montó (si cambian, se rehace)
+//   compra?: { semana, tachados: [idAlimento] },  // lo tachado en la lista de la compra de esa semana (pantallas)
+//   desdeComida?: ['diabetes']    // lo que marcó Comida en Perfil › Salud (para quitarlo si se desmarca aquí)
 // }
 // Los ids de recetas y complementos se validan solo por forma (^[\w-]+$): si alguno ya no existe en el recetario,
 // el motor lo salta al usarlo (recetario.js devuelve null). Así el arranque no carga el recetario entero.
@@ -24,6 +26,7 @@ export const VERSION_NUTRICION = 1;
 const COMIDAS = { 3: ['desayuno', 'comida', 'cena'], 4: ['desayuno', 'comida', 'merienda', 'cena'], 5: ['desayuno', 'mediamanana', 'comida', 'merienda', 'cena'] };
 const DIETAS = ['omnivora', 'vegetariana', 'vegana'];
 const GUSTOS = ['gusta', 'nogusta', 'rechazo'];
+const MOTIVOS_SEG = ['embarazo', 'lactancia', 'diabetes', 'renal', 'tca', 'menor', 'imc']; // los de energia.js
 const PROHIBIDAS = new Set(['__proto__', 'constructor', 'prototype']);
 const esObjeto = x => !!x && typeof x === 'object' && !Array.isArray(x);
 const idValido = v => typeof v === 'string' && v.length > 0 && v.length <= 80 && /^[\w-]+$/.test(v) && !PROHIBIDAS.has(v);
@@ -61,6 +64,7 @@ export function normalizarMenu(m) {
   };
   const avisos = lista(m.avisos, 5).map(t => texto(t, 400)).filter(Boolean);
   if (avisos.length) out.avisos = avisos;
+  if (Array.isArray(m.seg)) out.seg = MOTIVOS_SEG.filter(k => m.seg.includes(k));
   return out;
 }
 
@@ -87,5 +91,6 @@ export function normalizarNutricion(x) {
   if (esObjeto(x.compra) && typeof x.compra.semana === 'string' && /^\d{4}-W\d{2}$/.test(x.compra.semana)) {
     out.compra = { semana: x.compra.semana, tachados: [...new Set(lista(x.compra.tachados, 300).filter(idValido))].sort() };
   }
+  if (Array.isArray(x.desdeComida) && x.desdeComida.includes('diabetes')) out.desdeComida = ['diabetes'];
   return out;
 }

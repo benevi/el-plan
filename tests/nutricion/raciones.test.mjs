@@ -1,0 +1,44 @@
+// Nutrición · ajustar las raciones a un objetivo nuevo sin cambiar los platos (motor.js: ajustarRaciones, que usa
+// «Ajustar las raciones» en las pantallas; C-NUT-MENU-4).
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { modulo } from '../ayuda/comun.mjs';
+
+const E = await import(modulo('js/areas/nutricion/energia.js'));
+const M = await import(modulo('js/areas/nutricion/motor.js'));
+
+const perfil = (x = {}) => ({ sexo: 'm', peso: 62, altura: 165, edad: 38, dias: 3, objetivos: ['musculo'], nivel: 1, falta: [], ...x });
+const huecos = m => m.dias.map(d => Object.fromEntries(Object.entries(d).map(([c, cm]) => [c, cm.platos.map(x => x.r)])));
+
+test('mismos platos en los mismos huecos, raciones al objetivo nuevo y cada día dentro de margen', () => {
+  const antes = E.objetivosDiarios(perfil());
+  const nutricion = { comidas: 4 };
+  const menu = M.montarSemana({ objetivo: antes, nutricion, semana: '2026-W50' });
+  const copia = JSON.stringify(menu);
+  const ahora = E.objetivosDiarios(perfil({ peso: 66 }));
+  assert.ok(ahora.kcal > antes.kcal);
+  const r = M.ajustarRaciones(menu, nutricion, ahora);
+  assert.equal(JSON.stringify(menu), copia, 'no toca el menú de entrada');
+  assert.deepEqual(huecos(r.menu), huecos(menu));
+  assert.deepEqual(r.menu.objetivo, { kcal: ahora.kcal, proteina: ahora.proteina, grasa: ahora.grasa, hidratos: ahora.hidratos });
+  assert.equal(r.fuera, 0);
+  const p = M.preferencias(nutricion, ahora);
+  for (const d of r.menu.dias) {
+    const v = M.desvio(M.resumenDia(d, p), ahora);
+    assert.ok(Math.abs(v.k) <= 0.1 && Math.abs(v.p) <= 0.15, JSON.stringify(v));
+    assert.ok(d.desayuno.extras.some(x => x.c === 'cafe-con-leche') || menu.dias[r.menu.dias.indexOf(d)].desayuno.extras.every(x => x.c !== 'cafe-con-leche'), 'la bebida del desayuno se queda');
+  }
+  assert.notDeepEqual(r.menu.dias.map(d => d.comida.platos.map(x => x.f)), menu.dias.map(d => d.comida.platos.map(x => x.f)), 'las raciones cambian');
+});
+
+test('un objetivo que no se alcanza con esos platos se cuenta en `fuera` y en un aviso', () => {
+  const antes = E.objetivosDiarios(perfil());
+  const nutricion = { comidas: 3 };
+  const menu = M.montarSemana({ objetivo: antes, nutricion, semana: '2026-W50' });
+  const lejos = { ...E.objetivosDiarios(perfil({ peso: 120, altura: 190, sexo: 'h', dias: 6 })) };
+  const r = M.ajustarRaciones(menu, nutricion, lejos);
+  assert.ok(r.fuera > 0);
+  assert.match(r.menu.avisos.join(' '), /lejos de tu objetivo/);
+  assert.equal(r.menu.avisos.filter(t => /lejos de tu objetivo/.test(t)).length, 1, 'el aviso no se duplica');
+  assert.throws(() => M.ajustarRaciones(menu, nutricion, { ok: false }));
+});

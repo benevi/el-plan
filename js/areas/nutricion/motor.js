@@ -548,3 +548,33 @@ export function detallePlato(x, nut = {}, objetivo = null) {
     macros: pl.macros,
   };
 }
+
+// ── Ajustar las raciones a un objetivo nuevo sin cambiar los platos (pantallas: «Ajustar las raciones») ──
+// Mismas recetas en los mismos huecos (también las cambiadas a mano): escala los factores a la energía nueva y afina
+// cada día como al montarlo (C-NUT-MENU-4), pudiendo quitar, subir o añadir complementos; la bebida del desayuno y la
+// fruta de postre se quedan. Devuelve { menu (nuevo, sin tocar el de entrada), fuera: días que no cuadran }.
+export function ajustarRaciones(menu, nut = {}, objetivo = null) {
+  if (!objetivo || !objetivo.ok) throw new Error('Faltan datos para calcular el objetivo del día');
+  const p = preferencias(nut, objetivo);
+  const compl = complementosVale(p).filter(k => ['energia', 'proteina', 'fruta'].includes(k.tipo));
+  const comidas = menu.comidas;
+  const escala = menu.objetivo && menu.objetivo.kcal > 0 ? objetivo.kcal / menu.objetivo.kcal : 1;
+  const fijo = (c, id) => (c === 'desayuno' && id === 'cafe-con-leche') || (c === 'comida' && id === 'fruta-postre');
+  const conHuevo = dd => Object.values(dd).some(cm => cm.platos.some(x => { const pl = plato(x, p); return pl && pl.i.some(([id]) => id === 'huevo'); }) || cm.extras.some(x => x.c === 'huevo-duro'));
+  const dias = menu.dias.map(d => {
+    const dia = clonarDia(d);
+    for (const c of comidas) {
+      if (!dia[c]) dia[c] = { platos: [], extras: [] };
+      dia[c].platos.forEach(x => { x.f = acotarFactor(x.f * escala); });
+      dia[c].extras.forEach(x => { if (!fijo(c, x.c)) x.añadido = true; });
+    }
+    return limpiarMarcas(afinar(dia, comidas, p, objetivo, compl, conHuevo));
+  });
+  const fuera = dias.filter(dd => { const v = desvio(resumenDia(dd, p), objetivo); return Math.abs(v.k) > 0.1 || Math.abs(v.p) > 0.15; }).length;
+  const avisos = (menu.avisos || []).filter(t => !/lejos de tu objetivo/.test(t));
+  if (fuera) avisos.unshift(`Con tus preferencias y alergias, ${fuera === 1 ? 'un día se queda' : fuera + ' días se quedan'} lejos de tu objetivo de energía o de proteína: tómalo como orientación y, si puedes, consúltalo con un dietista-nutricionista.`);
+  const nuevo = { ...menu, objetivo: { kcal: objetivo.kcal, proteina: objetivo.proteina, grasa: objetivo.grasa, hidratos: objetivo.hidratos }, dias };
+  delete nuevo.avisos;
+  if (avisos.length) nuevo.avisos = avisos;
+  return { menu: nuevo, fuera };
+}

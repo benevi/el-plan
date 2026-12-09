@@ -56,6 +56,15 @@ test('lista de la compra (parte 2): lo tachado y su semana pasan; lo raro se qui
   assert.equal('compra' in F.normalizarNutricion(nutricion()), false, 'sin lista no aparece');
 });
 
+test('pantallas (revisión): la seguridad con que se montó el menú y la diabetes que marcó Comida pasan; lo raro se quita', () => {
+  const n = F.normalizarNutricion({ ...nutricion(), menu: { ...menu, seg: ['imc', 'tca', 'otra', 'tca'] }, desdeComida: ['diabetes', 'x'] });
+  assert.deepEqual(n.menu.seg, ['tca', 'imc'], 'en el orden de energia.js, sin repetir ni inventar');
+  assert.deepEqual(n.desdeComida, ['diabetes']);
+  assert.deepEqual(F.normalizarNutricion({ ...nutricion(), menu: { ...menu, seg: [] } }).menu.seg, []);
+  assert.equal('seg' in F.normalizarNutricion({ ...nutricion(), menu }).menu, false, 'sin seg no aparece');
+  assert.equal('desdeComida' in F.normalizarNutricion({ ...nutricion(), desdeComida: 'diabetes' }), false);
+});
+
 test('una receta que ya no existe en el recetario no rompe nada: el motor la salta', () => {
   const m = JSON.parse(JSON.stringify(menu));
   m.dias[0].comida.platos[0] = { r: 'receta-que-ya-no-existe', f: 1 };

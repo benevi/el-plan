@@ -10,9 +10,13 @@
 // - Ficha de receta (hoja): ingredientes escalados a la ración del menú, pasos, tiempo, etiquetas, alérgenos,
 //   me gusta / no me gusta / no lo quiero y «Cambiar por otro» con las alternativas del motor (C-NUT-CAMBIO).
 // - #comida/compra: lista de la compra de la semana por secciones, con lo tachado guardado y para compartir o copiar.
-// - #comida/ajustes: comidas, dieta, alergias, salud, gustos valorados, otro menú y desactivar.
+// - #comida/ajustes: comidas, dieta, alergias, alimentos que no quieres (C-NUT-VAR-5), salud, gustos valorados, otro
+//   menú y desactivar.
 // - El menú se monta solo al entrar la primera vez de cada semana y se conserva; si ya no encaja con las alergias,
-//   la dieta o la salud, se rehace (un plato con un alérgeno marcado nunca se enseña, C-NUT-ALER-2).
+//   la dieta o la salud (guarda en `seg` los motivos de seguridad con que se montó), se rehace (un plato con un
+//   alérgeno marcado nunca se enseña, C-NUT-ALER-2). Si solo cambian el peso o los objetivos, «Ajustar las raciones»
+//   cambia las raciones y no los platos.
+// - Los nombres no engañan: si un ingrediente se cambió, el plato lo dice y el complemento tiene su propio nombre.
 // - Con `ocultarCifras` (C-NUT-SEG-4) no sale ninguna cifra de energía, proteína ni peso: ni del día, ni de los
 //   platos, ni de los ingredientes, ni de la compra.
 // Todo lo que viene del estado o del recetario se escapa con h(). Hoy pinta lineaHoy() (una línea discreta).
@@ -24,10 +28,12 @@ import { semanaISO, diaSemana } from '../../nucleo/modelo.js';
 import { DIAS, DIAS_CORTOS, GUSTOS } from '../../datos/constantes.js';
 import { ALERGENOS, ALIMENTOS } from '../../datos/alimentos.js';
 import { chip, segmento, devolverFoco } from '../perfil/controles.js';
+import { ponerGrupo } from '../perfil/grupo.js';
 import { nutricionVacia } from './forma.js';
 import { datosNutricion, objetivosDiarios, NOMBRE_COMIDA, AVISO_GENERAL } from './energia.js';
-import { menuDesdeEstado, recetasDe, preferencias, resumenDia, alternativas, listaCompra, lunesDe } from './motor.js';
+import { menuDesdeEstado, recetasDe, preferencias, resumenDia, alternativas, listaCompra, lunesDe, ajustarRaciones } from './motor.js';
 import { receta, plato, extra, etiquetas, DIETAS } from './recetario.js';
+import { RECETAS, COMPLEMENTOS } from '../../datos/recetas.js';
 
 const svg = d => `<svg class="icono" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">${d}</svg>`;
 export const ICONOS_COMIDA = {
@@ -47,6 +53,33 @@ const listaY = l => (l.length > 1 ? `${l.slice(0, -1).join(', ')} y ${l[l.length
 const kcal = v => `${es(v, 0)} kcal`;
 const gramos = v => `${es(v, 0)} g`;
 
+// ── Nombres honestos ──
+// Si un ingrediente se cambió (alergia, dieta, embarazo o «no lo quiero»), el nombre lo dice: un complemento tiene
+// un nombre por sustituto («Café con bebida de soja»); un plato lleva el cambio al lado («con jamón cocido en vez de
+// jamón serrano»). Nunca se nombra algo que el plato ya no lleva.
+export const NOMBRE_SUSTITUTO = {
+  'cafe-con-leche': { 'leche-sin-lactosa': 'Café con leche sin lactosa', 'bebida-soja': 'Café con bebida de soja', 'bebida-avena': 'Café con bebida de avena' },
+  leche: { 'leche-sin-lactosa': 'Un vaso de leche sin lactosa', 'bebida-soja': 'Un vaso de bebida de soja', 'bebida-avena': 'Un vaso de bebida de avena' },
+  yogur: { 'yogur-sin-lactosa': 'Un yogur sin lactosa', 'yogur-soja': 'Un yogur de soja' },
+  'yogur-soja': { 'yogur-natural': 'Un yogur natural', 'yogur-sin-lactosa': 'Un yogur sin lactosa' },
+  pan: { 'pan-sin-gluten': 'Pan sin gluten' },
+  'tostada-aceite': { 'pan-sin-gluten': 'Tostada de pan sin gluten con aceite' },
+  'frutos-secos': { nueces: 'Un puñado de nueces', 'pipas-calabaza': 'Un puñado de pipas de calabaza' },
+};
+const nombreAlimento = id => minus(ALIMENTOS[id] ? ALIMENTOS[id].n : id);
+// «con bebida de soja en vez de leche semidesnatada y sin apio» ('' si no hay cambios).
+export const textoCambios = cambios => listaY((cambios || []).map(x => (x.a ? `con ${nombreAlimento(x.a)} en vez de ${nombreAlimento(x.de)}` : `sin ${nombreAlimento(x.de)}`)));
+const mayus = t => t.charAt(0).toUpperCase() + t.slice(1);
+// Nombre de un plato en una línea: «Tostada de tomate y jamón serrano (con jamón cocido en vez de jamón serrano)».
+export const nombrePlato = pl => (pl.cambios.length ? `${pl.receta.n} (${textoCambios(pl.cambios)})` : pl.receta.n);
+// Nombre de un complemento: el suyo por sustituto o, si no lo hay, con el cambio al lado.
+export function nombreComplemento(e) {
+  const c = e.complemento;
+  if (!e.cambios.length) return c.n;
+  const propio = e.cambios.length === 1 && e.cambios[0].a && (NOMBRE_SUSTITUTO[c.id] || {})[e.cambios[0].a];
+  return propio || `${c.n} (${textoCambios(e.cambios)})`;
+}
+
 // ── Lo que se lee del estado ──
 const nut = S => S.nutricion || nutricionVacia();
 export const nutricionActiva = S => !!(S && S.nutricion && S.nutricion.activo);
@@ -60,18 +93,23 @@ const semanaActual = () => semanaISO();
 const indiceHoy = () => diaSemana() - 1; // 0 = lunes
 // Fecha (día del mes) de cada día de la semana del menú.
 const fechaDe = (semana, i) => new Date(lunesDe(semana).getTime() + i * 864e5);
-function rangoSemana(semana) {
-  const a = fechaDe(semana, 0), b = fechaDe(semana, 6);
+function rangoSemana(semana, desde = 0) {
+  const a = fechaDe(semana, desde), b = fechaDe(semana, 6);
+  if (desde === 6) return `del ${b.getUTCDate()} de ${b.toLocaleDateString('es-ES', { month: 'long', timeZone: 'UTC' })}`;
   const mes = d => d.toLocaleDateString('es-ES', { month: 'long', timeZone: 'UTC' });
   return a.getUTCMonth() === b.getUTCMonth() ? `del ${a.getUTCDate()} al ${b.getUTCDate()} de ${mes(b)}` : `del ${a.getUTCDate()} de ${mes(a)} al ${b.getUTCDate()} de ${mes(b)}`;
 }
 
+// Motivos de seguridad del objetivo de ahora (C-NUT-SEG-2): el menú guarda con cuáles se montó.
+const segDe = obj => (obj && obj.ok && obj.seguridad ? obj.seguridad.motivos : []);
+// La salud cambió desde que se montó el menú (diabetes marcada en Perfil, lactancia con Comida desactivada…).
+const saludCambiada = (m, obj) => !!m && (m.seg || []).join() !== segDe(obj).join();
 // ¿El menú guardado vale para hoy? 'nuevo' (no hay o es de otra semana), 'rehacer' (ya no encaja con las comidas,
-// las alergias, la dieta o la salud) u 'ok'.
+// las alergias, la dieta o la salud, o hay un cambio de preferencias a punto de rehacerlo) u 'ok'.
 function estadoMenu(S, c = contexto(S)) {
   const m = c.n.menu;
   if (!m || m.semana !== semanaActual()) return 'nuevo';
-  if (m.comidas.length !== c.n.comidas) return 'rehacer';
+  if (rehacerPendiente || m.comidas.length !== c.n.comidas || saludCambiada(m, c.obj)) return 'rehacer';
   if (m.dias.some(d => Object.values(d).some(cm => cm.platos.some(x => !plato(x, c.p)) || cm.extras.some(x => !extra(x, c.p))))) return 'rehacer';
   return 'ok';
 }
@@ -93,7 +131,7 @@ function montarEn(X, { semilla } = {}) {
   if (Number.isInteger(semilla)) n.semilla = semilla;
   const r = menuDesdeEstado(X, { semana, semilla: n.semilla });
   if (!r.ok) return false;
-  n.menu = r.menu;
+  n.menu = { ...r.menu, seg: [...segDe(r.objetivo)] };
   return true;
 }
 function rehacerMenu({ semilla, motivo = 'nutricion' } = {}) {
@@ -101,14 +139,28 @@ function rehacerMenu({ semilla, motivo = 'nutricion' } = {}) {
   cambiar(X => { if (X.nutricion && X.nutricion.activo) ok = montarEn(X, { semilla }); }, motivo);
   return ok;
 }
-// Cambia las preferencias y, si la nutrición está activa, rehace el menú con ellas en el mismo paso: un menú con un
-// alérgeno recién marcado no llega a pintarse nunca.
+// Cambia las preferencias y, si la nutrición está activa, rehace el menú con ellas justo después (sin bloquear el
+// clic: rehacerlo lleva decenas de milisegundos). Mientras tanto estadoMenu() dice 'rehacer', así que el menú viejo no
+// se enseña: un plato con un alérgeno recién marcado no llega a pintarse nunca (C-NUT-ALER-2).
+let rehacerPendiente = false, tRehacer = null;
+function programarRehacer() {
+  rehacerPendiente = true;
+  clearTimeout(tRehacer);
+  tRehacer = setTimeout(() => {
+    tRehacer = null; rehacerPendiente = false;
+    if (!nutricionActiva(estado())) return;
+    // En Ajustes no se ve el menú: se guarda sin repintar (no se pierde lo que se esté escribiendo).
+    const enAjustes = rutaActual().ruta === 'comida' && (rutaActual().params || [])[0] === 'ajustes';
+    rehacerMenu({ motivo: enAjustes ? 'nutricion-silencio' : 'nutricion' });
+  }, 20);
+}
 function cambiarPrefs(fn, motivo = 'nutricion') {
   cambiar(X => {
     X.nutricion = X.nutricion || nutricionVacia();
     fn(X.nutricion, X);
-    if (X.nutricion.activo) montarEn(X);
+    if (X.nutricion.activo) rehacerPendiente = true;
   }, motivo);
+  if (rehacerPendiente) programarRehacer();
 }
 
 // ── Puesta en marcha (y datos que falten) ──
@@ -149,8 +201,12 @@ function bloqueSalud(S, n) {
   return `<section class="tarjeta comida-sec" aria-labelledby="n-salud-t"><h2 id="n-salud-t">Tu salud</h2>
     <p class="ayuda">Opcional. Si alguna es tu caso, la app no te propone comer menos ni más de lo que gastas: un menú de mantenimiento orientativo, y te recomienda consultarlo.</p>
     ${mujer || +s.embarazo > 0 ? casilla('comida.salud', 'embarazo', +s.embarazo > 0, 'Estoy embarazada') : ''}
+    ${+s.embarazo > 0 ? `<div class="comida-sub"><div class="campo"><label for="n-semanas">Semanas de embarazo</label><input id="n-semanas" type="text" inputmode="numeric" autocomplete="off" data-cambio="comida.semanas" value="${+s.embarazo}" aria-describedby="n-semanas-ayuda"></div>
+      <p class="ayuda" id="n-semanas-ayuda">Ponlas al día: el entrenador adapta tus sesiones según la semana. Es el mismo dato que en Perfil › Salud.</p></div>` : ''}
     ${mujer || n.lactancia || +s.posparto > 0 ? casilla('comida.salud', 'lactancia', n.lactancia === true, 'Estoy dando el pecho') : ''}
     ${casilla('comida.salud', 'diabetes', diabetesMed, 'Tengo diabetes y tomo medicación para el azúcar')}
+    ${s.diabetes === true && !diabetesMed ? `<div class="comida-sub"><p class="ayuda">La diabetes sigue marcada en Perfil › Salud, donde adapta tus sesiones. Si ya no es tu caso, quítala allí.</p>
+      <button type="button" class="boton boton--texto" data-act="comida.irSalud">Abrir Perfil › Salud</button></div>` : ''}
     ${casilla('comida.salud', 'renal', n.renal === true, 'Tengo una enfermedad del riñón')}
     <div class="comida-tca">${casilla('comida.salud', 'tca', n.tca === true, 'Tengo o he tenido una relación difícil con la comida, como un trastorno de la conducta alimentaria', 'aria-describedby="n-tca-ayuda"')}
     <p class="ayuda" id="n-tca-ayuda">Si lo marcas, la app no te enseña calorías, gramos ni pesos: solo el menú, con raciones normales. Queda en este móvil.</p></div>
@@ -171,11 +227,12 @@ function vistaPuesta(S, c) {
 }
 
 // ── Menú ──
-let diaSel = null; // día elegido en la tira (0 = lunes); por defecto, hoy
+// Día elegido en la tira (0 = lunes). Sigue a «hoy» (también si la app queda abierta al pasar la medianoche) salvo que
+// se haya elegido otro día de la semana actual.
+let diaSel = null;
 let diaSemanaSel = '';
 function diaElegido(semana) {
-  if (diaSemanaSel !== semana || diaSel == null) { diaSel = indiceHoy(); diaSemanaSel = semana; }
-  return diaSel;
+  return diaSel != null && diaSemanaSel === semana && semana === semanaActual() ? diaSel : indiceHoy();
 }
 const sumaGramos = lista => lista.reduce((s, [id, g]) => s + (ALIMENTOS[id] && ALIMENTOS[id].compra.tipo !== 'bas' ? g : 0), 0);
 const redondeo10 = g => Math.max(10, Math.round(g / 10) * 10);
@@ -193,12 +250,14 @@ function barra(et, v, meta, unidad) {
   return `<div class="comida-barra"><div class="comida-barra-txt"><span>${h(et)}</span><span class="cifra"><b>${es(v, 0)}</b> de ${es(meta, 0)} ${unidad}</span></div>
     <div class="avance" role="img" aria-label="${h(et)}: ${es(v, 0)} de ${es(meta, 0)} ${unidad}"><i data-var="--v:${p.toFixed(3)}"></i></div></div>`;
 }
+// Con ocultarCifras (C-NUT-SEG-4) la nota de seguridad es genérica: sin el motivo del IMC ni ninguna cifra.
+const SEGURIDAD_SIN_CIFRAS = 'Por lo que has contado sobre tu salud y tu relación con la comida, la app te propone un menú orientativo, con raciones normales. Si quieres cambiar tu alimentación, coméntalo con un dietista-nutricionista o con tu médico.';
 function resumenHtml(S, c, m, d) {
   const avisos = [];
-  if (c.obj.seguridad) avisos.push(`<div class="aviso aviso-linea aviso--info" role="note">${ICONOS.info}<div class="aviso-texto"><p>${h(c.obj.seguridad.texto)}</p></div></div>`);
+  if (c.obj.seguridad) avisos.push(`<div class="aviso aviso-linea aviso--info" role="note">${ICONOS.info}<div class="aviso-texto"><p>${h(c.cifras ? c.obj.seguridad.texto : SEGURIDAD_SIN_CIFRAS)}</p></div></div>`);
   if (objetivoCambiado(m, c.obj)) {
-    avisos.push(`<div class="aviso aviso-linea aviso--aviso comida-cambio" role="note">${ICONOS.alerta}<div class="aviso-texto"><b>Tus datos han cambiado</b><p>${c.cifras ? 'Tu peso, tus objetivos o tus días de entreno ya no son los del menú' : 'Tus datos ya no son los del menú'}. Ajústalo para que las raciones encajen.</p>
-      <div class="aviso-acciones"><button type="button" class="boton boton--secundario" data-act="comida.ajustarMenu">Ajustar el menú</button></div></div></div>`);
+    avisos.push(`<div class="aviso aviso-linea aviso--aviso comida-cambio" role="note">${ICONOS.alerta}<div class="aviso-texto"><b>Tus datos han cambiado</b><p>${c.cifras ? 'Tu peso, tus objetivos o tus días de entreno ya no son los del menú' : 'Tus datos ya no son los del menú'}. Ajusta las raciones a tus datos de ahora: los platos son los mismos.</p>
+      <div class="aviso-acciones"><button type="button" class="boton boton--secundario" data-act="comida.ajustarMenu">Ajustar las raciones</button></div></div></div>`);
   }
   // Con ocultarCifras (C-NUT-SEG-4) los avisos del motor no hablan de objetivos de energía ni de proteína.
   const delMotor = c.cifras ? m.avisos || [] : (m.avisos && m.avisos.length ? ['Con tus preferencias, el menú de algunos días no cuadra del todo: tómalo como orientación y, si puedes, coméntalo con un dietista-nutricionista.'] : []);
@@ -213,7 +272,7 @@ function resumenHtml(S, c, m, d) {
 }
 
 function extrasTexto(cm, p) {
-  const l = cm.extras.map(x => { const e = extra(x, p); return e ? minus(e.complemento.n) + (x.k > 1 ? ` (×${+x.k})` : '') : ''; }).filter(Boolean);
+  const l = cm.extras.map(x => { const e = extra(x, p); return e ? minus(nombreComplemento(e)) + (x.k > 1 ? ` (×${+x.k})` : '') : ''; }).filter(Boolean);
   return l.length ? `<p class="comida-extra">Además: ${h(listaY(l))}.</p>` : '';
 }
 function comidaHtml(cm, c, d, ctx) {
@@ -223,7 +282,8 @@ function comidaHtml(cm, c, d, ctx) {
     if (!pl) return '';
     lista.push(...pl.i);
     const datos = ctx.cifras ? `Ración de unos ${gramos(redondeo10(sumaGramos(pl.i)))} · ${kcal(pl.macros.kcal)} · ${gramos(pl.macros.p)} de proteína` : `${+pl.receta.t} min`;
-    return `<li><button type="button" class="fila" data-act="comida.receta" data-s="${d}.${h(c)}.${i}"><span class="crece"><b>${h(pl.receta.n)}</b><span>${h(datos)}</span></span>${ICONOS.sig}</button></li>`;
+    const adaptada = pl.cambios.length ? `<span class="comida-adaptada">${h(mayus(textoCambios(pl.cambios)))}</span>` : '';
+    return `<li><button type="button" class="fila" data-act="comida.receta" data-s="${d}.${h(c)}.${i}"><span class="crece"><b>${h(pl.receta.n)}</b>${adaptada}<span>${h(datos)}</span></span>${ICONOS.sig}</button></li>`;
   }).join('');
   for (const x of cm.extras) { const e = extra(x, ctx.p); if (e) lista.push(...e.i); }
   const tot = resumenDia({ c: cm }, ctx.p);
@@ -302,13 +362,13 @@ function hojaAlternativas(s) {
   if (!sl) return;
   const c = contexto(S);
   const alt = alternativas(sl.m, sl.d, sl.c, sl.i, c.n, c.obj.ok ? c.obj : null).slice(0, 6);
-  const actual = receta(sl.x.r);
-  abrirHoja(`<h2>Cambiar «${h(actual ? actual.n : '')}»</h2>
+  const actual = plato(sl.x, c.p);
+  abrirHoja(`<h2>Cambiar «${h(actual ? nombrePlato(actual) : '')}»</h2>
     <p class="hoja-texto-2">Platos de la misma comida, parecidos en energía y proteína, que respetan tus alergias y la variedad de la semana.</p>
-    ${alt.length ? `<ul class="lista">${alt.map(x => { const r = receta(x.r); return `<li><button type="button" class="fila" data-act="comida.cambiar" data-s="${h(s)}" data-id="${h(x.r)}"><span class="crece"><b>${h(r.n)}</b><span>${c.cifras ? `${kcal(x.kcal)} · ${gramos(x.p)} de proteína · ` : ''}${+r.t} min</span></span>${ICONOS.sig}</button></li>`; }).join('')}</ul>`
+    ${alt.length ? `<ul class="lista">${alt.map(x => { const pl = plato(x, c.p), r = pl.receta; return `<li><button type="button" class="fila" data-act="comida.cambiar" data-s="${h(s)}" data-id="${h(x.r)}"><span class="crece"><b>${h(r.n)}</b>${pl.cambios.length ? `<span class="comida-adaptada">${h(mayus(textoCambios(pl.cambios)))}</span>` : ''}<span>${c.cifras ? `${kcal(x.kcal)} · ${gramos(x.p)} de proteína · ` : ''}${+r.t} min</span></span>${ICONOS.sig}</button></li>`; }).join('')}</ul>`
       : '<p class="hoja-texto-2">No hay otro plato parecido que encaje esta semana. Prueba con otro plato del día o pide otro menú en Ajustes.</p>'}`, { clase: 'hoja-pf hoja-alternativas' });
 }
-// Pone el plato `r` en el hueco `s` con la ración que da el motor (la de su alternativa).
+// Pone el plato `r` en el hueco `s` con la ración que da el motor (la de su alternativa). Devuelve el { r, f } puesto.
 function ponerPlato(X, s, r) {
   const { d, c, i } = leerSlot(s);
   const n = X.nutricion, m = n && n.menu;
@@ -318,8 +378,10 @@ function ponerPlato(X, s, r) {
   const x = r ? alt.find(a => a.r === r) : alt[0];
   if (!x) return null;
   m.dias[d][c].platos[i] = { r: x.r, f: x.f };
-  return receta(x.r);
+  return { r: x.r, f: x.f };
 }
+// Nombre honesto de un { r, f } con las preferencias de ahora.
+const nombreDe = (S, x) => { const pl = x && plato(x, contexto(S).p); return pl ? nombrePlato(pl) : ''; };
 
 // ── Lista de la compra ──
 let compraDesdeHoy = false;
@@ -334,7 +396,7 @@ function datosCompra(S, c) {
   const m = c.n.menu;
   const desde = compraDesdeHoy && m.semana === semanaActual() ? indiceHoy() : 0;
   const dias = [0, 1, 2, 3, 4, 5, 6].filter(i => i >= desde);
-  return listaCompra(m, c.n, { dias, objetivo: c.obj.ok ? c.obj : null });
+  return { ...listaCompra(m, c.n, { dias, objetivo: c.obj.ok ? c.obj : null }), desde };
 }
 function vistaCompra(S, c) {
   const m = c.n.menu;
@@ -345,7 +407,7 @@ function vistaCompra(S, c) {
   const share = typeof navigator !== 'undefined' && typeof navigator.share === 'function';
   return `<p class="comida-volver"><a class="boton boton--texto" href="#comida">${ICONOS.atras}<span>Menú</span></a></p>
     <h1 class="titulo-pantalla">Lista de la compra</h1>
-    <p class="comida-semana">Semana ${h(rangoSemana(m.semana))}</p>
+    <p class="comida-semana">${l.desde ? `De hoy al domingo: ${h(rangoSemana(m.semana, l.desde))}` : `Semana ${h(rangoSemana(m.semana))}`}</p>
     ${indiceHoy() > 0 && m.semana === semanaActual() ? segmento('Qué días', 'comida.compraDias', [['semana', 'Toda la semana'], ['hoy', 'De hoy al domingo']], compraDesdeHoy ? 'hoy' : 'semana', { ancho: true }) : ''}
     <div class="compra-cab"><p class="meta" id="compra-cuenta" role="status">${marcados} de ${total} tachados</p><button type="button" class="boton boton--texto" data-act="comida.desmarcar"${marcados ? '' : ' hidden'}>Desmarcar todo</button></div>
     ${l.secciones.map(sec => `<section class="tarjeta compra-sec" aria-labelledby="c-${h(sec.id)}"><h2 id="c-${h(sec.id)}">${h(sec.nombre)}</h2>
@@ -353,14 +415,48 @@ function vistaCompra(S, c) {
     <button type="button" class="boton boton--ancho compra-compartir" data-act="comida.compartir">${ICONOS_COMIDA.compartir}<span>${share ? 'Compartir la lista' : 'Copiar la lista'}</span></button>
     <p class="ayuda">${marcados ? 'Se comparte lo que te falta por tachar.' : 'Se comparte como texto, sin pasar por ningún servidor.'}</p>`;
 }
+// Texto de lo que falta por tachar ('' si ya está todo tachado), con el rango de días de la lista.
 function textoLista(S) {
   const c = contexto(S), m = c.n.menu, l = datosCompra(S, c), hechos = tachados(c.n, m.semana);
   const quedan = l.secciones.map(s => ({ ...s, items: s.items.filter(it => !hechos.has(it.id)) })).filter(s => s.items.length);
-  const usar = quedan.length ? quedan : l.secciones;
-  return [`Lista de la compra (semana ${rangoSemana(m.semana)})`, ...usar.map(s => `\n${s.nombre}\n${s.items.map(it => { const t = textoCompra(it, c.cifras); return `- ${it.nombre}${t ? ': ' + t : ''}`; }).join('\n')}`)].join('\n');
+  if (!quedan.length) return '';
+  const cab = l.desde ? `de hoy al domingo, ${rangoSemana(m.semana, l.desde)}` : `semana ${rangoSemana(m.semana)}`;
+  return [`Lista de la compra (${cab})`, ...quedan.map(s => `\n${s.nombre}\n${s.items.map(it => { const t = textoCompra(it, c.cifras); return `- ${it.nombre}${t ? ': ' + t : ''}`; }).join('\n')}`)].join('\n');
 }
 
 // ── Ajustes ──
+// Alimentos que no quieres (C-NUT-VAR-5, «no lo quiero» por ingrediente): se busca entre los de las recetas y los
+// complementos (sin los básicos como la sal) y se quitan con su chip. Un plato que lo lleve se cambia por un
+// equivalente o sale otro plato.
+const sinTildes = t => String(t).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+let EVITABLES = null;
+function evitables() {
+  if (!EVITABLES) {
+    const ids = new Set([...RECETAS.flatMap(r => r.i.map(([id]) => id)), ...COMPLEMENTOS.flatMap(k => k.i.map(([id]) => id))]);
+    EVITABLES = [...ids].filter(id => ALIMENTOS[id] && ALIMENTOS[id].compra.tipo !== 'bas' && id !== 'agua')
+      .map(id => ({ id, n: ALIMENTOS[id].n, b: sinTildes(ALIMENTOS[id].n) })).sort((a, b) => a.n.localeCompare(b.n, 'es'));
+  }
+  return EVITABLES;
+}
+export function buscarEvitables(q, evitar = []) {
+  const t = sinTildes(q).trim();
+  if (t.length < 2) return [];
+  const ya = new Set(evitar);
+  return evitables().filter(x => !ya.has(x.id) && x.b.includes(t)).sort((a, b) => (a.b.startsWith(t) ? 0 : 1) - (b.b.startsWith(t) ? 0 : 1)).slice(0, 8);
+}
+function resultadosEvitar(q, evitar) {
+  const r = buscarEvitables(q, evitar);
+  if (!r.length) return sinTildes(q).trim().length < 2 ? '' : '<li class="ayuda">Ningún alimento de las recetas se llama así.</li>';
+  return r.map(x => `<li><button type="button" class="fila" data-act="comida.evitar" data-id="${h(x.id)}"><span class="crece"><b>${h(x.n)}</b></span><span class="tenue">No lo quiero</span></button></li>`).join('');
+}
+function bloqueEvitar(n) {
+  const ya = n.evitar.filter(id => ALIMENTOS[id]);
+  return `<section class="tarjeta comida-sec" aria-labelledby="n-evitar-t"><h2 id="n-evitar-t">Alimentos que no quieres</h2>
+    <p class="ayuda">Si un plato lleva alguno, se cambia por uno equivalente o sale otro plato.</p>
+    ${ya.length ? `<div class="chips comida-evitados" role="group" aria-labelledby="n-evitar-t">${ya.map(id => `<button type="button" class="chip on" data-act="comida.noEvitar" data-id="${h(id)}" aria-label="Quitar ${h(ALIMENTOS[id].n)}">${h(ALIMENTOS[id].n)} <span aria-hidden="true">×</span></button>`).join('')}</div>` : ''}
+    <div class="campo"><label for="n-evitar">Buscar un alimento</label><input id="n-evitar" type="search" autocomplete="off" enterkeyhint="search" placeholder="Por ejemplo, champiñones" aria-controls="n-evitar-res"></div>
+    <ul class="lista comida-evitar-res" id="n-evitar-res" aria-live="polite"></ul></section>`;
+}
 function vistaAjustes(S, c) {
   if (!nutricionActiva(S)) return vistaMenuOPuesta(S, c);
   const n = c.n;
@@ -369,6 +465,7 @@ function vistaAjustes(S, c) {
     <h1 class="titulo-pantalla">Ajustes de comida</h1>
     <p class="ayuda comida-ajustes-ayuda">Al cambiar algo, el menú de la semana se rehace con ello.</p>
     ${bloquePrefs(S, n)}
+    ${bloqueEvitar(n)}
     ${bloqueSalud(S, n)}
     <section class="tarjeta comida-sec" aria-labelledby="n-gustos-t"><h2 id="n-gustos-t">Platos que has valorado</h2>
       ${gustos.length ? `<ul class="lista">${gustos.map(([id, g]) => `<li><div class="fila fila--quieta"><span class="crece"><b>${h(receta(id).n)}</b><span>${h(GUSTOS[g].nombre)}</span></span><button type="button" class="boton boton--texto" data-act="comida.quitarGusto" data-id="${h(id)}" aria-label="Quitar la valoración de ${h(receta(id).n)}">Quitar</button></div></li>`).join('')}</ul>`
@@ -396,8 +493,13 @@ function vista(params = []) {
 let pendiente = null;
 function montar(raiz) {
   devolverFoco(raiz);
+  const buscar = raiz && raiz.querySelector('#n-evitar');
+  if (buscar) {
+    buscar.addEventListener('input', () => { const res = raiz.querySelector('#n-evitar-res'); if (res) res.innerHTML = resultadosEvitar(buscar.value, nut(estado()).evitar); });
+    buscar.addEventListener('keydown', e => { if (e.key === 'Enter') e.preventDefault(); });
+  }
   const S = estado();
-  if (!nutricionActiva(S) || pendiente) return;
+  if (!nutricionActiva(S) || pendiente || rehacerPendiente) return;
   const c = contexto(S);
   if (!c.obj.ok) return;
   const e = estadoMenu(S, c);
@@ -406,10 +508,11 @@ function montar(raiz) {
     pendiente = null;
     const X = estado();
     if (!nutricionActiva(X) || rutaActual().ruta !== 'comida') return;
-    const ee = estadoMenu(X);
-    if (ee === 'ok') return;
+    const cx = contexto(X), ee = estadoMenu(X, cx);
+    if (ee === 'ok' || rehacerPendiente) return;
+    const porSalud = saludCambiada(cx.n.menu, cx.obj);
     rehacerMenu();
-    if (ee === 'rehacer' && !hayHojaAbierta()) aviso('He rehecho el menú: el anterior ya no encajaba con tus preferencias.', 'info');
+    if (ee === 'rehacer' && !hayHojaAbierta()) aviso(porSalud ? 'He rehecho el menú con lo que ha cambiado en tu salud.' : 'He rehecho el menú: el anterior ya no encajaba con tus preferencias.', 'info');
   }, 20);
 }
 // Variantes para probar una copia antes de cargarla (estado.importar → probarPantallas): sin montar nada.
@@ -433,7 +536,7 @@ export function lineaHoy(S, ahora = new Date()) {
   const hora = ahora.getHours() + ahora.getMinutes() / 60;
   const k = (FRANJAS.find(([x, fin]) => m.comidas.includes(x) && hora < fin) || ['cena'])[0];
   const cm = m.dias[indiceHoy()][k];
-  const nombres = cm.platos.map(x => plato(x, c.p)).filter(Boolean).map((pl, i) => (i ? minus(pl.receta.n) : pl.receta.n));
+  const nombres = cm.platos.map(x => plato(x, c.p)).filter(Boolean).map((pl, i) => (i ? minus(nombrePlato(pl)) : nombrePlato(pl)));
   if (!nombres.length) return '';
   return `<a class="linea-comida" href="#comida">${ICONOS_COMIDA.comida}<span class="crece"><b>${h(NOMBRE_COMIDA[k])} de hoy</b><span>${h(listaY(nombres))}</span></span>${ICONOS.sig}</a>`;
 }
@@ -504,27 +607,68 @@ acciones({
       if (k === 'embarazo' || k === 'diabetes') {
         const s = X.perfil.salud = X.perfil.salud || {};
         if (k === 'embarazo') { if (on) s.embarazo = +s.embarazo > 0 ? s.embarazo : 1; else { delete s.embarazo; if (s.vistoBueno) delete s.vistoBueno.embarazo; } }
-        else if (on) { s.diabetes = true; s.medicacion = [...new Set([...(s.medicacion || []), 'azucar'])]; }
-        else s.medicacion = (s.medicacion || []).filter(x => x !== 'azucar');
+        else if (on) {
+          if (s.diabetes !== true) { s.diabetes = true; n.desdeComida = ['diabetes']; }
+          s.medicacion = [...new Set([...(s.medicacion || []), 'azucar'])];
+        } else {
+          s.medicacion = (s.medicacion || []).filter(x => x !== 'azucar');
+          // Si la marcó Comida y no hay nada más de la diabetes en Perfil › Salud, se quita (cambia el entreno).
+          const otros = s.diabetesVista || s.diabetesPies || (s.vistoBueno && s.vistoBueno.diabetes);
+          if ((n.desdeComida || []).includes('diabetes') && !otros) delete s.diabetes;
+          delete n.desdeComida;
+        }
       } else if (on) n[k] = true; else delete n[k];
     }, k === 'embarazo' || k === 'diabetes' ? 'perfil' : 'nutricion');
+    if (k === 'embarazo' && on) aviso('Pon de cuántas semanas estás: el entrenador adapta tus sesiones según la semana.', 'info');
+    if (k === 'diabetes' && !on && (estado().perfil.salud || {}).diabetes === true) aviso('La diabetes sigue marcada en Perfil › Salud y adapta tus sesiones. Si ya no es tu caso, quítala allí.', 'info');
   },
-  'comida.dia': el => { diaSel = +el.dataset.v; pintar(); },
+  'comida.semanas': el => {
+    const v = Math.round(num(el.value));
+    if (!(v >= 1 && v <= 45)) { el.setAttribute('aria-invalid', 'true'); aviso('Las semanas de embarazo, de 1 a 45.', 'error'); return; }
+    el.removeAttribute('aria-invalid');
+    cambiar(X => { const s = X.perfil.salud = X.perfil.salud || {}; if (+s.embarazo > 0) s.embarazo = v; }, 'perfil-silencio');
+  },
+  'comida.irSalud': () => { ponerGrupo('salud'); ir('perfil'); },
+  'comida.evitar': el => {
+    const id = el.dataset.id;
+    if (!ALIMENTOS[id]) return;
+    cambiarPrefs(n => { n.evitar = [...new Set([...n.evitar, id])].sort(); });
+    aviso(`Apuntado: ${minus(ALIMENTOS[id].n)} no saldrá en tus menús`);
+    const b = $('#n-evitar'); if (b) { try { b.focus(); } catch { /* nada */ } }
+  },
+  'comida.noEvitar': el => {
+    const id = el.dataset.id;
+    cambiarPrefs(n => { n.evitar = n.evitar.filter(x => x !== id); });
+  },
+  'comida.dia': el => {
+    const v = +el.dataset.v;
+    if (v === indiceHoy()) diaSel = null; else { diaSel = v; diaSemanaSel = semanaActual(); }
+    pintar();
+  },
   'comida.receta': el => abrirReceta(el.dataset.s),
   'comida.gusto': el => {
     const s = el.dataset.s, v = el.dataset.v, sl = slotDe(estado(), s);
     if (!sl) return;
     const id = sl.x.r;
-    let nuevo = null, quitar = false;
+    let nuevo = null, quitar = false, huecos = 0, cambiados = 0;
     cambiar(X => {
       const g = X.nutricion.gustos;
       if (g[id] === v) delete g[id]; else g[id] = v;
       quitar = g[id] === 'nogusta' || g[id] === 'rechazo';
-      if (quitar) nuevo = ponerPlato(X, s, null);
+      if (!quitar) return;
+      // Se cambia en todos los huecos de la semana donde sale, empezando por el de la ficha.
+      const m = X.nutricion.menu, todos = [s];
+      m.dias.forEach((dd, di) => Object.entries(dd).forEach(([cc, cm]) => cm.platos.forEach((x, i) => { const k = `${di}.${cc}.${i}`; if (x.r === id && k !== s) todos.push(k); })));
+      huecos = todos.length;
+      for (const k of todos) { const r = ponerPlato(X, k, null); if (r) cambiados++; if (k === s) nuevo = r; }
     }, 'nutricion');
     if (quitar) {
       cerrarHoja();
-      aviso(nuevo ? `Apuntado. En su lugar: ${nuevo.n}.` : 'Apuntado: no saldrá en tus menús. Esta semana no hay otro parecido para cambiarlo.', nuevo ? '' : 'info');
+      const nombre = nombreDe(estado(), nuevo);
+      if (!cambiados) aviso('Apuntado: no saldrá en tus menús. Esta semana no hay otro parecido para cambiarlo.', 'info');
+      else if (huecos === 1) aviso(`Apuntado. En su lugar: ${nombre}.`);
+      else if (cambiados === huecos) aviso(`Apuntado. Lo he cambiado en las ${huecos} comidas de la semana donde salía${nombre ? `; aquí, por ${minus(nombre)}` : ''}.`);
+      else aviso(`Apuntado. Lo he cambiado en ${cambiados} de las ${huecos} comidas donde salía; en el resto no había otro parecido.`, 'info');
     } else abrirReceta(s);
   },
   'comida.alternativas': el => hojaAlternativas(el.dataset.s),
@@ -532,9 +676,22 @@ acciones({
     let r = null;
     cambiar(X => { r = ponerPlato(X, el.dataset.s, el.dataset.id); }, 'nutricion');
     cerrarHoja();
-    aviso(r ? `Cambiado por ${r.n}` : 'Ese plato ya no encaja: elige otro.', r ? '' : 'error');
+    aviso(r ? `Cambiado por ${minus(nombreDe(estado(), r))}` : 'Ese plato ya no encaja: elige otro.', r ? '' : 'error');
   },
-  'comida.ajustarMenu': () => { if (rehacerMenu()) aviso('Menú ajustado a tus datos de ahora'); },
+  // Ajusta las raciones de los platos de ahora al objetivo nuevo (los platos, los cambios a mano y lo tachado se
+  // quedan). Si así algún día no cuadra, se pregunta antes de rehacer la semana entera.
+  'comida.ajustarMenu': async () => {
+    const S = estado(), c = contexto(S);
+    if (!c.obj.ok || !c.n.menu || estadoMenu(S, c) !== 'ok') return;
+    const r = ajustarRaciones(c.n.menu, c.n, c.obj);
+    if (!r.fuera) {
+      cambiar(X => { X.nutricion.menu = { ...r.menu, seg: [...segDe(c.obj)] }; }, 'nutricion');
+      aviso('Raciones ajustadas a tus datos de ahora. Los platos son los mismos.');
+      return;
+    }
+    if (!await confirmar(`Con tus datos de ahora, ajustar las raciones no basta para que cuadren ${r.fuera === 1 ? 'un día' : r.fuera + ' días'}. ¿Rehacer el menú de la semana con tus datos de ahora? Cambiarán los platos, también los que hayas cambiado a mano.`, { si: 'Rehacer el menú' })) return;
+    if (rehacerMenu()) aviso('Menú rehecho con tus datos de ahora');
+  },
   'comida.otroMenu': async () => {
     if (!await confirmar('¿Otro menú para esta semana? Se cambian todos los platos (también los que ya hayas cambiado a mano).', { si: 'Cambiar el menú' })) return;
     const n = nut(estado());
@@ -565,6 +722,7 @@ acciones({
   'comida.desmarcar': () => cambiar(X => { if (X.nutricion) delete X.nutricion.compra; }, 'nutricion'),
   'comida.compartir': async () => {
     const texto = textoLista(estado());
+    if (!texto) { aviso('Ya lo tienes todo: no queda nada por tachar.', 'info'); return; }
     try {
       if (typeof navigator.share === 'function') { await navigator.share({ title: 'Lista de la compra', text: texto }); return; }
       if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') { await navigator.clipboard.writeText(texto); aviso('Lista copiada: pégala donde quieras'); return; }

@@ -1,7 +1,8 @@
 // Comida (nutrición, parte 2 de 3; docs/nutricion.md) en un Chromium de verdad:
 // - completa, con las cabeceras de vercel.json (CSP estricta): puesta en marcha (pide el peso), menú del día, otro día
-//   de la semana, ficha de receta, cambiar plato, lista de la compra (lo tachado sobrevive a recargar) y ajustes, sin
-//   violaciones de CSP y con contraste AA medido en cada pantalla (medir-contraste.mjs, el del sistema);
+//   de la semana, ficha de receta, cambiar plato, lista de la compra (lo tachado sobrevive a recargar), ajustes (con
+//   la búsqueda de alimentos que no quieres) y el menú con nombres adaptados a la alergia a la leche, sin violaciones
+//   de CSP y con contraste AA medido en cada pantalla (medir-contraste.mjs, el del sistema);
 // - la barra con cinco pestañas a 320 px: cada pestaña y cada día de la semana de Comida, al menos 44 × 44 px, sin
 //   cortar los nombres ni desbordar la página;
 // - libre, publicada como en GitHub Pages bajo /el-plan/ (CSP en el <meta>): el mismo recorrido, sin IA, sin ninguna
@@ -125,6 +126,19 @@ async function recorrido(page, B, { libre = false, mirar = async () => {} } = {}
   await expect(page.locator('h1')).toHaveText('Ajustes de comida');
   await expect(page.locator('[data-act="comida.alergia"][data-v="crustaceos"]')).toHaveAttribute('aria-pressed', 'true');
   await mirar('7-ajustes');
+  // Alimentos que no quieres: buscar (sin tildes) y ver los resultados.
+  await page.fill('#n-evitar', 'champi');
+  await expect(page.locator('#n-evitar-res [data-act="comida.evitar"][data-id="champinon"]')).toBeVisible();
+  await page.locator('#n-evitar').scrollIntoViewIfNeeded();
+  await mirar('7b-ajustes-evitar');
+  // Alergia a la leche: los nombres dicen lo que se cambió («Café con bebida de soja», «Con … en vez de …»).
+  await page.click('[data-act="comida.alergia"][data-v="lacteos"]');
+  await page.goto(B + '#comida');
+  await expect(page.locator('.comida-dias')).toBeVisible();
+  await expect(page.locator('.comida-adaptada').first()).toBeVisible();
+  await expect(page.locator('#vista')).not.toContainText(/café con leche/i);
+  await page.locator('.comida-adaptada').first().scrollIntoViewIfNeeded();
+  await mirar('2c-menu-adaptado');
   // Hoy: la línea discreta
   await page.goto(B + '#hoy');
   await expect(page.locator('.linea-comida')).toContainText('Comida de hoy');

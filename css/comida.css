@@ -120,3 +120,16 @@
 /* ---------- Barra de pestañas con cinco: caben a 320 px (64 px cada una) ---------- */
 #nav .pestana { min-width: 0; padding: 0 2px; }
 #nav .pestana span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* ---------- Revisión: nombres honestos, salud y alimentos que no quieres ---------- */
+/* Lo que se cambió del plato («Con bebida de soja en vez de leche…»): se lee antes que las cifras. */
+.lista .fila .crece > .comida-adaptada { color: var(--texto-1); }
+/* Lo que cuelga de una casilla de salud (semanas de embarazo, enlace a Perfil › Salud). */
+.comida-sub { margin: 0 0 var(--e-3) calc(22px + var(--e-3)); }
+.comida-sub .campo { max-width: 12rem; }
+.comida-sub .ayuda { margin-top: var(--e-1); }
+.comida-evitados { margin: var(--e-2) 0 var(--e-3); }
+.comida-evitar-res { margin-top: var(--e-1); }
+.comida-evitar-res .fila { min-height: 44px; }
+.comida-evitar-res .tenue { font-size: var(--t-secundario); color: var(--texto-2); white-space: nowrap; }
+.comida-evitar-res li.ayuda { padding: var(--e-2) 0; }

@@ -41,8 +41,8 @@ export async function recorridoComida(modo) {
   const platosDe = m => m.dias.flatMap(d => Object.values(d).flatMap(cm => cm.platos));
   const PROHIBIDO = /\bIA\b|inteligencia artificial|\bnube\b|c[oó]digo de acceso|V[ií]ctor|Virginia|app anterior/i;
   const sinIA = donde => { if (!libre) return; const t = doc.body.textContent; const m = t.match(PROHIBIDO); assert.equal(m && m[0], null, `«${m && m[0]}» en ${donde}`); };
-  // Cifras de energía, proteína o peso: «2300 kcal», «35 g», «70 kg», «200 ml».
-  const CIFRAS = /\d[\d.,]*\s*(kcal|g\b|kg\b|ml\b|gramos|calor)/i;
+  // Cifras de energía, proteína o peso: «2300 kcal», «35 g», «70 kg», «200 ml», «1,5 L», decimales o el IMC.
+  const CIFRAS = /\d[\d.,]*\s*(kcal|g\b|kg\b|ml\b|l\b|litros?|gramos|calor)|\bIMC\b|\d+,\d/i;
 
   test(`${modo}: la barra tiene cinco pestañas, con «Comida» entre Ejercicios y Perfil`, async () => {
     await a.ir('hoy');
@@ -210,22 +210,24 @@ export async function recorridoComida(modo) {
     sinIA('ajustes');
   });
 
-  test(`${modo}: ajustes: una alergia nueva rehace el menú al momento y ningún plato la lleva`, async () => {
+  test(`${modo}: ajustes: una alergia nueva rehace el menú justo después (sin bloquear el clic) y ningún plato la lleva`, async () => {
     const antes = JSON.stringify(nut().menu.dias);
+    const cambiado = () => JSON.stringify(nut().menu.dias) !== antes;
     a.clic('[data-act="comida.alergia"][data-v="pescado"]');
-    await a.tic();
-    assert.ok(nut().alergias.includes('pescado'));
-    assert.notEqual(JSON.stringify(nut().menu.dias), antes);
+    assert.ok(nut().alergias.includes('pescado'), 'la alergia se guarda en el clic');
+    assert.equal(cambiado(), false, 'el menú no se rehace dentro del clic');
+    await esperar(cambiado);
     for (const x of platosDe(nut().menu)) assert.ok(!R.plato(x, prefs()).i.some(([id]) => D.ALIMENTOS[id].al.includes('pescado')), x.r);
     // Sin gluten: es la alergia al gluten (no se duplica).
     $('[data-cambio="comida.sin"][data-k="gluten"]').checked = true;
+    const antesGluten = JSON.stringify(nut().menu.dias);
     $('[data-cambio="comida.sin"][data-k="gluten"]').dispatchEvent(new w.Event('change', { bubbles: true }));
-    await a.tic();
+    await esperar(() => JSON.stringify(nut().menu.dias) !== antesGluten);
     assert.ok(nut().alergias.includes('gluten'));
     for (const x of platosDe(nut().menu)) assert.ok(!R.plato(x, prefs()).i.some(([id]) => D.ALIMENTOS[id].al.includes('gluten')), x.r);
     // Comidas al día: 3.
     a.clic('[data-act="comida.comidas"][data-v="3"]');
-    await a.tic();
+    await esperar(() => nut().menu.comidas.length === 3);
     assert.deepEqual(nut().menu.comidas, ['desayuno', 'comida', 'cena']);
     // Otro menú: pregunta y cambia la semilla.
     const semilla = nut().semilla;
@@ -290,10 +292,27 @@ export async function recorridoComida(modo) {
     await a.tic();
     assert.equal(nut().compra, undefined);
     assert.match($('#compra-cuenta').textContent, new RegExp(`0 de ${total} tachados`));
-    // De hoy al domingo: menos cosas.
+    // De hoy al domingo: menos cosas, y la cabecera (también la del texto) dice el rango de verdad.
     a.clic('[data-act="comida.compraDias"][data-v="hoy"]');
     await a.tic();
     assert.ok($$('[data-cambio="comida.tachar"]').length < total);
+    assert.match($('.comida-semana').textContent, /De hoy al domingo: del 9 al 13 de diciembre/);
+    compartido = null;
+    w.navigator.share = async d => { compartido = d; };
+    a.clic('[data-act="comida.compartir"]');
+    await esperar(() => compartido);
+    assert.match(compartido.text, /^Lista de la compra \(de hoy al domingo, del 9 al 13 de diciembre\)/);
+    // Todo tachado: no se comparte la lista entera; dice que ya está.
+    a.estado.cambiar(X => { X.nutricion.compra = { semana: '2026-W50', tachados: $$('[data-cambio="comida.tachar"]').map(c => c.dataset.id).sort() }; }, 'nutricion');
+    await a.tic();
+    compartido = null;
+    a.clic('[data-act="comida.compartir"]');
+    await a.tic();
+    assert.equal(compartido, null, 'no comparte nada');
+    assert.match($('#aviso').textContent, /Ya lo tienes todo/);
+    delete w.navigator.share;
+    a.clic('[data-act="comida.desmarcar"]');
+    await a.tic();
     a.clic('[data-act="comida.compraDias"][data-v="semana"]');
     await a.tic();
   });
@@ -302,15 +321,15 @@ export async function recorridoComida(modo) {
     await a.ir('comida/ajustes');
     const tca = $('[data-cambio="comida.salud"][data-k="tca"]');
     tca.checked = true; tca.dispatchEvent(new w.Event('change', { bubbles: true }));
-    await a.tic();
     assert.equal(nut().tca, true);
-    assert.equal(nut().menu.objetivo.kcal, E.objetivosDiarios(E.datosNutricion(S())).kcal, 'menú de mantenimiento');
+    await esperar(() => nut().menu.objetivo.kcal === E.objetivosDiarios(E.datosNutricion(S())).kcal, { que: 'menú de mantenimiento' });
+    assert.deepEqual(nut().menu.seg, ['tca'], 'el menú guarda con qué seguridad se montó');
     await a.ir('comida');
     assert.ok($('.comida-dias'));
     assert.equal($('.comida-resumen'), null);
     assert.doesNotMatch(vista(), CIFRAS);
     assert.doesNotMatch(vista(), /objetivo de (energía|proteína)|tu peso/i);
-    assert.match(vista(), /lo que has contado sobre tu relación con la comida/);
+    assert.match(vista(), /lo que has contado sobre tu salud y tu relación con la comida/);
     for (const b of $$('[data-act="comida.receta"]').slice(0, 4)) {
       a.clic(b); await a.tic();
       assert.doesNotMatch($('.hoja').textContent, CIFRAS, 'ficha ' + b.dataset.s);
@@ -326,8 +345,8 @@ export async function recorridoComida(modo) {
     await a.ir('comida/ajustes');
     const t2 = $('[data-cambio="comida.salud"][data-k="tca"]');
     t2.checked = false; t2.dispatchEvent(new w.Event('change', { bubbles: true }));
-    await a.tic();
     assert.equal(nut().tca, undefined);
+    await esperar(() => nut().menu.seg && nut().menu.seg.length === 0);
   });
 
   test(`${modo}: embarazo y diabetes son los de Perfil › Salud; lactancia y riñón, de la nutrición`, async () => {
@@ -335,22 +354,44 @@ export async function recorridoComida(modo) {
     await pon('diabetes', true);
     assert.equal(S().perfil.salud.diabetes, true);
     assert.deepEqual(S().perfil.salud.medicacion, ['azucar']);
+    assert.deepEqual(nut().desdeComida, ['diabetes'], 'se apunta que la marcó Comida');
     assert.ok(E.objetivosDiarios(E.datosNutricion(S())).seguridad.motivos.includes('diabetes'));
+    // La marcó Comida y no hay nada más de la diabetes: al desmarcarla aquí se quita también de Perfil › Salud
+    // (si no, el entrenador seguiría limitando el esfuerzo).
     await pon('diabetes', false);
     assert.deepEqual(S().perfil.salud.medicacion, []);
+    assert.equal(S().perfil.salud.diabetes, undefined);
+    assert.equal(nut().desdeComida, undefined);
     await pon('embarazo', true);
     assert.equal(S().perfil.salud.embarazo, 1);
+    assert.match($('#aviso').textContent, /cuántas semanas/);
+    assert.ok($('#n-semanas'), 'pide las semanas aquí');
+    await cambiarCampo('#n-semanas', '18');
+    assert.equal(S().perfil.salud.embarazo, 18);
+    await cambiarCampo('#n-semanas', '60');
+    assert.equal($('#n-semanas').getAttribute('aria-invalid'), 'true');
+    assert.equal(S().perfil.salud.embarazo, 18, 'unas semanas imposibles no se guardan');
     // C-NUT-SEG-5: sin curados ni ahumados en el menú.
+    await esperar(() => (nut().menu.seg || []).includes('embarazo'));
     for (const x of platosDe(nut().menu)) assert.ok(!R.plato(x, prefs()).i.some(([id]) => D.ALIMENTOS[id].noEmb), x.r);
     await pon('embarazo', false);
     assert.equal(S().perfil.salud.embarazo, undefined);
+    assert.equal($('#n-semanas'), null);
     await pon('renal', true);
     assert.equal(nut().renal, true);
     await pon('renal', false);
     assert.equal(nut().renal, undefined);
+    await esperar(() => (nut().menu.seg || []).length === 0);
   });
 
-  test(`${modo}: semana nueva: el menú se monta solo al entrar y lo de la anterior cuenta para rotar`, async () => {
+  test(`${modo}: semana nueva: el menú se monta solo al entrar, lo de la anterior cuenta para rotar y lo tachado no pasa`, async () => {
+    // Algo tachado esta semana, que en la siguiente no debe salir tachado.
+    await a.ir('comida/compra');
+    const caja = $('[data-cambio="comida.tachar"]');
+    caja.checked = true; caja.dispatchEvent(new w.Event('change', { bubbles: true }));
+    await a.tic();
+    const id = caja.dataset.id;
+    assert.deepEqual(nut().compra, { semana: '2026-W50', tachados: [id] });
     const viejas = M.recetasDe(nut().menu);
     reloj.avanzar(5 * 864e5); // lunes 14
     await a.ir('hoy');
@@ -359,7 +400,12 @@ export async function recorridoComida(modo) {
     await esperar(() => nut().menu.semana === '2026-W51' && $('.comida-dias'));
     assert.deepEqual(nut().recientes, viejas);
     assert.equal($('[data-act="comida.dia"][aria-pressed="true"]').dataset.v, '0');
-    assert.deepEqual(nut().compra, undefined);
+    await a.ir('comida/compra');
+    assert.match($('#compra-cuenta').textContent, /^0 de \d+ tachados/);
+    assert.equal($$('[data-cambio="comida.tachar"]:checked').length, 0, 'lo tachado de la semana pasada no cuenta');
+    const misma = $(`[data-cambio="comida.tachar"][data-id="${id}"]`);
+    if (misma) assert.equal(misma.checked, false);
+    assert.equal($('[data-act="comida.desmarcar"]').hidden, true);
   });
 
   test(`${modo}: una copia con nutrición se prueba en todas las pantallas y se carga`, async () => {
