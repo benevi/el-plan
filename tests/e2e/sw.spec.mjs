@@ -222,7 +222,7 @@ test('caché estropeada: con red, el vigilante la tira y recarga desde la red; s
   await context.setOffline(false);
   // Con red, «Volver a intentar»: el vigilante rescata (una vez) y la app vuelve.
   await page.click('#fallo-arranque button');
-  await expect(page.locator('#nav a')).toHaveCount(4, { timeout: 20000 });
+  await expect(page.locator('#nav a')).toHaveCount(5, { timeout: 20000 });
   await appEntera(page, 'A');
   // Y vuelve a instalarse entera, sin red sigue funcionando.
   await enPagina(page, async () => !!navigator.serviceWorker.controller && (await caches.keys()).length === 1);
