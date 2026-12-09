@@ -33,7 +33,7 @@ import { chip, segmento, devolverFoco } from '../perfil/controles.js';
 import { ponerGrupo } from '../perfil/grupo.js';
 import { nutricionVacia } from './forma.js';
 import { datosNutricion, objetivosDiarios, cuidadosDe, NOMBRE_COMIDA, AVISO_GENERAL } from './energia.js';
-import { menuDesdeEstado, recetasDe, preferencias, resumenDia, alternativas, listaCompra, lunesDe, ajustarRaciones } from './motor.js';
+import { menuDesdeEstado, recetasDe, preferencias, resumenDia, alternativas, listaCompra, lunesDe, ajustarRaciones, plural } from './motor.js';
 import { receta, plato, extra, etiquetas, DIETAS } from './recetario.js';
 import { RECETAS, COMPLEMENTOS } from '../../datos/recetas.js';
 
@@ -108,14 +108,37 @@ const lista = l => [...(Array.isArray(l) ? l : [])].sort().join();
 // La salud cambió desde que se montó el menú (diabetes marcada en Perfil, lactancia con Comida desactivada, el
 // embarazo o la tensión alta, que cambian los alimentos…).
 const saludCambiada = (m, obj, S) => !!m && (lista(m.motivos) !== lista(segDe(obj)) || lista(m.seg) !== lista(cuidadosDe(S)));
+// Con seguridad (C-NUT-MENU-5) la energía es un suelo y, con el riñón, la proteína un techo: si el objetivo de ahora
+// sube el suelo (más semanas de embarazo, un IMC bajo que gana peso) o baja el techo, el menú viejo ya no vale tal
+// cual. Se mira el objetivo con que se montó (no los días), así que tras ajustar o rehacer no se repite.
+function fueraDeLimites(m, obj) {
+  if (!m || !m.objetivo || !obj || !obj.ok) return false;
+  const t = obj.tolerancia || {};
+  const suelo = (t.energia === 'suelo' || !!obj.seguridad) && m.objetivo.kcal < obj.kcal * 0.995;
+  const techo = t.proteina === 'techo' && m.objetivo.proteina > obj.proteina * 1.005;
+  return suelo || techo;
+}
 // ¿El menú guardado vale para hoy? 'nuevo' (no hay o es de otra semana), 'rehacer' (ya no encaja con las comidas,
-// las alergias, la dieta o la salud, o hay un cambio de preferencias a punto de rehacerlo) u 'ok'.
+// las alergias, la dieta o la salud, o hay un cambio de preferencias a punto de rehacerlo), 'ajustar' (los platos
+// valen, pero las raciones quedan por debajo del suelo de seguridad o por encima del techo) u 'ok'.
 function estadoMenu(S, c = contexto(S)) {
   const m = c.n.menu;
   if (!m || m.semana !== semanaActual()) return 'nuevo';
   if (rehacerPendiente || m.comidas.length !== c.n.comidas || saludCambiada(m, c.obj, S)) return 'rehacer';
   if (m.dias.some(d => Object.values(d).some(cm => cm.platos.some(x => !plato(x, c.p)) || cm.extras.some(x => !extra(x, c.p))))) return 'rehacer';
+  if (fueraDeLimites(m, c.obj)) return 'ajustar';
   return 'ok';
+}
+// Ajusta las raciones del menú al objetivo de ahora (mismos platos). Devuelve true si todos los días cuadran; si no,
+// no cambia nada (quien llama decide si rehacer la semana).
+function ajustarEn(X) {
+  const obj = objetivosDiarios(datosNutricion(X));
+  const n = X.nutricion;
+  if (!obj.ok || !n || !n.menu) return false;
+  const r = ajustarRaciones(n.menu, X, obj);
+  if (r.fuera) return false;
+  n.menu = { ...r.menu, motivos: [...segDe(obj)] };
+  return true;
 }
 // El objetivo del menú ya no es el de ahora (cambió el peso, los objetivos, los días o la salud).
 function objetivoCambiado(m, obj) {
@@ -332,7 +355,7 @@ function slotDe(S, s) {
   const x = m && m.dias[d] && m.dias[d][c] && m.dias[d][c].platos[i];
   return x ? { d, c, i, x, m } : null;
 }
-const plural2 = (n, u) => (n === 1 ? u : /[aeiouáéíóú]$/.test(u) ? u + 's' : u + 'es');
+const plural2 = (n, u) => (n === 1 ? u : plural(u));
 function cantidad(id, g, cifras) {
   const a = ALIMENTOS[id];
   if (!a) return '';
@@ -525,7 +548,15 @@ function montar(raiz) {
     if (!nutricionActiva(X) || rutaActual().ruta !== 'comida') return;
     const cx = contexto(X), ee = estadoMenu(X, cx);
     if (ee === 'ok' || rehacerPendiente) return;
-    const porSalud = saludCambiada(cx.n.menu, cx.obj);
+    if (ee === 'ajustar') {
+      // C-NUT-MENU-5: por debajo del suelo de seguridad no se queda. Primero las raciones; si no basta, la semana.
+      let ajustado = false;
+      cambiar(Y => { if (Y.nutricion && Y.nutricion.activo) ajustado = ajustarEn(Y); }, 'nutricion');
+      if (!ajustado) rehacerMenu();
+      if (!hayHojaAbierta()) aviso(ajustado ? 'He ajustado las raciones a lo que ha cambiado en tu salud. Los platos son los mismos.' : 'He rehecho el menú con lo que ha cambiado en tu salud.', 'info');
+      return;
+    }
+    const porSalud = saludCambiada(cx.n.menu, cx.obj, X);
     rehacerMenu();
     if (ee === 'rehacer' && !hayHojaAbierta()) aviso(porSalud ? 'He rehecho el menú con lo que ha cambiado en tu salud.' : 'He rehecho el menú: el anterior ya no encajaba con tus preferencias.', 'info');
   }, 20);
@@ -544,8 +575,9 @@ export function lineaHoy(S, ahora = new Date()) {
   if (!nutricionActiva(S)) return '';
   const c = contexto(S);
   if (!c.obj.ok) return '';
-  const m = c.n.menu;
-  if (estadoMenu(S, c) !== 'ok') {
+  const m = c.n.menu, e = estadoMenu(S, c);
+  // 'ajustar': los platos valen; las raciones se ajustan al entrar en Comida.
+  if (e !== 'ok' && e !== 'ajustar') {
     return `<a class="linea-comida" href="#comida">${ICONOS_COMIDA.comida}<span class="crece"><b>Comida</b><span>Prepara tu menú de esta semana</span></span>${ICONOS.sig}</a>`;
   }
   const hora = ahora.getHours() + ahora.getMinutes() / 60;
@@ -646,7 +678,8 @@ acciones({
     const v = Math.round(num(el.value));
     if (!(v >= 1 && v <= 45)) { el.setAttribute('aria-invalid', 'true'); aviso('Las semanas de embarazo, de 1 a 45.', 'error'); return; }
     el.removeAttribute('aria-invalid');
-    cambiar(X => { const s = X.perfil.salud = X.perfil.salud || {}; if (+s.embarazo > 0) s.embarazo = v; }, 'perfil-silencio');
+    // Con repintado: las semanas cambian la energía extra (C-NUT-ENER-5) y el menú se ajusta al entrar (montar).
+    cambiar(X => { const s = X.perfil.salud = X.perfil.salud || {}; if (+s.embarazo > 0) s.embarazo = v; }, 'perfil');
   },
   'comida.irSalud': () => { ponerGrupo('salud'); ir('perfil'); },
   'comida.evitar': el => {

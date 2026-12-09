@@ -46,6 +46,12 @@ const fechaISO = v => (typeof v === 'string' && v.length <= 40 && /^\d{4}-\d{2}-
 // eslint-disable-next-line no-control-regex
 const texto = (v, max) => (typeof v === 'string' ? v.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, '').trim().slice(0, max) : '');
 
+// Perfil › Salud cambió la diabetes a mano: la marca `desdeComida` (la puso Comida) ya no vale, así que desmarcarla
+// en Comida no la quitará de Perfil (sería borrar un dato que la persona puso ella misma).
+export function diabetesTocadaEnPerfil(S) {
+  if (S && S.nutricion && Array.isArray(S.nutricion.desdeComida)) delete S.nutricion.desdeComida;
+}
+
 export function nutricionVacia() {
   return { v: VERSION_NUTRICION, activo: false, comidas: 4, dieta: 'omnivora', sinLactosa: false, alergias: [], evitar: [], gustos: {}, semilla: 0, recientes: [], menu: null };
 }

@@ -667,7 +667,7 @@ export function cambiarPlato(menu, d, c, idx, fuente = {}, { saltar = [] } = {})
 
 // ── Lista de la compra (C-NUT-COMPRA) ──
 // Suma los gramos de la semana (o de los días pedidos), los agrupa por secciones y los redondea a unidades de compra.
-const plural = u => (/[aeiouáéíóú]$/.test(u) ? u + 's' : /k$/.test(u) ? u + 's' : u + 'es');
+export const plural = u => (/[aeiouáéíóú]$/.test(u) ? u + 's' : /k$/.test(u) ? u + 's' : u + 'es');
 const kg = g => (g >= 1000 ? (Math.round(g / 100) / 10).toString().replace('.', ',') + ' kg' : Math.round(g) + ' g');
 const litros = ml => (ml >= 1000 ? (Math.round(ml / 100) / 10).toString().replace('.', ',') + ' L' : Math.round(ml) + ' ml');
 export function cantidadCompra(id, g) {

@@ -192,7 +192,7 @@ export async function recorridoRevision(modo) {
     a.estado.cambiar(X => { X.nutricion.menu.dias[2].cena.platos[0] = { r: alt[0].r, f: alt[0].f }; X.nutricion.compra = { semana: '2026-W50', tachados: ['tomate'] }; }, 'nutricion');
     const huecos = m => m.dias.map(d => Object.fromEntries(Object.entries(d).map(([c, cm]) => [c, cm.platos.map(x => x.r)])));
     const antes = huecos(nut().menu), kcalAntes = nut().menu.objetivo.kcal;
-    pesoHoy(70);
+    pesoHoy(55); // con seguridad, bajar el objetivo no rompe el suelo: lo ajusta la persona
     await a.ir('hoy'); await a.ir('comida');
     assert.ok($('.comida-cambio'), 'avisa de que los datos han cambiado');
     assert.match($('.comida-cambio').textContent, /los platos son los mismos/);
@@ -215,6 +215,79 @@ export async function recorridoRevision(modo) {
     assert.equal($('#n-semanas').value, '20');
     const el = $('#n-semanas'); el.value = '24'; el.dispatchEvent(new w.Event('change', { bubbles: true })); await a.tic();
     assert.equal(S().perfil.salud.embarazo, 24);
+  });
+
+  test(`${modo}: subir las semanas de embarazo repinta y sube las raciones al suelo de seguridad (C-NUT-ENER-5, C-NUT-MENU-5)`, async () => {
+    await a.ir('comida');
+    await esperar(() => $('.comida-dias'));
+    assert.ok(S().perfil.salud.embarazo < 28, 'segundo trimestre');
+    const antes = nut().menu.objetivo.kcal;
+    await a.ir('comida/ajustes');
+    const el = $('#n-semanas'); el.value = '30'; el.dispatchEvent(new w.Event('change', { bubbles: true }));
+    assert.equal(S().perfil.salud.embarazo, 30);
+    assert.ok(obj().kcal > antes, 'el tercer trimestre pide más energía');
+    await esperar(() => nut().menu.objetivo.kcal === obj().kcal, { que: 'raciones al objetivo de 30 semanas' });
+    assert.equal($('#n-semanas').value, '30', 'repintado con el dato nuevo');
+    assert.match($('#aviso').textContent, /lo que ha cambiado en tu salud/);
+    await a.ir('comida');
+    await esperar(() => $('.comida-dias'));
+    assert.doesNotMatch(vista(), /Tus datos han cambiado/, 'no se queda por debajo esperando un botón');
+    for (const d of nut().menu.dias) assert.ok(M.desvio(M.resumenDia(d, prefs()), obj()).k >= -0.06, 'cada día cerca del suelo o por encima');
+  });
+
+  test(`${modo}: un IMC bajo que gana peso: el menú sube al suelo nuevo al entrar en Comida, sin pedirlo`, async () => {
+    a.estado.cambiar(X => { delete X.perfil.salud.embarazo; }, 'perfil');
+    pesoHoy(46);
+    await a.ir('comida');
+    await esperar(() => (nut().menu.motivos || []).includes('imc') && nut().menu.objetivo.kcal === obj().kcal && $('.comida-dias'), { que: 'menú con el IMC bajo' });
+    const platos = JSON.stringify(nut().menu.dias.map(d => Object.values(d).map(cm => cm.platos.map(x => x.r))));
+    pesoHoy(50); // IMC aún bajo: el suelo sube
+    assert.ok(obj().seguridad.motivos.includes('imc'));
+    assert.ok(obj().kcal > nut().menu.objetivo.kcal);
+    await a.ir('hoy');
+    assert.doesNotMatch($('.linea-comida').textContent, /Prepara tu menú/, 'los platos valen: Hoy los enseña');
+    await a.ir('comida');
+    await esperar(() => nut().menu.objetivo.kcal === obj().kcal, { que: 'raciones al suelo nuevo' });
+    if (/ajustado las raciones/.test($('#aviso').textContent)) {
+      assert.equal(JSON.stringify(nut().menu.dias.map(d => Object.values(d).map(cm => cm.platos.map(x => x.r)))), platos, 'mismos platos');
+    }
+    pesoHoy(62);
+    a.estado.cambiar(X => { X.perfil.salud.embarazo = 20; }, 'perfil');
+    await a.ir('comida');
+    await esperar(() => (nut().menu.motivos || []).join() === 'embarazo' && $('.comida-dias'));
+  });
+
+  test(`${modo}: la diabetes que puso Comida y la persona vuelve a marcar en Perfil ya no se quita desde Comida`, async () => {
+    await a.ir('comida/ajustes');
+    await marcar('[data-cambio="comida.salud"][data-k="diabetes"]', true);
+    assert.deepEqual(nut().desdeComida, ['diabetes']);
+    await a.ir('perfil');
+    if (!$('[data-cambio="perfil.salud"][data-k="diabetes"]')) { a.clic('[data-act="perfil.grupo"][data-v="salud"]'); await a.tic(); }
+    await marcar('[data-cambio="perfil.salud"][data-k="diabetes"]', false);
+    assert.equal(S().perfil.salud.diabetes, undefined);
+    assert.equal(nut().desdeComida, undefined, 'la marca se olvida al tocarla en Perfil');
+    await marcar('[data-cambio="perfil.salud"][data-k="diabetes"]', true);
+    a.estado.cambiar(X => { X.perfil.salud.medicacion = ['azucar']; }, 'perfil');
+    await a.ir('comida/ajustes');
+    await marcar('[data-cambio="comida.salud"][data-k="diabetes"]', false);
+    assert.equal(S().perfil.salud.diabetes, true, 'la puso la persona: se queda');
+    assert.match($('#aviso').textContent, /sigue marcada en Perfil › Salud/);
+    a.estado.cambiar(X => { delete X.perfil.salud.diabetes; }, 'perfil');
+  });
+
+  test(`${modo}: con TCA, la compra dice las unidades con el plural bien hecho («bricks», no «brickes»)`, async () => {
+    await a.ir('comida/ajustes');
+    await marcar('[data-cambio="comida.salud"][data-k="tca"]', true);
+    await a.ir('comida');
+    await esperar(() => $('.comida-dias'));
+    await a.ir('comida/compra');
+    assert.doesNotMatch(vista(), /brickes|bolsaes/);
+    assert.doesNotMatch(vista(), CIFRAS);
+    assert.equal(M.plural('brick'), 'bricks');
+    await a.ir('comida/ajustes');
+    await marcar('[data-cambio="comida.salud"][data-k="tca"]', false);
+    await a.ir('comida');
+    await esperar(() => !(nut().menu.motivos || []).includes('tca') && $('.comida-dias'));
   });
 
   test(`${modo}: «No me gusta» cambia esa receta en todas las comidas de la semana`, async () => {
