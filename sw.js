@@ -9,14 +9,14 @@
 // - La versión nueva espera hasta que la persona toca «Actualizar» (js/nucleo/version.js), salvo que
 //   la versión activa sea de antes de este esquema (ver `install`).
 // VERSION y HUELLAS las escribe `npm run version` (scripts/version.mjs): no las cambies a mano.
-const VERSION = 'pipos-app-d6e4d87f4430';
+const VERSION = 'pipos-app-2b2e7fbbff61';
 const PREFIJO = 'pipos-app-';
 const DE_MAIN = ['elplan-v3.3.0', 'elplan-v3.3.0-ext'];
 // También las de versiones antiguas de esta app (pipos-5.x.y…), que se borraban antes.
 const esNuestra = k => k.startsWith(PREFIJO) || DE_MAIN.includes(k) || /^pipos-\d/.test(k);
 // Huella de cada archivo de APP (la escribe también `npm run version`): la instalación solo acepta estos.
 const HUELLAS = {
-  './': 'sha256-AiRnCnzPXaUhB1bhMmqkPhkVGN8ZA5d5gktXsfDGwok=',
+  './': 'sha256-2bDFF05eS7Q+QPnWOWB1d0FSXOi0K2tr2CsHDqN/FUc=',
   './css/areas.css': 'sha256-ZzfU6KU7w/c5tUfsaTBCfqAoUQ9P+jMbXw61jQdPLug=',
   './css/componentes.css': 'sha256-bmSI+RXBicBquqCPWDgPR4dRx61wIYs4Ruan6wI6qlY=',
   './css/ejercicios.css': 'sha256-pPqlssCGyUQDuLK11WM2dbUmpGleib9zW3MPjQ4MIcM=',
@@ -35,7 +35,7 @@ const HUELLAS = {
   './icons/icon.svg': 'sha256-sJzu6OtKFXuo/fIR4P5sSXUivY6OWsXJkeVRxMzZ8HM=',
   './icons/logo.svg': 'sha256-5zigwm3jcX26G6wTlAB+IViwYh0i6bnBGth9bvhdROE=',
   './icons/maskable-512.png': 'sha256-tdm98mEZRBgddtEiMnKlHmSGq8rylRfSma5jYNi27yE=',
-  './index.html': 'sha256-AiRnCnzPXaUhB1bhMmqkPhkVGN8ZA5d5gktXsfDGwok=',
+  './index.html': 'sha256-2bDFF05eS7Q+QPnWOWB1d0FSXOi0K2tr2CsHDqN/FUc=',
   './js/areas/ejercicios/buscador.js': 'sha256-dXJ7NSnIWHQf8Vm2yDQuDsr3K0u6F9WTDtPPoVTdy2w=',
   './js/areas/ejercicios/indice.js': 'sha256-R5Kr9OhCq3N8mpt+WJTg/uTqg3k9s3q63XAjzYwSNDI=',
   './js/areas/entrenador/alarma.js': 'sha256-d2If3mRw+E5z945eqNZMoyVIv0NXYsHjoEhsKcy3Lvo=',
@@ -51,6 +51,10 @@ const HUELLAS = {
   './js/areas/entrenador/salud.js': 'sha256-c6Alegb+WtBvB8z8wquc/GiHU1V3f1lfDr5gRepb9a4=',
   './js/areas/entrenador/validar.js': 'sha256-vf64icxb4+6Oz2S5pI1bJJS0FoFRsA8nizeVg43mv5U=',
   './js/areas/hoy/indice.js': 'sha256-2CLPBKMfaGNJlq0lMaYR5mqZhFA/vHJksLXAdYbCmzw=',
+  './js/areas/nutricion/energia.js': 'sha256-mSHTCfVypUXLp611H3KJZHDDMgtL+2vWgQLsdliXh60=',
+  './js/areas/nutricion/forma.js': 'sha256-zk79lWMl4eAhHknWzWsgCZ1zLuKqHe8HGJBYEUJ1mdc=',
+  './js/areas/nutricion/motor.js': 'sha256-0f/qUoiQlRAgaepVwV3XrZcK12h1vj3Yk9Mz6QbwXHU=',
+  './js/areas/nutricion/recetario.js': 'sha256-/TPI218vQDTluclFd1MT9WfsTYjOOyk3pe5Yume6tWE=',
   './js/areas/perfil/bienvenida.js': 'sha256-SCo6DNqOVDG6scwljge/Qgxp0XzZYhblxkqswjTe2kk=',
   './js/areas/perfil/controles.js': 'sha256-M4Icxw+VjGICuN+wmFc0YzmxcecNSHJpVd9QhsROu5U=',
   './js/areas/perfil/editor.js': 'sha256-GJa9e4b4eP6EkUGqNjrOBMKE4uNsahKrhtWBNOihido=',
@@ -68,19 +72,21 @@ const HUELLAS = {
   './js/arranque.js': 'sha256-2iwbs+O2CYryuzDHDxHoQSlWcfn/05EZT91sLqLTQN0=',
   './js/aspecto/movimiento.js': 'sha256-1hBZ7vMNHZpytod7rnPGR5s+ZCGC6D/ebHcQzChHz2Q=',
   './js/aspecto/vida.js': 'sha256-sdljBtKdHRg3T/2wRrW3RL0pt6/rziyIxmcHigkFPfU=',
-  './js/datos/constantes.js': 'sha256-vQ3Et/429B94/UAJNqnt80Ola/QJymSZ7fJnvNYvbzs=',
+  './js/datos/alimentos.js': 'sha256-sD00LVfsiD83vtT8R/6dfwOenHUHlHhVQkTUyS/W4nY=',
+  './js/datos/constantes.js': 'sha256-hvyI3UHO1/6EGmoJCWbdMmtFnX3oxrMLn1U7dYMTeXE=',
   './js/datos/ejercicios.js': 'sha256-o3S8ptlaV1cEmxcro4Fsb3rlPVKmevmcd3NLxf0PlNA=',
   './js/datos/lesiones.js': 'sha256-EUTHi70/dUkKwir/veKkW/CRLyyWU/sjOgqsORNEJvY=',
   './js/datos/palabras.js': 'sha256-uNIKPRAkULGKC90yvFVDChjrk/Xymx0tBE8BuAulTF0=',
+  './js/datos/recetas.js': 'sha256-jnsIz9sFieUznWWYya40iQffnHSZFoIYjBo4KpxzHG0=',
   './js/main.js': 'sha256-3ggSFJxRgOxQnowJAA3XEoGwqo0xpeHD0yVHePNe47E=',
   './js/modo.js': 'sha256-KtWAcRPLnwKfnfFrMfubMso+m1Dn53hN9tf3NVH+86g=',
   './js/nucleo/api.js': 'sha256-c3qwMeybaA+lOImC3Br9jcbIpCXa90wN0mirpmWzvKM=',
-  './js/nucleo/copia.js': 'sha256-ywyadls0ua+MzYMHLcJO1+69dZvs5JJCHxa/VdqtPh0=',
+  './js/nucleo/copia.js': 'sha256-6Zgsza/dK2y/nRHeWuSl5yjpiVGNYAYo5XbQXyvBzlA=',
   './js/nucleo/espejo.js': 'sha256-5xazJbo5qKu+7HFH84IqumPb2W5HiHFd4gKgkxFGjCY=',
-  './js/nucleo/estado.js': 'sha256-kGk1kINKgoiGBcbGNVcqEE4faqXfbAirzG94yYkyTr8=',
+  './js/nucleo/estado.js': 'sha256-IHAZ1olIGhMBq4245INk/vufEwk6z6ukBAgZ1tsdaqg=',
   './js/nucleo/migracion.js': 'sha256-KU2w3gp99EJQ2i+nP4fZjKihPDMFPybH6i/JMKhZhs0=',
-  './js/nucleo/modelo.js': 'sha256-t1lTe0GBqvzU+vtWcduyO7wGLMoBAIfacSCyYcwIl8E=',
-  './js/nucleo/normalizar.js': 'sha256-MwwHmWQV5CX7auBHFoXUkHE6607K3JzL4UYorXFNcG4=',
+  './js/nucleo/modelo.js': 'sha256-jlO4DYQuDoEBiEcm7vgvBjfiwzyaVo1mggnhuO0TopU=',
+  './js/nucleo/normalizar.js': 'sha256-zyQeX+RuwPFkM3Nm9rwy9tLHtw5w3lbdZXERla1ESbg=',
   './js/nucleo/persona.js': 'sha256-NQaWvCLH4tua5f5lAq8DmAxSUFLxpphvDqaN4KoDzR0=',
   './js/nucleo/rescate.js': 'sha256-tddBcWF4YWaNpCjwUVbkdCqcJJqx4cwc8cl47QyAjlk=',
   './js/nucleo/router.js': 'sha256-+6PmHMap+ovhsvlM6v05KDA/L8vOz3D7NkQoitd2JE0=',
@@ -128,6 +134,10 @@ const APP = [
   './js/areas/entrenador/salud.js',
   './js/areas/entrenador/validar.js',
   './js/areas/hoy/indice.js',
+  './js/areas/nutricion/energia.js',
+  './js/areas/nutricion/forma.js',
+  './js/areas/nutricion/motor.js',
+  './js/areas/nutricion/recetario.js',
   './js/areas/perfil/bienvenida.js',
   './js/areas/perfil/controles.js',
   './js/areas/perfil/editor.js',
@@ -145,10 +155,12 @@ const APP = [
   './js/arranque.js',
   './js/aspecto/movimiento.js',
   './js/aspecto/vida.js',
+  './js/datos/alimentos.js',
   './js/datos/constantes.js',
   './js/datos/ejercicios.js',
   './js/datos/lesiones.js',
   './js/datos/palabras.js',
+  './js/datos/recetas.js',
   './js/main.js',
   './js/modo.js',
   './js/nucleo/api.js',

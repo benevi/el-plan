@@ -32,6 +32,9 @@
 //   dias: [{ diaSemana 1-7, nombre, foco, lugar, minutos, explicacion: [texto], calentamiento, ejercicios, vuelta }],
 //   iaFallo?: { motivo, semana: { dias, minutos, lugares } },   // la hizo la app porque falló la IA (PR 12)
 //   noPuedo?: [diaSemana] }   // días en que dijo «Hoy no puedo» sin otro día libre (E13): no cuentan como «Hoy toca»
+//
+// La nutrición (S.nutricion, opcional: preferencias y menú de la semana) tiene su forma y su normalizador en
+// js/areas/nutricion/forma.js (docs/nutricion.md, C-NUT-DATOS).
 
 import { uid, hoyISO } from './estado.js';
 import { ex } from '../reglas/catalogo.js';

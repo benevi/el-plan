@@ -1,6 +1,6 @@
 # Pipos Fitness
 
-App privada de entrenamiento de Víctor y Virginia. Cada uno usa su móvil y ve solo lo suyo; no hay datos compartidos ni backend propio. La nutrición irá en otra app.
+App privada de entrenamiento de Víctor y Virginia. Cada uno usa su móvil y ve solo lo suyo; no hay datos compartidos ni backend propio. Desde el 09-12-2026 tiene también nutrición (decisión 29, `docs/nutricion.md`; ver «Nutrición»).
 Desde el 08-12-2026 el mismo código publica además una **versión libre** para otras personas, sin IA ni servidor, en GitHub Pages (ver «Versión libre»).
 PWA sin paso de compilación (HTML + módulos JS + CSS), alojada en Vercel y, en cuanto Víctor lo active, en Netlify (ver «Netlify»: mismo código, adaptadores finos). La IA va en funciones del servidor (`/api`), la clave nunca sale del servidor.
 
@@ -119,6 +119,14 @@ Decisión de Víctor (08-12-2026; `docs/criterio.md` § 20, decisión 28): adem�
 
 **Al cambiar código:** lo que dependa de la IA, la nube, el código de acceso, Víctor y Virginia o la app anterior tiene que mirar `esLibre()` (`js/modo.js`); `tests/libre/pantallas.test.mjs` falla si algún texto de esos asoma en la versión libre. Y todo relativo: la libre vive en una subcarpeta.
 
+## Nutrición
+Decisión de Víctor del 09-12-2026 (`docs/criterio.md` § 20, decisión 29; criterio en `docs/nutricion.md`, identificadores C-NUT-*). En la completa y en la libre. Tres partes: (1) criterio, recetario y motor por reglas (esta), (2) pantallas, (3) IA solo en la completa.
+- **Datos:** `js/datos/alimentos.js` (ingredientes con kcal, proteína, hidratos, grasa y fibra por 100 g de BEDCA, Moreiras y USDA; alérgenos de la UE, origen, grupo, sección y unidad de compra; `SUSTITUTOS`) y `js/datos/recetas.js` (recetario propio: ingredientes en gramos por ración, pasos, tiempo, dificultad, tipo de plato y proteína principal; `COMPLEMENTOS` para cuadrar el día). Los macros y las etiquetas (vegetariana, vegana, sin gluten, sin lactosa) se calculan, no se escriben.
+- **Motor** (`js/areas/nutricion/`, funciones puras, sin estado): `objetivosDiarios(datosNutricion(S))` → energía, proteína, grasa, hidratos, fibra, agua y seguridad; `montarSemana({ objetivo, nutricion, semana, semilla, anteriores, persona })` o `menuDesdeEstado(S)` → menú; `alternativas(menu, d, c, i, S)` y `cambiarPlato(…, S)`; `listaCompra(menu, S)`; `resumenDia`, `resumenSemana` y `detallePlato(x, S, menu)` para las pantallas. A estas se les pasa **siempre el estado** (`S`); con otra cosa (p. ej. `S.nutricion`) lanzan un `TypeError`. Los cuidados de seguridad (embarazo, tensión alta, riñón) salen de él y de la marca `menu.seg`, nunca de un parámetro opcional. Los avisos del menú llevan tipo (`seguridad`, `objetivo`, `frecuencia`, `variedad`). Determinista con semilla.
+- **Estado:** `S.nutricion` (opcional; forma en `forma.js`), normalizado al cargar, en las copias (archivo y nube) y en el espejo. La forma de `pipos4` no cambia. Lo que no lleve `v: 1` se quita. Motivo de cambio `nutricion` para la copia en la nube.
+- **Aún sin pantalla:** los módulos van en `APP` pero main.js no los importa; `tests/app-check.test.mjs` los tiene en `SIN_PANTALLA_AUN` y obliga a quitarlos de ahí cuando la parte 2 los use.
+- **Pruebas:** `tests/nutricion/` (energía y proteína con casos de libro, suelos y casos de seguridad; datos y recetas; motor: alérgenos en barrido, dietas, variedad, frecuencias, ±10 % de energía y ±15 % de proteína en un barrido de perfiles, cambiar plato, lista de la compra; forma y copias). `tests/sin-comida.test.mjs` sigue vigilando que fuera de la sección no se hable de comida.
+
 ## Espera de la IA (PR 12)
 - **En vivo:** el móvil pide `/api/entrenador` con `Accept: text/event-stream` y el servidor responde en streaming (SSE): `inicio`, `progreso` (pensando / escribiendo, con los ejercicios o los días que lleva), un `latido` cada 10 s y al final `fin` con el mismo `{ sesion }` o `{ plan }` que en JSON, o `error` con el estado (429, 504, 529, 502…) y el mensaje fijo. La puerta (código, tipo, tamaño) responde como siempre (401, 400…). Sin esa cabecera (p. ej. `scripts/casos-ia.mjs`) sigue siendo JSON.
 - **Corte por inactividad, no por tiempo total:** el servidor corta si Claude pasa 150 s sin mandar nada (504) y, por si acaso, a los 285 s (antes del tope de 300 s de Vercel); el móvil, si pasa 45 s sin recibir nada (ni latidos). Si el móvil se va, la llamada a Claude se aborta (`supportsCancellation`).
@@ -153,6 +161,7 @@ Decisión de Víctor (08-12-2026; `docs/criterio.md` § 20, decisión 28): adem�
 | **Hoy** | `js/areas/hoy/indice.js` | Pantalla de inicio, con «Mis sesiones» |
 | **Ejercicios** | `js/areas/ejercicios/indice.js` | Catálogo, ficha técnica, me gusta / no me gusta / no lo quiero, «Hacerlo ahora» (ejercicio suelto) |
 | **Aspecto** | `css/tokens.css`, `css/componentes.css` (sistema de diseño DIS 3), `css/marco.css`, `css/legado.css` (pantallas aún sin rediseñar, PR 14-16), `css/areas.css`, `icons/`, `fonts/`, `js/aspecto/` | Tokens, componentes, marco y navegación, movimiento con presupuesto; color por persona con `data-persona` en `<html>` (lima de Víctor, rosa de Virginia) |
+| **Nutrición** (parte 1 de 3: sin pantallas ni IA) | `js/areas/nutricion/` (`energia.js` objetivos del día, `recetario.js` macros, etiquetas, alérgenos y cambios de ingrediente, `motor.js` menú semanal, cambiar plato y lista de la compra, `forma.js` forma y normalizador de `S.nutricion`), `js/datos/alimentos.js`, `js/datos/recetas.js` | Menú semanal por reglas a partir del perfil (`docs/nutricion.md`) |
 | **Datos y reglas** (compartido) | `js/datos/` (catálogo de 159 ejercicios, lesiones, constantes), `js/reglas/` (catálogo y seguridad, progresión, contexto para la IA) | Barandillas que usan todas las áreas |
 
 ## Cómo se añade algo
