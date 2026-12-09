@@ -3,7 +3,7 @@
 //
 // Fuentes: BEDCA (Base de Datos Española de Composición de Alimentos, AESAN) y las tablas de composición de
 // Moreiras y otros (Ed. Pirámide), redondeadas; para lo que no está en ellas (tempeh, edamame, skyr, bebidas
-// vegetales, tortillas de maíz…), USDA FoodData Central (SR Legacy / Foundation). Los hidratos son los
+// vegetales, tortillas de maíz…), USDA FoodData Central (SR Legacy / Foundation; los mejillones cocidos, de USDA «mussel, blue, cooked, moist heat»). Los hidratos son los
 // disponibles (sin la fibra), como en el etiquetado europeo, así que kcal ≈ 4·P + 4·H + 9·G + 2·fibra
 // (tests/nutricion/datos.test.mjs lo comprueba con margen para atrapar erratas).
 //
@@ -17,13 +17,14 @@
 //   frecuencias: legumbre, pescado-blanco, pescado-azul, marisco, ave, carne-roja, procesada, huevo, queso, soja,
 //   seitan, fruta, verdura…), fam (familia de la proteína: «pollo» para pechuga y muslo), lac (lleva lactosa),
 //   ent (se usa en unidades enteras: huevos, tortillas), noEmb (no se programa en el embarazo ni la lactancia:
-//   curados, ahumados y pescado grande por el mercurio; C-NUT-SEG-5), udn (nombre de la unidad de compra).
+//   curados, ahumados, pescado grande por el mercurio y quesos de corteza enmohecida; C-NUT-SEG-5), sal (muy salado:
+//   curados, ahumados y salsas de soja; fuera con hipertensión, C-NUT-SEG-7), revisar (producto comercial cuya
+//   receta cambia según la marca: se marcan sus alérgenos posibles y la pantalla pide mirar la etiqueta, C-NUT-ALER-4),
+//   udn (nombre de la unidad de compra). `fam` agrupa también las variantes de un mismo alimento (pasta, pasta integral
+//   y sin gluten; leches; yogures…): «No lo quiero» quita todas (C-NUT-VAR-5).
 
-export const ALERGENOS = {
-  gluten: 'Gluten', crustaceos: 'Crustáceos', huevo: 'Huevo', pescado: 'Pescado', cacahuete: 'Cacahuete', soja: 'Soja',
-  lacteos: 'Leche y lácteos', 'frutos-cascara': 'Frutos de cáscara', apio: 'Apio', mostaza: 'Mostaza', sesamo: 'Sésamo',
-  sulfitos: 'Sulfitos', altramuces: 'Altramuces', moluscos: 'Moluscos',
-};
+import { ALERGENOS } from './constantes.js';
+export { ALERGENOS };
 
 export const SECCIONES = {
   fruteria: 'Frutería', carniceria: 'Carnicería', pescaderia: 'Pescadería', refrigerados: 'Charcutería y quesos',
@@ -40,7 +41,7 @@ const FILAS = [
   ['cebolla', 'Cebolla', 39, 1.1, 7.6, 0.1, 1.7, V, 'ud:150', verdura],
   ['cebolleta', 'Cebolleta', 32, 1.8, 4.7, 0.2, 2.6, V, 'ud:100', verdura],
   ['ajo', 'Ajo', 150, 6.4, 30, 0.5, 2.1, V, 'ud:50', { ...verdura, udn: 'cabeza' }],
-  ['puerro', 'Puerro', 61, 1.5, 12.4, 0.3, 1.8, V, 'ud:200', verdura],
+  ['puerro', 'Puerro', 29, 1.6, 4.3, 0.2, 2.3, V, 'ud:200', verdura], // BEDCA (parte blanca comestible)
   ['pimiento-rojo', 'Pimiento rojo', 29, 1, 4.6, 0.3, 2.1, V, 'ud:200', verdura],
   ['pimiento-verde', 'Pimiento verde', 20, 0.9, 2.9, 0.2, 1.7, V, 'ud:150', verdura],
   ['calabacin', 'Calabacín', 17, 1.2, 2.1, 0.3, 1, V, 'ud:300', verdura],
@@ -101,31 +102,31 @@ const FILAS = [
   ['edamame', 'Edamame (congelado)', 125, 11.9, 6, 5.2, 5.2, CO, 'paq:400', { gr: 'soja', fam: 'soja', al: ['soja'], udn: 'bolsa' }],
   ['tofu', 'Tofu firme', 144, 15.5, 1.5, 8, 2, RE, 'paq:250', { gr: 'soja', fam: 'tofu', al: ['soja'], udn: 'bloque' }],
   ['tempeh', 'Tempeh', 195, 20, 4, 10.8, 5, RE, 'paq:200', { gr: 'soja', fam: 'tempeh', al: ['soja'] }],
-  ['seitan', 'Seitán', 130, 25, 4, 2, 0.5, RE, 'paq:250', { gr: 'seitan', fam: 'seitan', al: ['gluten'] }],
+  ['seitan', 'Seitán', 130, 25, 4, 2, 0.5, RE, 'paq:250', { gr: 'seitan', fam: 'seitan', al: ['gluten', 'soja'], revisar: true }], // suele llevar salsa de soja
   // ── Cereales, pan y tubérculos secos ──
-  ['arroz', 'Arroz', 350, 7, 78, 0.6, 1.4, DE, 'paq:1000', { gr: 'cereal' }],
-  ['arroz-integral', 'Arroz integral', 349, 7.5, 72, 2.7, 3.5, DE, 'paq:1000', { gr: 'cereal' }],
-  ['pasta-integral', 'Pasta integral', 342, 13, 63, 2.5, 8, DE, 'paq:500', { gr: 'cereal', al: ['gluten'] }],
-  ['pasta', 'Pasta', 353, 12.5, 71, 1.5, 3, DE, 'paq:500', { gr: 'cereal', al: ['gluten'] }],
-  ['pasta-sin-gluten', 'Pasta sin gluten', 353, 7, 77, 1.5, 2, DE, 'paq:500', { gr: 'cereal' }],
+  ['arroz', 'Arroz', 350, 7, 78, 0.6, 1.4, DE, 'paq:1000', { gr: 'cereal', fam: 'arroz' }],
+  ['arroz-integral', 'Arroz integral', 349, 7.5, 72, 2.7, 3.5, DE, 'paq:1000', { gr: 'cereal', fam: 'arroz' }],
+  ['pasta-integral', 'Pasta integral', 342, 13, 63, 2.5, 8, DE, 'paq:500', { gr: 'cereal', fam: 'pasta', al: ['gluten'] }],
+  ['pasta', 'Pasta', 353, 12.5, 71, 1.5, 3, DE, 'paq:500', { gr: 'cereal', fam: 'pasta', al: ['gluten'] }],
+  ['pasta-sin-gluten', 'Pasta sin gluten', 353, 7, 77, 1.5, 2, DE, 'paq:500', { gr: 'cereal', fam: 'pasta' }],
   ['fideos-arroz', 'Fideos de arroz', 353, 6, 80, 0.6, 1.6, DE, 'paq:200', { gr: 'cereal' }],
   ['quinoa', 'Quinoa', 364, 14, 60, 6, 7, DE, 'paq:500', { gr: 'cereal' }],
   ['cuscus', 'Cuscús', 355, 12.8, 72, 0.6, 5, DE, 'paq:500', { gr: 'cereal', al: ['gluten'] }],
   ['copos-avena', 'Copos de avena', 373, 13.5, 59, 7, 10, DE, 'paq:500', { gr: 'cereal', al: ['gluten'] }],
-  ['pan-integral', 'Pan integral', 245, 9, 41, 3.5, 7, PA, 'ud:400', { gr: 'cereal', al: ['gluten'], udn: 'barra' }],
-  ['pan-sin-gluten', 'Pan sin gluten', 253, 4, 45, 5, 6, PA, 'paq:300', { gr: 'cereal' }],
-  ['tortilla-trigo', 'Tortillas de trigo (wraps)', 300, 8.5, 48, 7.5, 3, PA, 'paq:240', { gr: 'cereal', al: ['gluten'], ent: 40 }],
-  ['tortilla-maiz', 'Tortillas de maíz', 220, 5.7, 40, 2.8, 6, PA, 'paq:300', { gr: 'cereal', ent: 30 }],
+  ['pan-integral', 'Pan integral', 245, 9, 41, 3.5, 7, PA, 'ud:400', { gr: 'cereal', fam: 'pan', al: ['gluten'], udn: 'barra' }],
+  ['pan-sin-gluten', 'Pan sin gluten', 253, 4, 45, 5, 6, PA, 'paq:300', { gr: 'cereal', fam: 'pan' }],
+  ['tortilla-trigo', 'Tortillas de trigo (wraps)', 300, 8.5, 48, 7.5, 3, PA, 'paq:240', { gr: 'cereal', fam: 'tortilla', al: ['gluten'], ent: 40 }],
+  ['tortilla-maiz', 'Tortillas de maíz', 220, 5.7, 40, 2.8, 6, PA, 'paq:300', { gr: 'cereal', fam: 'tortilla', ent: 30 }],
   ['tortitas-arroz', 'Tortitas de arroz', 387, 8, 80, 3, 4, DE, 'paq:130', { gr: 'cereal' }],
   ['pan-rallado', 'Pan rallado', 370, 12, 71, 4, 4, DE, 'paq:250', { gr: 'cereal', al: ['gluten'] }],
   ['harina', 'Harina de trigo', 349, 10, 73, 1.2, 3, DE, 'paq:1000', { gr: 'cereal', al: ['gluten'] }],
   ['maicena', 'Harina fina de maíz', 356, 0.3, 88, 0.1, 0.9, DE, 'paq:400', { gr: 'cereal' }],
   // ── Lácteos, bebidas vegetales y huevos ──
-  ['leche-semi', 'Leche semidesnatada', 46, 3.2, 4.7, 1.6, 0, LA, 'ml:1000', { gr: 'lacteo', o: 'l', al: ['lacteos'], lac: true }],
-  ['leche-sin-lactosa', 'Leche semidesnatada sin lactosa', 46, 3.2, 4.7, 1.6, 0, LA, 'ml:1000', { gr: 'lacteo', o: 'l', al: ['lacteos'] }],
-  ['yogur-natural', 'Yogur natural', 61, 3.8, 4.7, 3, 0, LA, 'ud:125', { gr: 'lacteo', o: 'l', al: ['lacteos'], lac: true, udn: 'yogur' }],
-  ['yogur-sin-lactosa', 'Yogur natural sin lactosa', 61, 3.8, 4.7, 3, 0, LA, 'ud:125', { gr: 'lacteo', o: 'l', al: ['lacteos'], udn: 'yogur' }],
-  ['yogur-griego', 'Yogur griego natural', 116, 6, 4, 8.5, 0, LA, 'ud:125', { gr: 'lacteo', o: 'l', al: ['lacteos'], lac: true, udn: 'yogur' }],
+  ['leche-semi', 'Leche semidesnatada', 46, 3.2, 4.7, 1.6, 0, LA, 'ml:1000', { gr: 'lacteo', fam: 'leche', o: 'l', al: ['lacteos'], lac: true }],
+  ['leche-sin-lactosa', 'Leche semidesnatada sin lactosa', 46, 3.2, 4.7, 1.6, 0, LA, 'ml:1000', { gr: 'lacteo', fam: 'leche', o: 'l', al: ['lacteos'] }],
+  ['yogur-natural', 'Yogur natural', 61, 3.8, 4.7, 3, 0, LA, 'ud:125', { gr: 'lacteo', fam: 'yogur', o: 'l', al: ['lacteos'], lac: true, udn: 'yogur' }],
+  ['yogur-sin-lactosa', 'Yogur natural sin lactosa', 61, 3.8, 4.7, 3, 0, LA, 'ud:125', { gr: 'lacteo', fam: 'yogur', o: 'l', al: ['lacteos'], udn: 'yogur' }],
+  ['yogur-griego', 'Yogur griego natural', 116, 6, 4, 8.5, 0, LA, 'ud:125', { gr: 'lacteo', fam: 'yogur', o: 'l', al: ['lacteos'], lac: true, udn: 'yogur' }],
   ['skyr', 'Skyr natural', 62, 11, 4, 0.2, 0, LA, 'ud:150', { gr: 'lacteo', fam: 'skyr', o: 'l', al: ['lacteos'], lac: true, udn: 'tarrina' }],
   ['queso-fresco-batido', 'Queso fresco batido 0 %', 47, 8, 3.5, 0.2, 0, LA, 'paq:500', { gr: 'lacteo', fam: 'queso-batido', o: 'l', al: ['lacteos'], lac: true, udn: 'tarrina' }],
   ['kefir', 'Kéfir', 60, 3.5, 4, 3.3, 0, LA, 'ml:500', { gr: 'lacteo', o: 'l', al: ['lacteos'], lac: true }],
@@ -134,7 +135,7 @@ const FILAS = [
   ['requeson', 'Requesón', 98, 11, 3.5, 4.5, 0, RE, 'paq:250', { gr: 'queso', fam: 'requeson', o: 'l', al: ['lacteos'], lac: true, udn: 'tarrina' }],
   ['mozzarella', 'Mozzarella fresca', 251, 18, 2, 19, 0, RE, 'paq:125', { gr: 'queso', fam: 'mozzarella', o: 'l', al: ['lacteos'], lac: true }],
   ['queso-feta', 'Queso feta', 261, 14, 4, 21, 0, RE, 'paq:200', { gr: 'queso', fam: 'feta', o: 'l', al: ['lacteos'], lac: true }],
-  ['queso-cabra', 'Queso de cabra (rulo)', 292, 18, 1, 24, 0, RE, 'paq:200', { gr: 'queso', fam: 'queso-cabra', o: 'l', al: ['lacteos'], lac: true }],
+  ['queso-cabra', 'Queso de cabra (rulo)', 292, 18, 1, 24, 0, RE, 'paq:200', { gr: 'queso', fam: 'queso-cabra', o: 'l', al: ['lacteos'], lac: true, noEmb: true }], // corteza enmohecida, poco hecho
   ['parmesano', 'Queso parmesano', 392, 35, 0, 28, 0, RE, 'paq:100', { gr: 'queso', fam: 'parmesano', o: 'l', al: ['lacteos'] }],
   ['queso-curado', 'Queso curado', 412, 26, 0.5, 34, 0, RE, 'paq:250', { gr: 'queso', fam: 'queso-curado', o: 'l', al: ['lacteos'] }],
   ['bebida-soja', 'Bebida de soja sin azúcar', 33, 3.3, 0.6, 1.8, 0.6, LA, 'ml:1000', { gr: 'lacteo', al: ['soja'] }],
@@ -142,7 +143,6 @@ const FILAS = [
   ['yogur-soja', 'Yogur de soja natural', 45, 4, 1.5, 2.3, 1, LA, 'ud:125', { gr: 'lacteo', fam: 'yogur-soja', al: ['soja'], udn: 'yogur' }],
   ['huevo', 'Huevo', 140, 12.6, 0.7, 9.5, 0, LA, 'ud:55', { gr: 'huevo', fam: 'huevo', o: 'h', al: ['huevo'], ent: 55, udn: 'huevo' }],
   ['claras', 'Claras de huevo pasteurizadas', 50, 10.9, 0.7, 0.2, 0, LA, 'paq:500', { gr: 'huevo', fam: 'huevo', o: 'h', al: ['huevo'], udn: 'brick' }],
-  ['mantequilla', 'Mantequilla', 720, 0.9, 0.1, 81, 0, LA, 'paq:250', { gr: 'grasa', o: 'l', al: ['lacteos'] }],
   // ── Carne ──
   ['pechuga-pollo', 'Pechuga de pollo', 112, 23.5, 0, 2, 0, CA, 'g:50', { gr: 'ave', fam: 'pollo', o: 'c' }],
   ['muslo-pollo', 'Muslo de pollo deshuesado sin piel', 119, 19.6, 0, 4.5, 0, CA, 'g:50', { gr: 'ave', fam: 'pollo', o: 'c' }],
@@ -153,9 +153,9 @@ const FILAS = [
   ['ternera-guisar', 'Ternera para guisar (morcillo)', 149, 20, 0, 7.7, 0, CA, 'g:50', { gr: 'carne-roja', fam: 'ternera', o: 'c' }],
   ['cerdo-lomo', 'Lomo de cerdo', 145, 21, 0, 6.8, 0, CA, 'g:50', { gr: 'carne-roja', fam: 'cerdo', o: 'c' }],
   ['cerdo-solomillo', 'Solomillo de cerdo', 120, 21, 0, 4, 0, CA, 'g:50', { gr: 'carne-roja', fam: 'cerdo', o: 'c' }],
-  ['jamon-serrano', 'Jamón serrano', 237, 30, 0, 13, 0, RE, 'paq:100', { gr: 'procesada', fam: 'jamon', o: 'c', noEmb: true, udn: 'sobre' }],
-  ['jamon-cocido', 'Jamón cocido extra', 111, 19, 1, 3.5, 0, RE, 'paq:150', { gr: 'procesada', fam: 'jamon-cocido', o: 'c', udn: 'sobre' }],
-  ['pavo-fiambre', 'Pechuga de pavo en lonchas', 98, 18, 2, 2, 0, RE, 'paq:150', { gr: 'procesada', fam: 'pavo-fiambre', o: 'c', udn: 'sobre' }],
+  ['jamon-serrano', 'Jamón serrano', 237, 30, 0, 13, 0, RE, 'paq:100', { gr: 'procesada', fam: 'jamon', o: 'c', noEmb: true, sal: true, udn: 'sobre' }],
+  ['jamon-cocido', 'Jamón cocido extra', 111, 19, 1, 3.5, 0, RE, 'paq:150', { gr: 'procesada', fam: 'jamon-cocido', o: 'c', al: ['lacteos'], revisar: true, udn: 'sobre' }], // muchas marcas llevan proteína de leche
+  ['pavo-fiambre', 'Pechuga de pavo en lonchas', 98, 18, 2, 2, 0, RE, 'paq:150', { gr: 'procesada', fam: 'pavo-fiambre', o: 'c', al: ['lacteos'], revisar: true, udn: 'sobre' }], // ídem
   // ── Pescado y marisco ──
   ['merluza', 'Merluza', 79, 17.5, 0, 1, 0, PE, 'g:50', { gr: 'pescado-blanco', fam: 'merluza', o: 'p', al: ['pescado'] }],
   ['bacalao', 'Bacalao fresco o desalado', 80, 18, 0, 0.7, 0, PE, 'g:50', { gr: 'pescado-blanco', fam: 'bacalao', o: 'p', al: ['pescado'] }],
@@ -164,15 +164,15 @@ const FILAS = [
   ['rape', 'Rape', 68, 15, 0, 0.8, 0, PE, 'g:50', { gr: 'pescado-blanco', fam: 'rape', o: 'p', al: ['pescado'] }],
   ['lenguado', 'Lenguado', 78, 16.5, 0, 1.3, 0, PE, 'g:50', { gr: 'pescado-blanco', fam: 'lenguado', o: 'p', al: ['pescado'] }],
   ['salmon', 'Salmón', 200, 20, 0, 13.4, 0, PE, 'g:50', { gr: 'pescado-azul', fam: 'salmon', o: 'p', al: ['pescado'] }],
-  ['salmon-ahumado', 'Salmón ahumado', 115, 18, 0, 4.3, 0, RE, 'paq:100', { gr: 'pescado-azul', fam: 'salmon', o: 'p', al: ['pescado'], noEmb: true, udn: 'sobre' }],
+  ['salmon-ahumado', 'Salmón ahumado', 183, 21, 0, 11, 0, RE, 'paq:100', { gr: 'pescado-azul', fam: 'salmon', o: 'p', al: ['pescado'], noEmb: true, sal: true, udn: 'sobre' }], // BEDCA
   ['atun-fresco', 'Bonito o atún fresco', 138, 21, 0, 6, 0, PE, 'g:50', { gr: 'pescado-azul', fam: 'atun', o: 'p', al: ['pescado'], noEmb: true }],
   ['atun-lata', 'Atún al natural (lata, escurrido)', 109, 25, 0, 1, 0, DE, 'paq:56', { gr: 'pescado-azul', fam: 'atun', o: 'p', al: ['pescado'], udn: 'lata' }],
   ['sardinas', 'Sardinas', 140, 20, 0, 6.7, 0, PE, 'g:50', { gr: 'pescado-azul', fam: 'sardina', o: 'p', al: ['pescado'] }],
   ['caballa', 'Caballa', 200, 18.6, 0, 13.9, 0, PE, 'g:50', { gr: 'pescado-azul', fam: 'caballa', o: 'p', al: ['pescado'] }],
   ['boqueron', 'Boquerones', 120, 20, 0, 4.5, 0, PE, 'g:50', { gr: 'pescado-azul', fam: 'boqueron', o: 'p', al: ['pescado'] }],
   ['trucha', 'Trucha', 120, 20, 0, 4.5, 0, PE, 'g:50', { gr: 'pescado-azul', fam: 'trucha', o: 'p', al: ['pescado'] }],
-  ['gambas', 'Gambas o langostinos pelados', 85, 19, 0, 1, 0, CO, 'paq:250', { gr: 'marisco', fam: 'gamba', o: 'm', al: ['crustaceos'], udn: 'bolsa' }],
-  ['mejillones', 'Mejillones (carne, cocidos)', 82, 11.9, 3.7, 2.2, 0, CO, 'paq:400', { gr: 'marisco', fam: 'mejillon', o: 'm', al: ['moluscos'], udn: 'bolsa' }],
+  ['gambas', 'Gambas o langostinos pelados', 85, 19, 0, 1, 0, CO, 'paq:250', { gr: 'marisco', fam: 'gamba', o: 'm', al: ['crustaceos', 'sulfitos'], revisar: true, udn: 'bolsa' }], // suelen llevar sulfitos
+  ['mejillones', 'Mejillones (carne, cocidos)', 172, 23.8, 7.4, 4.5, 0, CO, 'paq:400', { gr: 'marisco', fam: 'mejillon', o: 'm', al: ['moluscos'], udn: 'bolsa' }], // USDA FDC (mejillón cocido al vapor)
   ['calamar', 'Calamar', 90, 15.6, 3, 1.4, 0, PE, 'g:50', { gr: 'marisco', fam: 'calamar', o: 'm', al: ['moluscos'] }],
   ['sepia', 'Sepia', 76, 16, 0.8, 0.7, 0, PE, 'g:50', { gr: 'marisco', fam: 'sepia', o: 'm', al: ['moluscos'] }],
   ['pulpo', 'Pulpo cocido', 101, 20, 2, 1.5, 0, RE, 'paq:200', { gr: 'marisco', fam: 'pulpo', o: 'm', al: ['moluscos'] }],
@@ -198,8 +198,8 @@ const FILAS = [
   ['caldo-verduras', 'Caldo de verduras', 5, 0.3, 0.6, 0.2, 0, DE, 'ml:1000', { gr: 'caldo', al: ['apio'] }],
   ['caldo-pollo', 'Caldo de pollo', 7, 1, 0.3, 0.2, 0, DE, 'ml:1000', { gr: 'caldo', o: 'c', al: ['apio'] }],
   ['caldo-pescado', 'Caldo de pescado', 10, 1.5, 0.5, 0.2, 0, DE, 'ml:1000', { gr: 'caldo', o: 'p', al: ['pescado', 'apio'] }],
-  ['salsa-soja', 'Salsa de soja', 53, 8, 5, 0, 0.8, DE, 'bas', { al: ['soja', 'gluten'] }],
-  ['tamari', 'Tamari (salsa de soja sin gluten)', 62, 10.5, 5, 0, 0.8, DE, 'bas', { al: ['soja'] }],
+  ['salsa-soja', 'Salsa de soja', 53, 8, 5, 0, 0.8, DE, 'bas', { al: ['soja', 'gluten'], sal: true }],
+  ['tamari', 'Tamari (salsa de soja sin gluten)', 62, 10.5, 5, 0, 0.8, DE, 'bas', { al: ['soja'], sal: true }],
   ['mostaza', 'Mostaza', 70, 4, 5, 3.3, 3, DE, 'bas', { al: ['mostaza'] }],
   ['vinagre', 'Vinagre de vino', 18, 0, 0.5, 0, 0, DE, 'bas', { al: ['sulfitos'] }],
   ['miel', 'Miel', 305, 0.3, 76, 0, 0.2, DE, 'paq:500', { o: 'a', udn: 'tarro' }],
@@ -231,7 +231,7 @@ export const ALIMENTOS = Object.freeze(Object.fromEntries(FILAS.map(([id, n, kca
   return [id, Object.freeze({
     id, n, kcal, p, h, g, f, sec, compra: Object.freeze({ tipo, tam: tam ? +tam : null }),
     al: Object.freeze(x.al || []), o: x.o || 'v', gr: x.gr || null, fam: x.fam || id,
-    lac: !!x.lac, ent: x.ent || null, noEmb: !!x.noEmb, udn: x.udn || null,
+    lac: !!x.lac, ent: x.ent || null, noEmb: !!x.noEmb, sal: !!x.sal, revisar: !!x.revisar, udn: x.udn || null,
   })];
 })));
 
@@ -262,6 +262,7 @@ export const SUSTITUTOS = {
   'caldo-pescado': ['caldo-verduras', 'agua'],
   'caldo-verduras': ['agua'],
   'jamon-serrano': ['jamon-cocido'],
+  'queso-cabra': ['mozzarella'],
   vinagre: ['limon'],
   curry: ['curcuma'],
   apio: [null],

@@ -3,7 +3,9 @@
 //
 // datosNutricion(S) → { sexo 'h'|'m', peso kg, altura cm, edad, dias, objetivos, nivel, salud, falta: [] }
 // objetivosDiarios(d) → { ok, kcal, proteina, grasa, hidratos, fibra, agua, tmb, mantenimiento, factor, ajuste,
-//   meta, gkg, pesoRef, imc, suelo, seguridad: { motivos, texto } | null, ocultarCifras, avisos }
+//   extra (kcal de más por embarazo o lactancia), meta, gkg, pesoRef, imc, suelo, seguridad: { motivos, texto } | null,
+//   cuidados: ['embarazo' | 'hipertension'] (cambian los alimentos, C-NUT-SEG-5/7), tolerancia: { energia, proteina }
+//   ('suelo': no bajar; 'techo': no pasar; 'minimo': de −10 % a +30 %; 'banda': ±), ocultarCifras, avisos }
 //   o { ok: false, falta: ['peso', …] } si faltan datos para calcular.
 
 // C-NUT-ENER-2: factor de actividad según los días de entreno a la semana (multiplicadores clásicos de actividad
@@ -49,8 +51,8 @@ export const TIPO_COMIDA = { desayuno: 'desayuno', mediamanana: 'merienda', comi
 
 export const AVISO_GENERAL = 'Las cantidades son orientativas: no sustituyen el consejo de un dietista-nutricionista ni de tu médico.';
 const MOTIVOS = {
-  embarazo: 'el embarazo', lactancia: 'la lactancia', diabetes: 'la diabetes con medicación para el azúcar', renal: 'la enfermedad del riñón',
-  tca: 'lo que has contado sobre tu relación con la comida', menor: 'tener menos de 18 años', imc: 'un peso por debajo del rango sano (IMC menor de 18,5)',
+  embarazo: 'el embarazo', lactancia: 'la lactancia', posparto: 'el posparto (con posible lactancia)', diabetes: 'la diabetes con medicación para el azúcar', renal: 'la enfermedad del riñón',
+  tca: 'lo que has contado sobre tu relación con la comida', menor: 'tener menos de 18 años (o cumplirlos este año)', imc: 'un peso por debajo del rango sano (IMC menor de 18,5)',
 };
 
 // Lo que hace falta del estado de la app. El peso es la última medida con peso; la edad sale del año de nacimiento.
@@ -59,17 +61,31 @@ export function datosNutricion(S, hoy = new Date()) {
   const medidas = Array.isArray(S && S.medidas) ? S.medidas : [];
   const conPeso = medidas.filter(m => m && +m.peso > 0).sort((a, b) => String(a.fecha).localeCompare(String(b.fecha)));
   const peso = conPeso.length ? +conPeso[conPeso.length - 1].peso : null;
+  // Solo se guarda el año de nacimiento: con 18 por año puede tener aún 17 (C-NUT-SEG-2: se trata como menor).
   const edad = /^\d{4}$/.test(String(d.nacimiento || '')) ? hoy.getFullYear() - +d.nacimiento : null;
   const s = p.salud || {};
   const out = {
     sexo: ['h', 'm'].includes(d.sexo) ? d.sexo : null, peso, altura: +d.altura > 0 ? +d.altura : null, edad,
     dias: Math.max(0, Math.min(7, Math.round(+((p.disponibilidad || {}).dias) || 0))),
     objetivos: Array.isArray(p.objetivos) ? p.objetivos : [], nivel: +p.nivel || 1,
-    embarazo: +s.embarazo > 0, lactancia: n.lactancia === true,
+    embarazo: +s.embarazo > 0, semanasEmbarazo: +s.embarazo > 0 ? +s.embarazo : 0,
+    // Lactancia: true, false (dicho que no) o sin contestar; el posparto de hasta 52 semanas cuenta mientras no diga que no.
+    lactancia: n.lactancia === true, sinLactancia: n.lactancia === false, posparto: +s.posparto > 0 && +s.posparto <= 52,
+    hipertension: s.hipertension === 'controlada' || s.hipertension === 'sin_controlar',
     diabetesMedicacion: s.diabetes === true && Array.isArray(s.medicacion) && s.medicacion.includes('azucar'),
     renal: n.renal === true, tca: n.tca === true,
   };
   out.falta = ['sexo', 'peso', 'altura', 'edad'].filter(k => out[k] == null);
+  return out;
+}
+
+// Cuidados que cambian los alimentos (C-NUT-SEG-5 y C-NUT-SEG-7), sacados del estado aunque falten datos para
+// calcular la energía: así ninguna pantalla depende de pasar el objetivo para no enseñar jamón en el embarazo.
+export function cuidadosDe(S, hoy = new Date()) {
+  const d = datosNutricion(S, hoy);
+  const out = [];
+  if (d.embarazo || d.lactancia || (d.posparto && !d.sinLactancia)) out.push('embarazo');
+  if (d.hipertension) out.push('hipertension');
   return out;
 }
 
@@ -102,17 +118,22 @@ export function objetivosDiarios(d) {
   if (d.diabetesMedicacion) motivos.push('diabetes');
   if (d.renal) motivos.push('renal');
   if (d.tca) motivos.push('tca');
-  if (d.edad < 18) motivos.push('menor');
+  if (d.posparto && !d.lactancia && !d.sinLactancia) motivos.push('posparto');
+  if (d.edad <= 18) motivos.push('menor');
   if (imc < 18.5) motivos.push('imc');
   const seguro = motivos.length > 0;
   let ajuste = seguro ? 0 : m.ajuste;
-  let kcal = mant * (1 + ajuste);
+  // C-NUT-ENER-5: energía de más en el embarazo y la lactancia (EFSA 2013: +70, +260 y +500 kcal en el 1.º, 2.º y
+  // 3.er trimestre; +500 kcal en la lactancia). Se suman al mantenimiento, sin déficit.
+  const sem = d.semanasEmbarazo || 0;
+  const extra = sem >= 28 ? 500 : sem >= 14 ? 260 : sem > 0 ? 70 : d.lactancia ? 500 : 0;
+  let kcal = mant * (1 + ajuste) + extra;
   if (mant - kcal > DEFICIT_MAX) kcal = mant - DEFICIT_MAX; // C-NUT-ENER-3: nunca más de 500 kcal de déficit
   const suelo = Math.max(base, SUELO[d.sexo]);
   const avisos = [AVISO_GENERAL];
   if (kcal < suelo) { kcal = suelo; avisos.push('Tu objetivo de energía queda en el mínimo seguro: no se baja más aunque el objetivo sea perder grasa.'); }
   kcal = redondear(kcal, 10);
-  ajuste = Math.round((kcal / mant - 1) * 100) / 100 || 0; // sin «-0»
+  ajuste = extra ? 0 : Math.round((kcal / mant - 1) * 100) / 100 || 0; // sin «-0»
   // Proteína (C-NUT-PROT-2/3): con IMC ≥ 30 se calcula sobre el peso ajustado (el de IMC 25 más el 40 % del exceso).
   const pesoIdeal = 25 * Math.pow(d.altura / 100, 2);
   const pesoRef = imc >= 30 ? pesoIdeal + 0.4 * (d.peso - pesoIdeal) : d.peso;
@@ -131,11 +152,21 @@ export function objetivosDiarios(d) {
     const dicho = lista.length > 1 ? lista.slice(0, -1).join(', ') + ' y ' + lista[lista.length - 1] : lista[0];
     seguridad = {
       motivos,
-      texto: `Por ${dicho}, la app no plantea comer menos ni más de lo que gastas: te propone un menú de mantenimiento orientativo. Antes de cambiar tu alimentación, consulta con un dietista-nutricionista o con tu médico.`,
+      texto: extra
+        ? `Por ${dicho}, la app no plantea comer menos: te propone un menú orientativo con lo que gastas más la energía extra que se recomienda en esta etapa. Antes de cambiar tu alimentación, consulta con un dietista-nutricionista, tu matrona o tu médico.`
+        : `Por ${dicho}, la app no plantea comer menos ni más de lo que gastas: te propone un menú de mantenimiento orientativo. Antes de cambiar tu alimentación, consulta con un dietista-nutricionista o con tu médico.`,
     };
   }
+  const cuidados = [];
+  if (d.embarazo || d.lactancia || motivos.includes('posparto')) cuidados.push('embarazo');
+  if (d.hipertension) cuidados.push('hipertension');
+  // C-NUT-MENU-5: en los casos de seguridad la energía es un suelo (nunca por debajo); con el riñón, la proteína es
+  // un techo (nunca por encima).
+  // Con la proteína de salud (1,0-1,2 g/kg) o la de seguridad, la cifra es un mínimo orientativo: pasarse un poco
+  // (hasta +30 %, 1,6 g/kg o el 20 % de la energía; motor.js) no es un problema.
+  const tolerancia = { energia: seguro ? 'suelo' : 'banda', proteina: d.renal ? 'techo' : ['salud', 'seguro'].includes(tipoProt) ? 'minimo' : 'banda' };
   return {
-    ok: true, kcal, proteina, grasa, hidratos, fibra, agua,
+    ok: true, kcal, proteina, grasa, hidratos, fibra, agua, extra, cuidados, tolerancia,
     tmb: Math.round(base), mantenimiento: Math.round(mant), factor, ajuste, meta: seguro ? 'mantener' : m.meta, gkg, pesoRef: Math.round(pesoRef * 10) / 10,
     imc: Math.round(imc * 10) / 10, suelo: Math.round(suelo), seguridad, ocultarCifras: d.tca === true, avisos,
   };

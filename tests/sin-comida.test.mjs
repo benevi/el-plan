@@ -13,7 +13,30 @@ const COMIDA = /comid|\bcomer\b|\bcome\b|\bcomas\b|dieta|calor[ií]a|aliment|nut
 const FUERA = new Set([path.join('js', 'datos', 'palabras.js'), path.join('js', 'datos', 'alimentos.js'), path.join('js', 'datos', 'recetas.js')]);
 const SECCION_NUTRICION = path.join('js', 'areas', 'nutricion') + path.sep;
 // Fuera de la sección, el núcleo solo nombra la clave del estado y el módulo de su forma (identificadores, no textos).
-const IDENTIFICADORES = /\b\w*[Nn]utricion\w*\b|areas\/nutricion\/[\w.]+/g;
+// Se quitan los identificadores fuera de las cadenas; dentro de una cadena solo se acepta la ruta de un módulo de la
+// sección o la clave tal cual («nutricion», «nutricion-silencio»): un texto visible con «nutrición» o
+// «nutricionista» sigue contando.
+const IDENTIFICADOR = /\b\w*[Nn]utricion\w*\b/g;
+const CADENA_PERMITIDA = /^(?:(?:\.{1,2}\/)*[\w/.-]*areas\/nutricion\/[\w.-]+|nutricion(?:-\w+)?)$/;
+function sinIdentificadores(linea) {
+  let out = '', i = 0;
+  while (i < linea.length) {
+    const q = linea[i];
+    if (q === "'" || q === '"' || q === '`') {
+      let j = i + 1;
+      while (j < linea.length && linea[j] !== q) j += linea[j] === '\\' ? 2 : 1;
+      const dentro = linea.slice(i + 1, j);
+      out += q + (CADENA_PERMITIDA.test(dentro) ? '' : dentro) + q;
+      i = j + 1;
+    } else {
+      let j = i;
+      while (j < linea.length && !"'\"`".includes(linea[j])) j++;
+      out += linea.slice(i, j).replace(IDENTIFICADOR, '');
+      i = j;
+    }
+  }
+  return out;
+}
 
 // Quita los comentarios // de línea y /* */ (aproximado, suficiente para este código).
 const sinComentarios = src => src.replace(/\/\*[\s\S]*?\*\//g, '').split('\n').map(l => l.replace(/(^|[^:'"`\\])\/\/.*$/, '$1')).join('\n');
@@ -23,7 +46,7 @@ test('ningún texto de js/ habla de comida ni dietas', () => {
   assert.ok(archivos.length > 30);
   const malos = [];
   for (const f of archivos) {
-    sinComentarios(fs.readFileSync(path.join(RAIZ, f), 'utf8')).split('\n').forEach((l, i) => { if (COMIDA.test(l.replace(IDENTIFICADORES, ''))) malos.push(`${f}:${i + 1}: ${l.trim().slice(0, 120)}`); });
+    sinComentarios(fs.readFileSync(path.join(RAIZ, f), 'utf8')).split('\n').forEach((l, i) => { if (COMIDA.test(sinIdentificadores(l))) malos.push(`${f}:${i + 1}: ${l.trim().slice(0, 120)}`); });
   }
   assert.deepEqual(malos, []);
 });
@@ -37,9 +60,14 @@ test('el prompt de la IA pide no dar consejos de comida y no habla de comida en 
 
 test('la excepción de la nutrición es estrecha: solo su sección y los identificadores del núcleo', () => {
   // Un texto de comida fuera de la sección sigue fallando aunque lleve la palabra «nutricion» al lado.
-  assert.ok(COMIDA.test("aviso('Come más proteína', nutricion)".replace(IDENTIFICADORES, '')));
-  assert.ok(!COMIDA.test('const nut = normalizarNutricion(x.nutricion);'.replace(IDENTIFICADORES, '')));
-  assert.ok(!COMIDA.test("import { normalizarNutricion } from '../areas/nutricion/forma.js';".replace(IDENTIFICADORES, '')));
+  assert.ok(COMIDA.test(sinIdentificadores("aviso('Come más proteína', nutricion)")));
+  // Los textos visibles con «nutricion» o «nutricionista» también cuentan (no se tapan como identificadores).
+  assert.ok(COMIDA.test(sinIdentificadores("toast('Pregunta a tu nutricionista')")));
+  assert.ok(COMIDA.test(sinIdentificadores('titulo: "Plan de nutricion"')));
+  assert.ok(COMIDA.test(sinIdentificadores('const t = `Tu nutricion ${x}`;')));
+  assert.ok(!COMIDA.test(sinIdentificadores('const nut = normalizarNutricion(x.nutricion);')));
+  assert.ok(!COMIDA.test(sinIdentificadores("import { normalizarNutricion } from '../areas/nutricion/forma.js';")));
+  assert.ok(!COMIDA.test(sinIdentificadores("if (motivo === 'nutricion') guardar();")));
   // Y la sección existe donde se dice (si se mueve, esta prueba tiene que moverse con ella).
   assert.ok(fs.existsSync(path.join(RAIZ, SECCION_NUTRICION, 'motor.js')));
 });

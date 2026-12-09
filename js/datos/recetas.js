@@ -5,7 +5,8 @@
 // cena), pl ('unico' plato completo | 'primero' verdura, crema o ensalada que va con un segundo | 'segundo'
 // proteína con su verdura, que va con un primero), prot (ingrediente de la proteína principal o null), t (minutos),
 // dif (1 fácil, 2 media, 3 elaborada), i ([[ingrediente, gramos por ración]]), pasos, temp (estaciones en que
-// encaja mejor; vacío = todo el año), cocina? (si es de otra cocina) }.
+// encaja mejor; vacío = todo el año), cocina? (si es de otra cocina), yema? (lleva huevo que se suele dejar poco
+// hecho: con embarazo sale la nota de cuajarlo bien) }.
 // Los gramos son por ración base, ya con valores de cocina; los macros NO se escriben a mano: los calcula
 // js/areas/nutricion/recetario.js a partir de los ingredientes (js/datos/alimentos.js).
 // COMPLEMENTOS: lo que el menú añade para cuadrar el día (café con leche, fruta de postre, pan, yogur…).
@@ -13,6 +14,7 @@
 const r = (id, n, c, pl, prot, t, dif, i, pasos, x = {}) => Object.freeze({
   id, n, c: Object.freeze(c.split(' ')), pl, prot, t, dif, i: Object.freeze(i.map(Object.freeze)), pasos: Object.freeze(pasos),
   temp: Object.freeze(x.temp ? x.temp.split(' ') : []), ...(x.cocina ? { cocina: x.cocina } : {}),
+  ...(x.yema ? { yema: true } : {}), // huevo que se suele dejar poco hecho: en el embarazo, bien cuajado (C-NUT-SEG-5)
 });
 
 const D = 'desayuno', M = 'merienda', C = 'comida', N = 'cena', CN = 'comida cena';
@@ -37,7 +39,7 @@ export const RECETAS = Object.freeze([
     ['Tuesta el pan.', 'Unta el hummus.', 'Pon el tomate en rodajas y espolvorea las pipas.']),
   r('tostada-aguacate-huevo', 'Tostada de aguacate y huevo a la plancha', D, 'unico', 'huevo', 10, 1,
     [['pan-integral', 50], ['aguacate', 50], ['huevo', 55], ['aceite-oliva', 2], ['sal', 0.5], ['pimienta', 0.2]],
-    ['Tuesta el pan y unta el aguacate machacado.', 'Haz el huevo a la plancha con unas gotas de aceite, con la yema a tu gusto.', 'Ponlo encima y sazona con sal y pimienta.']),
+    ['Tuesta el pan y unta el aguacate machacado.', 'Haz el huevo a la plancha con unas gotas de aceite, con la yema a tu gusto (en el embarazo, bien hecha).', 'Ponlo encima y sazona con sal y pimienta.'], { yema: true }),
   r('tostada-salmon-ahumado', 'Tostada de queso crema y salmón ahumado', D, 'unico', 'salmon-ahumado', 5, 1,
     [['pan-integral', 50], ['queso-crema', 25], ['salmon-ahumado', 40], ['limon', 5]],
     ['Tuesta el pan.', 'Unta el queso crema.', 'Coloca el salmón y añade unas gotas de limón.']),
@@ -88,7 +90,7 @@ export const RECETAS = Object.freeze([
     ['Pon todo en el vaso de la batidora.', 'Bate hasta que quede liso.', 'Tómalo recién hecho.']),
   r('batido-verde', 'Batido verde de soja, espinacas, plátano y kiwi', D, 'unico', null, 5, 1,
     [['bebida-soja', 250], ['espinacas', 30], ['platano', 100], ['kiwi', 80], ['copos-avena', 20]],
-    ['Lava las espinacas y pela la fruta.', 'Tritúralo todo con la bebida de soja.', 'Sirve frío.']),
+    ['Lava las espinacas y pela el plátano y el kiwi.', 'Tritúralo todo con la bebida de soja y los copos de avena.', 'Sirve frío.']),
   r('pudin-chia-mango', 'Pudin de chía con mango', D, 'unico', null, 5, 1,
     [['bebida-soja', 200], ['semillas-chia', 25], ['mango', 80], ['almendras', 10]],
     ['La noche antes, mezcla la chía con la bebida de soja y déjala en la nevera.', 'Por la mañana remueve: tendrá textura de pudin.', 'Sírvelo con el mango en dados y las almendras.']),
@@ -103,13 +105,13 @@ export const RECETAS = Object.freeze([
     ['Mezcla la avena, las pasas y las avellanas troceadas.', 'Ralla o trocea la manzana.', 'Sírvelo todo con el kéfir por encima.']),
   r('huevos-rancheros', 'Tortillas de maíz con huevo, aguacate y tomate', D, 'unico', 'huevo', 15, 1,
     [['tortilla-maiz', 60], ['huevo', 55], ['aguacate', 40], ['tomate', 50], ['cebolla', 10], ['aceite-oliva', 3]],
-    ['Pica el tomate y la cebolla y mézclalos con una pizca de sal.', 'Calienta las tortillas en la sartén y haz el huevo a la plancha.', 'Monta las tortillas con el aguacate, el huevo y el tomate picado.'], { cocina: 'mexicana' }),
+    ['Pica el tomate y la cebolla y mézclalos con una pizca de sal.', 'Calienta las tortillas en la sartén y haz el huevo a la plancha.', 'Monta las tortillas con el aguacate, el huevo y el tomate picado.'], { cocina: 'mexicana', yema: true }),
   r('sandwich-pavo-aguacate', 'Sándwich de pavo, aguacate y espinacas', D, 'unico', 'pavo-fiambre', 5, 1,
     [['pan-integral', 60], ['pavo-fiambre', 50], ['aguacate', 30], ['espinacas', 15]],
     ['Tuesta el pan si te gusta crujiente.', 'Unta el aguacate en una rebanada.', 'Añade el pavo y las hojas de espinaca y cierra.']),
   r('tostada-champinones-huevo', 'Tostada de champiñones con huevo', D, 'unico', 'huevo', 10, 1,
     [['pan-integral', 50], ['champinon', 80], ['huevo', 55], ['ajo', 2], ['perejil', 1], ['aceite-oliva', 5]],
-    ['Lamina los champiñones y saltéalos con el ajo picado y el aceite.', 'Haz el huevo a la plancha.', 'Pon los champiñones y el huevo sobre el pan tostado y espolvorea perejil.']),
+    ['Lamina los champiñones y saltéalos con el ajo picado y el aceite.', 'Haz el huevo a la plancha.', 'Pon los champiñones y el huevo sobre el pan tostado y espolvorea perejil.'], { yema: true }),
   r('tortilla-espinacas-pan-tomate', 'Tortilla de espinacas con pan con tomate', D, 'unico', 'huevo', 10, 1,
     [['huevo', 110], ['espinacas', 50], ['pan-integral', 40], ['tomate', 40], ['aceite-oliva', 4]],
     ['Saltea las espinacas un minuto con la mitad del aceite.', 'Añade los huevos batidos y cuaja la tortilla.', 'Sírvela con el pan tostado untado con tomate y el resto del aceite.']),
@@ -219,7 +221,7 @@ export const RECETAS = Object.freeze([
     ['Sofríe la cebolla y el pimiento picados.', 'Añade la carne y dórala desmenuzándola.', 'Incorpora especias, tomate y alubias y cuece 15 minutos.', 'Sírvelo con el arroz cocido.'], { cocina: 'mexicana' }),
   r('guisantes-jamon-huevo', 'Guisantes con jamón y huevo', C, 'unico', 'huevo', 20, 1,
     [['guisantes', 200], ['jamon-serrano', 20], ['huevo', 55], ['cebolla', 40], ['patata', 60], ['aceite-oliva', 8]],
-    ['Sofríe la cebolla con el aceite.', 'Añade la patata en dados, los guisantes y un poco de agua; cuece 12 minutos.', 'Incorpora el jamón en taquitos.', 'Casca el huevo encima, tapa y deja que cuaje 3-4 minutos.'], { temp: 'primavera' }),
+    ['Sofríe la cebolla con el aceite.', 'Añade la patata en dados, los guisantes y un poco de agua; cuece 12 minutos.', 'Incorpora el jamón en taquitos.', 'Casca el huevo encima, tapa y deja que cuaje 3-4 minutos.'], { temp: 'primavera', yema: true }),
   r('falafel-horno', 'Falafel al horno con ensalada y salsa de yogur', C, 'unico', 'garbanzos', 40, 2,
     [['garbanzos', 60], ['harina-garbanzo', 10], ['cebolla', 20], ['ajo', 3], ['perejil', 3], ['comino', 1], ['aceite-oliva', 8], ['lechuga', 60], ['tomate', 80], ['yogur-natural', 60], ['tahini', 5]],
     ['Deja los garbanzos en remojo 12 horas (sin cocer).', 'Tritúralos con la cebolla, el ajo, el perejil, el comino y la harina hasta tener una pasta.', 'Forma bolitas, píntalas con aceite y hornéalas 20 minutos a 200 °C, dándoles la vuelta.', 'Sírvelas con la ensalada y una salsa de yogur con tahini.'], { cocina: 'libanesa' }),
@@ -238,13 +240,13 @@ export const RECETAS = Object.freeze([
     ['Cuece el arroz y escúrrelo (mejor del día anterior).', 'Haz una tortilla fina con el huevo y córtala en tiras.', 'Saltea la zanahoria en dados, los guisantes, las gambas y el jamón.', 'Añade el arroz y la tortilla, riega con la soja y saltea 2 minutos.'], { cocina: 'china' }),
   r('arroz-tofu-verduras', 'Arroz integral salteado con tofu y verduras', C, 'unico', 'tofu', 30, 1,
     [['arroz-integral', 70], ['tofu', 120], ['brocoli', 80], ['zanahoria', 40], ['pimiento-rojo', 40], ['salsa-soja', 10], ['jengibre', 2], ['ajo', 3], ['aceite-oliva', 8]],
-    ['Cuece el arroz integral y escúrrelo.', 'Dora el tofu en dados y apártalo.', 'Saltea las verduras con el ajo y el jengibre a fuego vivo.', 'Añade el arroz, el tofu y la soja y saltea 2 minutos.'], { cocina: 'asiática' }),
+    ['Cuece el arroz integral y escúrrelo.', 'Dora el tofu en dados con la mitad del aceite y apártalo.', 'Saltea el brócoli en ramilletes, la zanahoria y el pimiento en tiras con el ajo, el jengibre y el resto del aceite, a fuego vivo.', 'Añade el arroz, el tofu y la soja y saltea 2 minutos.'], { cocina: 'asiática' }),
   r('risotto-setas', 'Arroz cremoso de setas', C, 'unico', 'parmesano', 30, 2,
     [['arroz', 75], ['setas', 120], ['cebolla', 40], ['ajo', 3], ['caldo-verduras', 300], ['parmesano', 15], ['aceite-oliva', 8]],
     ['Sofríe la cebolla y el ajo picados.', 'Añade las setas troceadas y saltéalas.', 'Incorpora el arroz y ve añadiendo el caldo caliente poco a poco, removiendo, 18 minutos.', 'Fuera del fuego, mezcla el parmesano rallado.'], { temp: 'otono' }),
   r('macarrones-verduras-queso', 'Macarrones con verduras y queso al horno', C, 'unico', 'mozzarella', 35, 1,
     [['pasta-integral', 75], ['calabacin', 80], ['pimiento-rojo', 40], ['cebolla', 40], ['tomate-triturado', 80], ['mozzarella', 40], ['aceite-oliva', 8], ['oregano', 0.5]],
-    ['Cuece la pasta 2 minutos menos de lo que diga el paquete.', 'Sofríe las verduras en dados y añade el tomate y el orégano.', 'Mezcla con la pasta en una fuente y cubre con la mozzarella.', 'Gratina 10 minutos a 200 °C.']),
+    ['Cuece la pasta 2 minutos menos de lo que diga el paquete.', 'Sofríe la cebolla, el calabacín y el pimiento en dados en el aceite y añade el tomate y el orégano.', 'Mezcla con la pasta en una fuente y cubre con la mozzarella.', 'Gratina 10 minutos a 200 °C.']),
   r('espaguetis-bolonesa', 'Espaguetis integrales a la boloñesa', C, 'unico', 'ternera-picada', 30, 1,
     [['pasta-integral', 75], ['ternera-picada', 100], ['tomate-triturado', 100], ['cebolla', 40], ['zanahoria', 30], ['ajo', 3], ['aceite-oliva', 6], ['oregano', 0.5]],
     ['Sofríe la cebolla, la zanahoria y el ajo muy picados.', 'Añade la carne y dórala.', 'Incorpora el tomate y el orégano y cuece 15 minutos.', 'Cuece la pasta y mézclala con la salsa.'], { cocina: 'italiana' }),
@@ -262,7 +264,7 @@ export const RECETAS = Object.freeze([
     ['Cuece la pasta.', 'Saltea el calabacín en dados con el ajo y añade los tomates partidos.', 'Incorpora los garbanzos y calienta 3 minutos.', 'Mezcla con la pasta y la albahaca.']),
   r('cuscus-pollo', 'Cuscús con pollo y verduras', C, 'unico', 'pechuga-pollo', 25, 1,
     [['cuscus', 60], ['pechuga-pollo', 110], ['calabacin', 60], ['zanahoria', 50], ['pimiento-rojo', 40], ['garbanzos-cocidos', 50], ['comino', 1], ['canela', 0.3], ['aceite-oliva', 8]],
-    ['Hidrata el cuscús con el mismo peso de agua caliente y un poco de sal, tapado 5 minutos.', 'Dora el pollo en dados con las especias.', 'Añade las verduras en dados y los garbanzos y saltea 8 minutos.', 'Mézclalo con el cuscús suelto.'], { cocina: 'marroquí' }),
+    ['Hidrata el cuscús con el mismo peso de agua caliente y un poco de sal, tapado 5 minutos.', 'Dora el pollo en dados en el aceite con el comino y la canela.', 'Añade el calabacín, la zanahoria y el pimiento en dados y los garbanzos y saltea 8 minutos.', 'Mézclalo con el cuscús suelto.'], { cocina: 'marroquí' }),
   r('quinoa-tempeh', 'Quinoa salteada con tempeh y verduras', C, 'unico', 'tempeh', 25, 1,
     [['quinoa', 60], ['tempeh', 100], ['calabacin', 60], ['pimiento-rojo', 50], ['cebolla', 30], ['salsa-soja', 8], ['aceite-oliva', 6]],
     ['Lava la quinoa y cuécela 12 minutos.', 'Dora el tempeh en dados.', 'Saltea la cebolla, el pimiento y el calabacín.', 'Junta todo con la soja.']),
@@ -271,7 +273,7 @@ export const RECETAS = Object.freeze([
     ['Tuesta los fideos en una sartén con un poco del aceite hasta que tomen color.', 'Aparte, rehoga la sepia y el ajo; añade el tomate y el pimentón.', 'Incorpora los fideos y el caldo caliente y cuece 8 minutos.', 'Añade las gambas, deja 3 minutos y reposa.']),
   r('wok-fideos-gambas', 'Fideos de arroz salteados con gambas', C, 'unico', 'gambas', 20, 1,
     [['fideos-arroz', 70], ['gambas', 100], ['brotes-soja', 60], ['pimiento-rojo', 40], ['zanahoria', 40], ['cebolleta', 20], ['salsa-soja', 10], ['jengibre', 2], ['aceite-oliva', 8]],
-    ['Hidrata los fideos en agua caliente según el paquete.', 'Saltea las verduras en tiras con el jengibre a fuego vivo.', 'Añade las gambas y, cuando cambien de color, los fideos y la soja.'], { cocina: 'asiática' }),
+    ['Hidrata los fideos en agua caliente según el paquete.', 'Saltea el pimiento, la zanahoria y la cebolleta en tiras con el jengibre y el aceite a fuego vivo.', 'Añade las gambas y, cuando cambien de color, los fideos y la soja.'], { cocina: 'asiática' }),
   r('estofado-seitan', 'Estofado de seitán con patatas', C, 'unico', 'seitan', 40, 1,
     [['seitan', 120], ['patata', 150], ['zanahoria', 50], ['guisantes', 40], ['cebolla', 50], ['tomate-triturado', 50], ['aceite-oliva', 8], ['pimenton', 1], ['laurel', 0.3]],
     ['Dora el seitán en dados y apártalo.', 'Sofríe la cebolla y la zanahoria; añade el tomate y el pimentón.', 'Incorpora la patata, el laurel y agua hasta cubrir y cuece 20 minutos.', 'Añade el seitán y los guisantes y deja 5 minutos más.'], { temp: INV }),
@@ -283,7 +285,7 @@ export const RECETAS = Object.freeze([
     ['Cuece el arroz integral.', 'Dora el tempeh en tiras.', 'Pocha la cebolla y los pimientos, añade el tomate y el pimentón y cuece 10 minutos.', 'Incorpora el tempeh 5 minutos y sírvelo con el arroz.']),
   r('wok-edamame', 'Fideos de arroz salteados con edamame y verduras', CN, 'unico', 'edamame', 20, 1,
     [['fideos-arroz', 60], ['edamame', 120], ['brocoli', 80], ['zanahoria', 40], ['cebolleta', 20], ['salsa-soja', 8], ['jengibre', 2], ['aceite-oliva', 6]],
-    ['Hidrata los fideos según el paquete.', 'Saltea las verduras con el jengibre a fuego vivo.', 'Añade el edamame cocido, los fideos y la soja y saltea 2 minutos.'], { cocina: 'asiática' }),
+    ['Hidrata los fideos según el paquete.', 'Saltea el brócoli, la zanahoria y la cebolleta con el jengibre y el aceite a fuego vivo.', 'Añade el edamame cocido, los fideos y la soja y saltea 2 minutos.'], { cocina: 'asiática' }),
   // Guisos y carnes
   r('estofado-ternera', 'Estofado de ternera con patatas', C, 'unico', 'ternera-guisar', 90, 2,
     [['ternera-guisar', 130], ['patata', 150], ['zanahoria', 50], ['cebolla', 50], ['guisantes', 30], ['tomate-triturado', 40], ['aceite-oliva', 8], ['laurel', 0.3], ['pimenton', 1]],
@@ -375,7 +377,7 @@ export const RECETAS = Object.freeze([
     ['Cuece la coliflor en ramilletes 8 minutos y escúrrela.', 'Haz una bechamel ligera: tuesta la harina en el aceite y añade la leche con la nuez moscada, removiendo.', 'Cubre la coliflor con la salsa y el parmesano.', 'Gratina 8 minutos.'], { temp: 'otono invierno' }),
   r('menestra', 'Menestra de verduras', C, 'primero', null, 30, 1,
     [['alcachofa', 60], ['judia-verde', 60], ['zanahoria', 50], ['guisantes', 40], ['habas', 30], ['cebolla', 30], ['ajo', 3], ['aceite-oliva', 8]],
-    ['Cuece las verduras por separado (las alcachofas con unas gotas de limón) y escúrrelas.', 'Sofríe la cebolla y el ajo.', 'Saltea todas las verduras juntas 3 minutos.'], { temp: 'primavera' }),
+    ['Cuece por separado las alcachofas, las judías verdes y la zanahoria en trozos, y los guisantes y las habas, y escúrrelo todo.', 'Sofríe la cebolla y el ajo en el aceite.', 'Saltea todas las verduras juntas 3 minutos.'], { temp: 'primavera' }),
   r('acelgas-patata', 'Acelgas con patata', CN, 'primero', null, 25, 1,
     [['acelgas', 250], ['patata', 120], ['ajo', 4], ['aceite-oliva', 8], ['pimenton', 0.5]],
     ['Cuece las pencas troceadas y la patata 12 minutos; añade las hojas 4 minutos más.', 'Escurre.', 'Dora el ajo en el aceite con el pimentón y riégalo por encima.'], { temp: 'otono invierno' }),
@@ -434,7 +436,7 @@ export const RECETAS = Object.freeze([
     ['Bate los huevos y cuaja una tortilla fina en la sartén con el aceite.', 'Antes de doblarla, pon el pavo, el aguacate y el queso.', 'Dóblala, deja que se funda el queso y sírvela con la ensalada.']),
   r('revuelto-setas', 'Revuelto de setas con tostada', N, 'unico', 'huevo', 15, 1,
     [['huevo', 110], ['claras', 60], ['setas', 150], ['ajo', 3], ['perejil', 1], ['pan-integral', 30], ['aceite-oliva', 6]],
-    ['Saltea las setas troceadas con el ajo en el aceite.', 'Añade los huevos y las claras batidos y remueve a fuego suave.', 'Sírvelo jugoso, con perejil y el pan tostado.'], { temp: 'otono' }),
+    ['Saltea las setas troceadas con el ajo en el aceite.', 'Añade los huevos y las claras batidos y remueve a fuego suave.', 'Sírvelo jugoso, con perejil y el pan tostado.'], { temp: 'otono', yema: true }),
   r('salmon-esparragos', 'Salmón con espárragos trigueros', N, 'unico', 'salmon', 20, 1,
     [['salmon', 140], ['esparrago', 150], ['aceite-oliva', 5], ['limon', 10], ['patata', 80]],
     ['Cuece la patata en dados 12 minutos (o al microondas).', 'Haz los espárragos a la plancha con la mitad del aceite.', 'Haz el salmón a la plancha 3 minutos por lado.', 'Sírvelo todo con limón.'], { temp: 'primavera' }),
@@ -518,19 +520,19 @@ export const RECETAS = Object.freeze([
     ['Corta la ternera y las verduras en tiras.', 'Saltea las verduras a fuego vivo, añade la carne y el comino 2 minutos.', 'Rellena las tortillas calientes y pon una cucharada de yogur.'], { cocina: 'mexicana' }),
   r('revuelto-gambas-espinacas', 'Revuelto de gambas y espinacas', N, 'unico', 'gambas', 15, 1,
     [['huevo', 110], ['gambas', 80], ['espinacas', 100], ['ajo', 3], ['aceite-oliva', 5], ['pan-integral', 30]],
-    ['Saltea el ajo y las espinacas hasta que se ablanden.', 'Añade las gambas un minuto.', 'Incorpora los huevos batidos y remueve hasta que cuajen jugosos.', 'Sírvelo con el pan.']),
+    ['Saltea el ajo y las espinacas hasta que se ablanden.', 'Añade las gambas un minuto.', 'Incorpora los huevos batidos y remueve hasta que cuajen jugosos.', 'Sírvelo con el pan.'], { yema: true }),
   r('tortilla-calabacin', 'Tortilla de calabacín y cebolla', N, 'unico', 'huevo', 25, 1,
     [['huevo', 110], ['claras', 60], ['calabacin', 150], ['cebolla', 40], ['aceite-oliva', 6], ['pan-integral', 30]],
     ['Pocha la cebolla y el calabacín en dados con el aceite 10 minutos.', 'Mézclalos con los huevos y las claras batidos.', 'Cuaja la tortilla por los dos lados y sírvela con el pan.']),
   r('pisto-huevo', 'Pisto con huevo', N, 'unico', 'huevo', 35, 1,
     [['calabacin', 120], ['pimiento-rojo', 50], ['pimiento-verde', 40], ['cebolla', 50], ['tomate-triturado', 100], ['huevo', 110], ['aceite-oliva', 8], ['pan-integral', 30]],
-    ['Haz el pisto: pocha la cebolla y los pimientos, añade el calabacín y luego el tomate.', 'Haz dos huecos y casca los huevos.', 'Tapa y deja que cuajen 4 minutos. Sírvelo con el pan.'], { temp: 'verano otono' }),
+    ['Haz el pisto: pocha la cebolla y los pimientos, añade el calabacín y luego el tomate.', 'Haz dos huecos y casca los huevos.', 'Tapa y deja que cuajen 4 minutos. Sírvelo con el pan.'], { temp: 'verano otono', yema: true }),
   r('calabacin-relleno-atun', 'Calabacín relleno de atún', N, 'unico', 'atun-lata', 35, 1,
     [['calabacin', 300], ['atun-lata', 80], ['cebolla', 30], ['tomate-triturado', 60], ['mozzarella', 20], ['aceite-oliva', 5]],
     ['Parte el calabacín a lo largo, vacíalo y hornea las barcas 10 minutos a 200 °C.', 'Sofríe la cebolla con la pulpa picada, añade el tomate y el atún.', 'Rellena, pon la mozzarella y gratina 10 minutos.']),
   r('garbanzos-espinacas-huevo', 'Garbanzos templados con espinacas y huevo', N, 'unico', 'garbanzos-cocidos', 15, 1,
     [['garbanzos-cocidos', 150], ['espinacas', 60], ['huevo', 55], ['tomate-cherry', 60], ['comino', 0.5], ['aceite-oliva', 8]],
-    ['Cuece el huevo 8 minutos (que la yema quede algo tierna).', 'Saltea los garbanzos con el comino y añade las espinacas un minuto.', 'Sírvelo con los tomates y el huevo partido.']),
+    ['Cuece el huevo 8 minutos (que la yema quede algo tierna; en el embarazo, 10 minutos).', 'Saltea los garbanzos con el comino y añade las espinacas un minuto.', 'Sírvelo con los tomates y el huevo partido.'], { yema: true }),
   r('tofu-plancha-verduras', 'Tofu a la plancha con verduras salteadas', N, 'unico', 'tofu', 20, 1,
     [['tofu', 180], ['calabacin', 100], ['pimiento-rojo', 60], ['champinon', 60], ['salsa-soja', 8], ['aceite-oliva', 6]],
     ['Corta el tofu en filetes, sécalo con papel y dóralo a la plancha.', 'Saltea las verduras en tiras.', 'Riega con la soja y sirve.']),
@@ -590,7 +592,7 @@ export const RECETAS = Object.freeze([
     ['Corta el seitán y las verduras en tiras.', 'Saltea las verduras a fuego vivo y añade el seitán y el comino 3 minutos.', 'Rellena las tortillas calientes con todo y el aguacate.'], { cocina: 'mexicana' }),
   r('pollo-curry-ligero', 'Pollo al curry con verduras', N, 'unico', 'pechuga-pollo', 25, 1,
     [['pechuga-pollo', 140], ['calabacin', 80], ['pimiento-rojo', 50], ['cebolla', 40], ['yogur-natural', 60], ['curry', 2], ['aceite-oliva', 6]],
-    ['Dora el pollo en dados con el curry.', 'Añade las verduras en dados y saltea 6 minutos.', 'Fuera del fuego, mezcla el yogur para hacer una salsa suave.'], { cocina: 'india' }),
+    ['Dora el pollo en dados en el aceite con el curry.', 'Añade la cebolla, el calabacín y el pimiento en dados y saltea 6 minutos.', 'Fuera del fuego, mezcla el yogur para hacer una salsa suave.'], { cocina: 'india' }),
 ]);
 
 // Complementos que el motor añade para cuadrar el día (C-NUT-MENU-4): en `c`, las comidas en que pueden ir.

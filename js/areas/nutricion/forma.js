@@ -8,21 +8,26 @@
 //   dieta: 'omnivora' | 'vegetariana' | 'vegana', sinLactosa: bool,
 //   alergias: [código de ALERGENOS], evitar: [idAlimento],   // «no lo quiero» por ingrediente
 //   gustos: { idReceta: 'gusta' | 'nogusta' | 'rechazo' },
-//   lactancia?: true, renal?: true, tca?: true,               // preguntas de seguridad opcionales (C-NUT-SEG)
+//   lactancia?: bool,            // true: da el pecho; false: dicho expresamente que no (C-NUT-SEG-2, posparto)
+//   renal?: true, tca?: true,    // preguntas de seguridad opcionales (C-NUT-SEG)
 //   semilla: entero,             // «otro menú» para la misma semana
 //   recientes: [idReceta],       // las del menú anterior, para rotar (C-NUT-VAR-3)
 //   menu: { semana, creado, semilla, comidas, objetivo: { kcal, proteina, grasa, hidratos },
-//           dias: [7 × { comida: { platos: [{ r, f }], extras: [{ c, k }] } }], avisos? } | null
+//           seg: ['embarazo' | 'hipertension'],   // cuidados de seguridad con que se montó (C-NUT-SEG-5/7)
+//           dias: [7 × { comida: { platos: [{ r, f }], extras: [{ c, k }] } }],
+//           avisos?: [{ tipo: 'seguridad' | 'objetivo' | 'frecuencia' | 'variedad', texto }] } | null
 // }
 // Los ids de recetas y complementos se validan solo por forma (^[\w-]+$): si alguno ya no existe en el recetario,
 // el motor lo salta al usarlo (recetario.js devuelve null). Así el arranque no carga el recetario entero.
 
-import { ALERGENOS } from '../../datos/alimentos.js';
+import { ALERGENOS } from '../../datos/constantes.js';
 
 export const VERSION_NUTRICION = 1;
 const COMIDAS = { 3: ['desayuno', 'comida', 'cena'], 4: ['desayuno', 'comida', 'merienda', 'cena'], 5: ['desayuno', 'mediamanana', 'comida', 'merienda', 'cena'] };
 const DIETAS = ['omnivora', 'vegetariana', 'vegana'];
 const GUSTOS = ['gusta', 'nogusta', 'rechazo'];
+const CUIDADOS = ['embarazo', 'hipertension'];
+const TIPOS_AVISO = ['seguridad', 'objetivo', 'frecuencia', 'variedad'];
 const PROHIBIDAS = new Set(['__proto__', 'constructor', 'prototype']);
 const esObjeto = x => !!x && typeof x === 'object' && !Array.isArray(x);
 const idValido = v => typeof v === 'string' && v.length > 0 && v.length <= 80 && /^[\w-]+$/.test(v) && !PROHIBIDAS.has(v);
@@ -43,7 +48,7 @@ export function nutricionVacia() {
 function comidaMenu(cm) {
   if (!esObjeto(cm)) return { platos: [], extras: [] };
   return {
-    platos: lista(cm.platos, 3).filter(x => esObjeto(x) && idValido(x.r)).map(x => ({ r: x.r, f: Math.round(num(x.f, 0.5, 1.8, 1) * 100) / 100 })),
+    platos: lista(cm.platos, 3).filter(x => esObjeto(x) && idValido(x.r)).map(x => ({ r: x.r, f: Math.round(num(x.f, 0.4, 1.8, 1) * 100) / 100 /* FACTOR_MIN y FACTOR_MAX de recetario.js */ })),
     extras: lista(cm.extras, 8).filter(x => esObjeto(x) && idValido(x.c)).map(x => ({ c: x.c, k: num(x.k, 1, 3, 1, true) })),
   };
 }
@@ -56,9 +61,15 @@ export function normalizarMenu(m) {
   const out = {
     semana: m.semana, creado: fechaISO(m.creado) || new Date().toISOString(), semilla: num(m.semilla, 0, 1e6, 0, true), comidas: [...comidas],
     objetivo: { kcal: num(o.kcal, 0, 9000, 0, true), proteina: num(o.proteina, 0, 600, 0, true), grasa: num(o.grasa, 0, 600, 0, true), hidratos: num(o.hidratos, 0, 1500, 0, true) },
+    seg: [...new Set(lista(m.seg, 5).filter(c => CUIDADOS.includes(c)))].sort(),
     dias: m.dias.map(d => Object.fromEntries(comidas.map(c => [c, comidaMenu(esObjeto(d) ? d[c] : null)]))),
   };
-  const avisos = lista(m.avisos, 5).map(t => texto(t, 400)).filter(Boolean);
+  // Avisos con tipo; un texto suelto (menús guardados antes de los tipos) pasa como aviso de objetivo.
+  const avisos = lista(m.avisos, 6)
+    .map(a => (typeof a === 'string' ? { tipo: 'objetivo', texto: a } : a))
+    .filter(a => esObjeto(a) && TIPOS_AVISO.includes(a.tipo))
+    .map(a => ({ tipo: a.tipo, texto: texto(a.texto, 400) }))
+    .filter(a => a.texto);
   if (avisos.length) out.avisos = avisos;
   return out;
 }
@@ -81,6 +92,7 @@ export function normalizarNutricion(x) {
     recientes: [...new Set(lista(x.recientes, 80).filter(idValido))],
     menu: normalizarMenu(x.menu),
   };
-  for (const k of ['lactancia', 'renal', 'tca']) if (x[k] === true) out[k] = true;
+  if (typeof x.lactancia === 'boolean') out.lactancia = x.lactancia;
+  for (const k of ['renal', 'tca']) if (x[k] === true) out[k] = true;
   return out;
 }
