@@ -41,7 +41,7 @@ async function escenario(page, persona, e = {}) {
   await expect(page.locator('#vista h1')).toBeVisible();
   if (await page.locator('[data-act="bienvenida.elegir"]').count()) {
     await page.click(`[data-act="bienvenida.elegir"][data-v="${persona}"]`);
-    await expect(page.locator('#nav a')).toHaveCount(4);
+    await expect(page.locator('#nav a')).toHaveCount(5);
   }
   await page.evaluate(async ({ persona, e }) => {
     const est = await import('/js/nucleo/estado.js');

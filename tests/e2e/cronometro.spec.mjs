@@ -41,7 +41,7 @@ async function preparar(page, context, { reducir = true } = {}) {
 async function sesionDeHoy(page, persona = 'victor') {
   await page.goto('/');
   await page.click(`[data-act="bienvenida.elegir"][data-v="${persona}"]`);
-  await expect(page.locator('#nav a')).toHaveCount(4);
+  await expect(page.locator('#nav a')).toHaveCount(5);
   const id = await page.evaluate(async persona => {
     const e = await import('/js/nucleo/estado.js');
     const m = await import('/js/nucleo/modelo.js');

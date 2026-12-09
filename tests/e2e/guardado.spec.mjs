@@ -23,7 +23,7 @@ test('el espejo de IndexedDB sigue a localStorage y rescata unos datos ilegibles
   page.on('pageerror', e => errores.push(e.message));
   await page.goto('/');
   await page.click('[data-act="bienvenida.elegir"][data-v="virginia"]');
-  await expect(page.locator('#nav a')).toHaveCount(4);
+  await expect(page.locator('#nav a')).toHaveCount(5);
   // El espejo se escribe sin bloquear: se espera a que tenga lo mismo que pipos4.
   await expect.poll(async () => {
     const reg = await leerEspejo(page);
@@ -42,7 +42,7 @@ test('el espejo de IndexedDB sigue a localStorage y rescata unos datos ilegibles
   expect(copias).toEqual([roto]);
 
   await page.click('[data-act="rescate.espejo"]');
-  await expect(page.locator('#nav a')).toHaveCount(4);
+  await expect(page.locator('#nav a')).toHaveCount(5);
   const g = await page.evaluate(() => JSON.parse(localStorage.getItem('pipos4')));
   expect(g.dueño).toBe('virginia');
   expect(errores).toEqual([]);
@@ -53,7 +53,7 @@ test('dos pestañas: lo que guarda una aparece en la otra y la vieja no lo pisa'
   const a = await context.newPage();
   await a.goto('/');
   await a.click('[data-act="bienvenida.elegir"][data-v="victor"]');
-  await expect(a.locator('#nav a')).toHaveCount(4);
+  await expect(a.locator('#nav a')).toHaveCount(5);
   // El guardado espera 250 ms: B se abre cuando el dueño ya está guardado (si no, B arranca en la bienvenida).
   await expect.poll(() => a.evaluate(() => (JSON.parse(localStorage.getItem('pipos4') || 'null') || {}).dueño)).toBe('victor');
   const b = await context.newPage();

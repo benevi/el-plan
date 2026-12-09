@@ -48,6 +48,14 @@ test('C-NUT-DATOS-2: lo que no vale se quita o se arregla', () => {
   assert.equal(F.normalizarMenu({ ...raro, semana: '2026-50' }), null);
 });
 
+test('lista de la compra (parte 2): lo tachado y su semana pasan; lo raro se quita', () => {
+  const n = F.normalizarNutricion({ ...nutricion(), compra: { semana: '2026-W50', tachados: ['tomate', 'ajo', 'tomate', 'mal id', '__proto__'] } });
+  assert.deepEqual(n.compra, { semana: '2026-W50', tachados: ['ajo', 'tomate'] });
+  assert.equal(F.normalizarNutricion({ ...nutricion(), compra: { semana: '2026-50', tachados: ['ajo'] } }).compra, undefined);
+  assert.equal(F.normalizarNutricion({ ...nutricion(), compra: 'ajo' }).compra, undefined);
+  assert.equal('compra' in F.normalizarNutricion(nutricion()), false, 'sin lista no aparece');
+});
+
 test('una receta que ya no existe en el recetario no rompe nada: el motor la salta', () => {
   const m = JSON.parse(JSON.stringify(menu));
   m.dias[0].comida.platos[0] = { r: 'receta-que-ya-no-existe', f: 1 };

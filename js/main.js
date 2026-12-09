@@ -18,6 +18,7 @@ import './areas/entrenador/indice.js';
 import './areas/sesion/indice.js';
 import './areas/progreso/indice.js';
 import './areas/ejercicios/indice.js';
+import './areas/nutricion/indice.js';
 import './areas/perfil/indice.js';
 import './aspecto/vida.js';
 

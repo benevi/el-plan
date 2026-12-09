@@ -169,6 +169,31 @@ test('todas las pantallas y partes del perfil, sin IA ni nube (y Ejercicios con 
   assert.ok(vistos.length > 25, 'recorrido corto: ' + vistos.length);
 });
 
+test('Comida: puesta en marcha, menú, receta, cambiar plato, lista de la compra y ajustes, sin IA ni red', async () => {
+  await a.ir('comida');
+  assert.ok($('.comida-intro'), 'sin la puesta en marcha');
+  revisar('comida › puesta en marcha');
+  a.clic('[data-act="comida.empezar"]');
+  await esperar(() => est.estado().nutricion && est.estado().nutricion.activo && $('.comida-dias'));
+  revisar('comida › menú');
+  a.clic('[data-act="comida.receta"]');
+  await a.tic();
+  assert.ok($('.hoja .ingredientes'));
+  revisar('comida › receta');
+  a.clic('.hoja [data-act="comida.alternativas"]');
+  await a.tic();
+  revisar('comida › cambiar plato');
+  await cerrarHojas();
+  await a.ir('comida/compra');
+  assert.ok($('.compra-sec'));
+  revisar('comida › lista de la compra');
+  await a.ir('comida/ajustes');
+  revisar('comida › ajustes');
+  await a.ir('hoy');
+  assert.ok($('.linea-comida'));
+  revisar('hoy con comida');
+});
+
 test('Perfil: sin «Entrenador IA», sin notas para la IA y sin código; Copias solo a archivo', async () => {
   await a.ir('perfil');
   a.clic('.grupos-perfil [data-act="perfil.grupo"][data-v="entreno"]'); await a.tic();

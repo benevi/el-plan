@@ -158,7 +158,7 @@ test('solo con el teclado: pestañas, foco al h1, hoja con foco al título, Tab 
     if (await page.evaluate(() => document.activeElement && document.activeElement.dataset.v === 'virginia')) break;
   }
   await page.keyboard.press('Enter');
-  await expect(page.locator('#nav a')).toHaveCount(4);
+  await expect(page.locator('#nav a')).toHaveCount(5);
   await expect(page.locator('html')).toHaveAttribute('data-persona', 'virginia');
   await sembrar(page, 'virginia');
   // Tras elegir persona se va a Hoy (U5), que se repinta con lo sembrado: se espera a que quede quieta para que
@@ -212,7 +212,7 @@ test('arranque con el service worker en mala cobertura y la CPU ×4: ≤ 0,6 s h
   await page.waitForFunction(() => navigator.serviceWorker.controller !== null);
   await page.click('[data-act="bienvenida.elegir"][data-v="victor"]');
   await sembrar(page, 'victor');
-  await expect(page.locator('#nav a')).toHaveCount(4);
+  await expect(page.locator('#nav a')).toHaveCount(5);
   const cdp = await context.newCDPSession(page);
   await cdp.send('Network.enable');
   await cdp.send('Network.emulateNetworkConditions', { offline: false, latency: 400, downloadThroughput: 50 * 1024, uploadThroughput: 20 * 1024 });
@@ -267,7 +267,7 @@ for (const persona of ['victor', 'virginia']) {
     await expect(page.locator('.bienvenida')).toBeVisible();
     if (persona === 'victor') await mirar('bienvenida');
     await page.click(`[data-act="bienvenida.elegir"][data-v="${persona}"]`);
-    await expect(page.locator('#nav a')).toHaveCount(4);
+    await expect(page.locator('#nav a')).toHaveCount(5);
     await sembrar(page, persona);
     await page.goto('/#hoy');
     await mirar('hoy-sin-plan');

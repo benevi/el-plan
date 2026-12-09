@@ -43,7 +43,7 @@ for (const persona of ['victor', 'virginia']) {
     const errores = await preparar(page, context);
     await page.goto('/');
     await page.click(`[data-act="bienvenida.elegir"][data-v="${persona}"]`);
-    await expect(page.locator('#nav a')).toHaveCount(4);
+    await expect(page.locator('#nav a')).toHaveCount(5);
     const id = await page.evaluate(async () => {
       const e = await import('/js/nucleo/estado.js');
       const m = await import('/js/nucleo/modelo.js');

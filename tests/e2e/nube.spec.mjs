@@ -78,7 +78,7 @@ test('terminar sesión → copia en la nube → navegador limpio → restaurar c
   q.on('pageerror', e => errores.push(e.message));
   await q.goto('/');
   await q.click('[data-act="bienvenida.elegir"][data-v="victor"]');
-  await expect(q.locator('#nav a')).toHaveCount(4);
+  await expect(q.locator('#nav a')).toHaveCount(5);
   await q.goto('/#perfil');
   await q.click('[data-act="perfil.grupo"][data-v="copias"]');
   await q.click('[data-act="nube.recuperar"]');
@@ -134,7 +134,7 @@ test('sin almacén Blob: la app lo dice y sigue funcionando', async ({ browser }
     await expect(p.locator('.aviso-nube')).toContainText('aún no están activadas', { timeout: 15000 });
     await p.goto('/#hoy');
     await expect(p.locator('.aviso-nube')).toContainText('aún no están activadas');
-    await expect(p.locator('#nav a')).toHaveCount(4);
+    await expect(p.locator('#nav a')).toHaveCount(5);
     expect(errores).toEqual([]);
     await a.close();
   } finally { ponerAlmacen(blob); }

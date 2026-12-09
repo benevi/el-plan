@@ -12,7 +12,8 @@
 //   semilla: entero,             // «otro menú» para la misma semana
 //   recientes: [idReceta],       // las del menú anterior, para rotar (C-NUT-VAR-3)
 //   menu: { semana, creado, semilla, comidas, objetivo: { kcal, proteina, grasa, hidratos },
-//           dias: [7 × { comida: { platos: [{ r, f }], extras: [{ c, k }] } }], avisos? } | null
+//           dias: [7 × { comida: { platos: [{ r, f }], extras: [{ c, k }] } }], avisos? } | null,
+//   compra?: { semana, tachados: [idAlimento] }   // lo tachado en la lista de la compra de esa semana (pantallas)
 // }
 // Los ids de recetas y complementos se validan solo por forma (^[\w-]+$): si alguno ya no existe en el recetario,
 // el motor lo salta al usarlo (recetario.js devuelve null). Así el arranque no carga el recetario entero.
@@ -82,5 +83,9 @@ export function normalizarNutricion(x) {
     menu: normalizarMenu(x.menu),
   };
   for (const k of ['lactancia', 'renal', 'tca']) if (x[k] === true) out[k] = true;
+  // Lista de la compra: lo tachado y de qué semana (las pantallas solo lo usan si es la de ahora).
+  if (esObjeto(x.compra) && typeof x.compra.semana === 'string' && /^\d{4}-W\d{2}$/.test(x.compra.semana)) {
+    out.compra = { semana: x.compra.semana, tachados: [...new Set(lista(x.compra.tachados, 300).filter(idValido))].sort() };
+  }
   return out;
 }
