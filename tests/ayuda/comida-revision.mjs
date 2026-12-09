@@ -39,7 +39,7 @@ export async function recorridoRevision(modo) {
   const S = () => a.estado.estado();
   const nut = () => S().nutricion;
   const obj = () => E.objetivosDiarios(E.datosNutricion(S()));
-  const prefs = () => M.preferencias(nut(), obj());
+  const prefs = () => M.preferencias(S());
   const vista = () => a.vista().textContent;
   const platosDe = m => m.dias.flatMap(d => Object.values(d).flatMap(cm => cm.platos));
   const cerrarHojas = async () => { for (let i = 0; i < 4 && $('.hoja'); i++) { a.clic('[data-cerrar-hoja]'); await a.tic(); } };
@@ -62,7 +62,7 @@ export async function recorridoRevision(modo) {
     assert.deepEqual(e.i.map(([id]) => id), ['bebida-soja', 'cafe']);
     assert.equal(N.nombreComplemento(e), 'Café con bebida de soja');
     // Un plato con un cambio lo dice al lado del nombre.
-    const pl = R.plato({ r: 'tostada-jamon-tomate', f: 1 }, M.preferencias({}, { seguridad: { motivos: ['embarazo'] } }));
+    const pl = R.plato({ r: 'tostada-jamon-tomate', f: 1 }, M.preferencias({}, { cuidados: ['embarazo'] }));
     assert.equal(N.nombrePlato(pl), 'Tostada de tomate y jamón serrano (con jamón cocido extra en vez de jamón serrano)');
   });
 
@@ -110,7 +110,7 @@ export async function recorridoRevision(modo) {
       a.clic(`[data-act="comida.receta"][data-s="${d}.${c}.0"]`); await a.tic();
       a.clic('.hoja [data-act="comida.alternativas"]'); await a.tic();
       for (const b of $$('.hoja [data-act="comida.cambiar"]')) {
-        const pl = R.plato(M.alternativas(nut().menu, d, c, 0, nut(), obj()).find(x => x.r === b.dataset.id), p);
+        const pl = R.plato(M.alternativas(nut().menu, d, c, 0, S()).find(x => x.r === b.dataset.id), p);
         const ad = b.querySelector('.comida-adaptada');
         if (pl.cambios.length) { vistas++; assert.equal(ad.textContent.toLowerCase(), N.textoCambios(pl.cambios)); } else assert.equal(ad, null);
       }
@@ -123,11 +123,11 @@ export async function recorridoRevision(modo) {
   test(`${modo}: con TCA e IMC bajo no sale ni el IMC ni ninguna cifra; el menú se rehace solo por la salud`, async () => {
     await a.ir('comida/ajustes');
     await marcar('[data-cambio="comida.salud"][data-k="tca"]', true);
-    await esperar(() => (nut().menu.seg || []).includes('tca'));
+    await esperar(() => (nut().menu.motivos || []).includes('tca'));
     pesoHoy(48); // IMC 17,6
     assert.ok(obj().seguridad.motivos.includes('imc'));
     await a.ir('comida');
-    await esperar(() => (nut().menu.seg || []).includes('imc') && $('.comida-dias'), { que: 'menú rehecho por el IMC' });
+    await esperar(() => (nut().menu.motivos || []).includes('imc') && $('.comida-dias'), { que: 'menú rehecho por el IMC' });
     assert.match($('#aviso').textContent, /lo que ha cambiado en tu salud/);
     assert.doesNotMatch($('#aviso').textContent, CIFRAS);
     assert.doesNotMatch(vista(), CIFRAS);
@@ -140,7 +140,7 @@ export async function recorridoRevision(modo) {
     await marcar('[data-cambio="comida.salud"][data-k="tca"]', false);
     pesoHoy(62);
     await a.ir('comida');
-    await esperar(() => (nut().menu.seg || []).join() === 'embarazo' && $('.comida-dias'));
+    await esperar(() => (nut().menu.motivos || []).join() === 'embarazo' && $('.comida-dias'));
   });
 
   test(`${modo}: la diabetes marcada en Perfil rehace el menú al entrar en Comida (y Hoy no enseña el viejo)`, async () => {
@@ -148,7 +148,7 @@ export async function recorridoRevision(modo) {
     await a.ir('hoy');
     assert.match($('.linea-comida').textContent, /Prepara tu menú/);
     await a.ir('comida');
-    await esperar(() => (nut().menu.seg || []).includes('diabetes') && $('.comida-dias'));
+    await esperar(() => (nut().menu.motivos || []).includes('diabetes') && $('.comida-dias'));
     assert.match($('#aviso').textContent, /lo que ha cambiado en tu salud/);
   });
 
@@ -177,18 +177,18 @@ export async function recorridoRevision(modo) {
     assert.equal(JSON.stringify(nut().menu), antes, 'desactivada no se rehace nada');
     a.clic('[data-act="comida.empezar"]');
     await esperar(() => nut().activo && $('.comida-dias'));
-    assert.ok(nut().menu.seg.includes('renal'));
+    assert.ok(nut().menu.motivos.includes('renal'));
     assert.equal(nut().menu.objetivo.proteina, obj().proteina, 'proteína de la enfermedad del riñón');
     await a.ir('comida/ajustes');
     await marcar('[data-cambio="comida.salud"][data-k="renal"]', false);
-    await esperar(() => !(nut().menu.seg || []).includes('renal'));
+    await esperar(() => !(nut().menu.motivos || []).includes('renal'));
   });
 
   test(`${modo}: «Ajustar las raciones» cambia las raciones, no los platos, y conserva lo cambiado a mano y lo tachado`, async () => {
     await a.ir('comida');
     await esperar(() => $('.comida-dias'));
     // Un cambio a mano y algo tachado.
-    const alt = M.alternativas(nut().menu, 2, 'cena', 0, nut(), obj());
+    const alt = M.alternativas(nut().menu, 2, 'cena', 0, S());
     a.estado.cambiar(X => { X.nutricion.menu.dias[2].cena.platos[0] = { r: alt[0].r, f: alt[0].f }; X.nutricion.compra = { semana: '2026-W50', tachados: ['tomate'] }; }, 'nutricion');
     const huecos = m => m.dias.map(d => Object.fromEntries(Object.entries(d).map(([c, cm]) => [c, cm.platos.map(x => x.r)])));
     const antes = huecos(nut().menu), kcalAntes = nut().menu.objetivo.kcal;
@@ -207,7 +207,7 @@ export async function recorridoRevision(modo) {
     await a.tic();
     assert.equal($('.comida-cambio'), null);
     // Cada día cerca del objetivo nuevo.
-    for (const d of nut().menu.dias) { const v = M.desvio(M.resumenDia(d, prefs()), obj()); assert.ok(Math.abs(v.k) <= 0.1 && Math.abs(v.p) <= 0.15, JSON.stringify(v)); }
+    for (const d of nut().menu.dias) { assert.ok(M.dentro(M.resumenDia(d, prefs()), obj()), JSON.stringify(M.desvio(M.resumenDia(d, prefs()), obj()))); }
   });
 
   test(`${modo}: embarazo marcado en Comida: pide las semanas aquí`, async () => {
@@ -225,11 +225,11 @@ export async function recorridoRevision(modo) {
       for (let d0 = 0; d0 < 7 && !elegido; d0++) {
         const copia = JSON.parse(JSON.stringify(nut().menu.dias[d0][c]));
         const r0 = copia.platos[0].r;
-        const conGusto = { ...nut(), gustos: { ...nut().gustos, [r0]: 'nogusta' } };
+        const conGusto = { ...S(), nutricion: { ...nut(), gustos: { ...nut().gustos, [r0]: 'nogusta' } } };
         const d1 = [0, 1, 2, 3, 4, 5, 6].find(d => {
           if (d === d0) return false;
           const m = JSON.parse(JSON.stringify(nut().menu)); m.dias[d][c] = copia;
-          return M.alternativas(m, d, c, 0, conGusto, obj()).length >= 2 && M.alternativas(m, d0, c, 0, conGusto, obj()).length >= 2;
+          return M.alternativas(m, d, c, 0, conGusto).length >= 2 && M.alternativas(m, d0, c, 0, conGusto).length >= 2;
         });
         if (d1 != null) elegido = { c, d0, d1, copia, id: r0 };
       }
@@ -278,6 +278,52 @@ export async function recorridoRevision(modo) {
     buscar.value = 'zzz';
     const b2 = $('#n-evitar'); b2.value = 'zzz'; b2.dispatchEvent(new w.Event('input', { bubbles: true }));
     assert.match($('#n-evitar-res').textContent, /Ningún alimento/);
+  });
+
+  test(`${modo}: tras el parto, «¿Das el pecho?» sí o no; sin contestar cuenta como lactancia (C-NUT-SEG-5)`, async () => {
+    a.estado.cambiar(X => { X.perfil.salud = { ...(X.perfil.salud || {}), posparto: 10 }; delete X.perfil.salud.embarazo; delete X.nutricion.lactancia; }, 'perfil');
+    await a.ir('comida');
+    await esperar(() => (nut().menu.motivos || []).includes('posparto') && (nut().menu.seg || []).includes('embarazo') && $('.comida-dias'), { que: 'menú con el posparto' });
+    await a.ir('comida/ajustes');
+    assert.ok($('[data-act="comida.lactancia"][data-v="si"]'));
+    assert.match(vista(), /mientras no me digas que no, el menú cuenta con la lactancia/);
+    a.clic('[data-act="comida.lactancia"][data-v="no"]');
+    assert.equal(nut().lactancia, false);
+    await esperar(() => !(nut().menu.motivos || []).includes('posparto') && !(nut().menu.seg || []).includes('embarazo'), { que: 'menú sin el posparto' });
+    a.clic('[data-act="comida.lactancia"][data-v="si"]');
+    assert.equal(nut().lactancia, true);
+    await esperar(() => (nut().menu.motivos || []).includes('lactancia') && (nut().menu.seg || []).includes('embarazo'));
+    a.estado.cambiar(X => { delete X.perfil.salud.posparto; delete X.nutricion.lactancia; }, 'perfil');
+    await a.ir('comida');
+    await esperar(() => (nut().menu.seg || []).length === 0 && !(nut().menu.motivos || []).includes('lactancia') && $('.comida-dias'), { que: 'el menú deja los cuidados al acabar' });
+  });
+
+  test(`${modo}: con la tensión alta de Perfil, el menú se rehace sin curados y lo dice (C-NUT-SEG-7)`, async () => {
+    a.estado.cambiar(X => { X.perfil.salud = { ...(X.perfil.salud || {}), hipertension: 'controlada' }; }, 'perfil');
+    await a.ir('comida');
+    await esperar(() => (nut().menu.seg || []).includes('hipertension') && $('.comida-dias'), { que: 'menú con la tensión alta' });
+    assert.match(vista(), /Con la tensión alta, el menú no lleva curados/);
+    for (const x of platosDe(nut().menu)) assert.ok(!R.plato(x, prefs()).i.some(([id]) => D.ALIMENTOS[id].sal), x.r);
+    a.estado.cambiar(X => { delete X.perfil.salud.hipertension; }, 'perfil');
+    await a.ir('comida');
+    await esperar(() => !(nut().menu.seg || []).includes('hipertension') && $('.comida-dias'));
+    assert.doesNotMatch(vista(), /tensión alta/);
+  });
+
+  test(`${modo}: un producto comercial con alérgenos según la marca dice «revisa la etiqueta» en la ficha y en la compra (C-NUT-ALER-4)`, async () => {
+    const p = prefs();
+    const rec = RC.RECETAS.find(r => r.c.includes('comida') && R.plato({ r: r.id, f: 1 }, p) && R.plato({ r: r.id, f: 1 }, p).notas.some(t => /Revisa la etiqueta/.test(t)));
+    assert.ok(rec, 'hay una receta con un producto que revisar');
+    const id = R.plato({ r: rec.id, f: 1 }, p).i.map(([x]) => x).find(x => D.ALIMENTOS[x].revisar);
+    a.estado.cambiar(X => { X.nutricion.menu.dias[2].comida.platos[0] = { r: rec.id, f: 1 }; }, 'nutricion');
+    await a.ir('comida');
+    a.clic('[data-act="comida.dia"][data-v="2"]'); await a.tic();
+    a.clic('[data-act="comida.receta"][data-s="2.comida.0"]'); await a.tic();
+    assert.match($('.hoja').textContent, new RegExp(`Revisa la etiqueta de «${D.ALIMENTOS[id].n.toLowerCase()}»`));
+    await cerrarHojas();
+    await a.ir('comida/compra');
+    const fila = $(`[data-cambio="comida.tachar"][data-id="${id}"]`).closest('li');
+    assert.match(fila.textContent, /Revisa la etiqueta/);
   });
 
   test(`${modo}: el día elegido sigue a «hoy» al pasar la medianoche, salvo que se haya elegido otro`, async () => {

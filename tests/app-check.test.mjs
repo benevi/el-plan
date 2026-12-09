@@ -108,6 +108,23 @@ test('APP solo precarga JS que la app usa (sin generador.js)', () => {
   assert.deepEqual(APP.filter(a => a.endsWith('.js') && !alcanzables.has(a) && !html.includes(`src="${a}"`)), []);
 });
 
+test('el guardado no carga los datos de nutrición (estado.js solo usa la forma de S.nutricion)', () => {
+  // Revisión del PR 68: los códigos de alérgenos van en constantes.js para que el guardado no dependa de alimentos.js.
+  // Desde la parte 2 la pantalla de Comida sí carga el motor y el recetario (desde main.js); el guardado, no.
+  const desdeEstado = new Set();
+  (function visitar(f) {
+    if (desdeEstado.has(f)) return;
+    desdeEstado.add(f);
+    for (const m of fs.readFileSync(ruta(f), 'utf8').matchAll(/(?:import|export)\s[^'"]*?from\s*['"]([^'"]+)['"]|import\s*['"]([^'"]+)['"]/g)) {
+      const s = m[1] || m[2];
+      if (s.startsWith('.')) visitar(path.posix.normalize(path.posix.dirname(f) + '/' + s));
+    }
+  })('js/nucleo/estado.js');
+  for (const f of ['js/datos/alimentos.js', 'js/datos/recetas.js', 'js/areas/nutricion/motor.js', 'js/areas/nutricion/recetario.js']) assert.ok(!desdeEstado.has(f), f);
+  assert.ok(desdeEstado.has('js/areas/nutricion/forma.js'));
+  assert.ok(alcanzables.has('js/areas/nutricion/motor.js'), 'la pantalla de Comida sí lo usa');
+});
+
 test('sin fuentes de Google: la app no depende de la red para pintar el texto', () => {
   const html = fs.readFileSync(ruta('index.html'), 'utf8');
   assert.doesNotMatch(html, /fonts\.googleapis\.com|fonts\.gstatic\.com/);

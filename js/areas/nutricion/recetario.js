@@ -3,9 +3,10 @@
 //
 // preferencias (las prepara motor.js a partir de S.nutricion y la seguridad):
 // { dieta: 'omnivora'|'vegetariana'|'vegana', sinLactosa: bool, alergias: [código], evitar: [idAlimento],
-//   embarazo: bool (embarazo o lactancia: sin curados, ahumados ni pescado grande, C-NUT-SEG-5) }
+//   embarazo: bool (embarazo, lactancia o posparto: sin curados, ahumados, pescado grande ni quesos de corteza
+//   enmohecida, C-NUT-SEG-5), hipertension: bool (sin curados ni salsas de soja, C-NUT-SEG-7) }
 
-import { ALIMENTOS, SUSTITUTOS, alimento } from '../../datos/alimentos.js';
+import { ALIMENTOS, SUSTITUTOS, ALERGENOS, alimento } from '../../datos/alimentos.js';
 import { RECETAS, COMPLEMENTOS } from '../../datos/recetas.js';
 
 export const DIETAS = { omnivora: 'Como de todo', vegetariana: 'Vegetariana', vegana: 'Vegana' };
@@ -80,20 +81,31 @@ export function prefsNormales(p = {}) {
     alergias: [...new Set(Array.isArray(p.alergias) ? p.alergias : [])].sort(),
     evitar: [...new Set(Array.isArray(p.evitar) ? p.evitar : [])].sort(),
     embarazo: p.embarazo === true,
+    hipertension: p.hipertension === true,
   };
 }
-export const clavePrefs = p => JSON.stringify([p.dieta, p.sinLactosa, p.alergias, p.evitar, p.embarazo]);
+// Memorizada para las preferencias congeladas (las de motor.preferencias), que no pueden cambiar.
+const clavesPrefs = new WeakMap();
+export function clavePrefs(p) {
+  if (clavesPrefs.has(p)) return clavesPrefs.get(p);
+  const k = JSON.stringify([p.dieta, p.sinLactosa, p.alergias, p.evitar, p.embarazo, p.hipertension]);
+  if (Object.isFrozen(p)) clavesPrefs.set(p, k);
+  return k;
+}
+// «No lo quiero» quita el alimento y sus variantes (misma familia: pasta, pasta integral y sin gluten…; C-NUT-VAR-5).
+const famEvitadas = p => new Set(p.evitar.map(id => (ALIMENTOS[id] ? ALIMENTOS[id].fam : id)));
 
 // ¿Vale este alimento con estas preferencias?
 export function vale(id, p) {
   const a = alimento(id);
   if (!a) return false;
   if (a.al.some(x => p.alergias.includes(x))) return false;
-  if (p.evitar.includes(id)) return false;
+  if (p.evitar.includes(id) || (p.evitar.length && famEvitadas(p).has(a.fam))) return false;
   if (p.dieta === 'vegetariana' && ['c', 'p', 'm'].includes(a.o)) return false;
   if (p.dieta === 'vegana' && a.o !== 'v') return false;
   if (p.sinLactosa && a.lac) return false;
   if (p.embarazo && a.noEmb) return false;
+  if (p.hipertension && a.sal) return false;
   return true;
 }
 
@@ -124,7 +136,7 @@ export const adaptarComplemento = (c, p) => adaptar(c.i, p, 'c:' + c.id);
 // ── Raciones con valores de cocina (C-NUT-MENU-3) ──
 // Factor de ración acotado y gramos redondeados como se miden en casa: los huevos y las tortillas en unidades
 // enteras; menos de 10 g al gramo; hasta 50 g de 5 en 5; hasta 200 g de 10 en 10; más, de 25 en 25.
-export const FACTOR_MIN = 0.5, FACTOR_MAX = 1.8;
+export const FACTOR_MIN = 0.4, FACTOR_MAX = 1.8;
 export const acotarFactor = f => Math.min(FACTOR_MAX, Math.max(FACTOR_MIN, Math.round(f * 20) / 20));
 export function gramosCocina(id, g) {
   const a = ALIMENTOS[id];
@@ -138,15 +150,35 @@ export function gramosCocina(id, g) {
 }
 export const escalar = (lista, f) => lista.map(([id, g]) => [id, gramosCocina(id, g * f)]);
 
-// Un plato del menú ({ r, f }) con estas preferencias: { receta, i (gramos ya redondeados), macros, cambios } o null.
+// Notas de seguridad y etiquetado de un plato con estas preferencias (C-NUT-SEG-5, C-NUT-ALER-4).
+function notasDe(rec, lista, p) {
+  const n = [];
+  if (p.embarazo && rec.yema) n.push('En el embarazo y la lactancia, el huevo bien cuajado: sin yema líquida ni revuelto jugoso.');
+  for (const [id] of lista) {
+    const a = ALIMENTOS[id];
+    if (a && a.revisar) {
+      const al = a.al.map(x => ALERGENOS[x].toLowerCase());
+      n.push(`Revisa la etiqueta de «${a.n.toLowerCase()}»: según la marca puede llevar ${al.length > 1 ? al.slice(0, -1).join(', ') + ' o ' + al[al.length - 1] : al[0]}.`);
+    }
+  }
+  return n;
+}
+const congelar = o => { Object.values(o).forEach(v => { if (v && typeof v === 'object' && !Object.isFrozen(v)) congelar(v); }); return Object.freeze(o); };
+// Un plato del menú ({ r, f }) con estas preferencias: { receta, i (gramos ya redondeados), macros, cambios, notas }
+// o null. Congelado: lo comparten todas las llamadas (caché), así que nadie puede cambiarlo por error.
 const cachePlato = new Map();
 export function plato(x, p) {
   const ck = x.r + '|' + x.f + '|' + clavePrefs(p);
   if (cachePlato.has(ck)) return cachePlato.get(ck);
   const rec = receta(x.r);
   const ad = rec && adaptarReceta(rec, p);
-  const out = ad ? { receta: rec, i: escalar(ad.i, x.f), cambios: ad.cambios } : null;
-  if (out) out.macros = macros(out.i);
+  let out = null;
+  if (ad) {
+    const i = escalar(ad.i, x.f);
+    out = { receta: rec, i: i.map(([id, g]) => [id, g]), cambios: ad.cambios.map(c => ({ ...c })), macros: macros(i), notas: notasDe(rec, i, p) };
+    congelar({ i: out.i, cambios: out.cambios, macros: out.macros, notas: out.notas });
+    Object.freeze(out);
+  }
   if (cachePlato.size > 20000) cachePlato.clear();
   cachePlato.set(ck, out);
   return out;

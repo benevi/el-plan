@@ -24,8 +24,7 @@ test('mismos platos en los mismos huecos, raciones al objetivo nuevo y cada día
   assert.equal(r.fuera, 0);
   const p = M.preferencias(nutricion, ahora);
   for (const d of r.menu.dias) {
-    const v = M.desvio(M.resumenDia(d, p), ahora);
-    assert.ok(Math.abs(v.k) <= 0.1 && Math.abs(v.p) <= 0.15, JSON.stringify(v));
+    assert.ok(M.dentro(M.resumenDia(d, p), ahora), JSON.stringify(M.desvio(M.resumenDia(d, p), ahora)));
     assert.ok(d.desayuno.extras.some(x => x.c === 'cafe-con-leche') || menu.dias[r.menu.dias.indexOf(d)].desayuno.extras.every(x => x.c !== 'cafe-con-leche'), 'la bebida del desayuno se queda');
   }
   assert.notDeepEqual(r.menu.dias.map(d => d.comida.platos.map(x => x.f)), menu.dias.map(d => d.comida.platos.map(x => x.f)), 'las raciones cambian');
@@ -38,7 +37,8 @@ test('un objetivo que no se alcanza con esos platos se cuenta en `fuera` y en un
   const lejos = { ...E.objetivosDiarios(perfil({ peso: 120, altura: 190, sexo: 'h', dias: 6 })) };
   const r = M.ajustarRaciones(menu, nutricion, lejos);
   assert.ok(r.fuera > 0);
-  assert.match(r.menu.avisos.join(' '), /lejos de tu objetivo/);
-  assert.equal(r.menu.avisos.filter(t => /lejos de tu objetivo/.test(t)).length, 1, 'el aviso no se duplica');
+  assert.ok(r.menu.avisos.every(a => a.tipo && typeof a.texto === 'string'), 'avisos con tipo');
+  assert.match(r.menu.avisos.map(a => a.texto).join(' '), /lejos de tu objetivo/);
+  assert.equal(r.menu.avisos.filter(a => a.tipo === 'objetivo').length, 1, 'el aviso no se duplica');
   assert.throws(() => M.ajustarRaciones(menu, nutricion, { ok: false }));
 });

@@ -110,9 +110,12 @@ test('C-NUT-SEG-2/3: casos sin déficit, mantenimiento orientativo y consulta', 
   for (const [x, motivo] of casos) {
     const o = E.objetivosDiarios(base(x));
     assert.ok(o.seguridad && o.seguridad.motivos.includes(motivo), motivo);
-    cerca(o.kcal, Math.max(o.mantenimiento, o.suelo), 6);
+    // Sin déficit: mantenimiento (o el suelo) más la energía extra del embarazo o la lactancia (C-NUT-ENER-5).
+    cerca(o.kcal, Math.max(o.mantenimiento, o.suelo) + o.extra, 6);
+    assert.equal(o.extra, motivo === 'lactancia' ? 500 : 0, motivo);
+    assert.equal(o.tolerancia.energia, 'suelo', motivo);
     assert.equal(o.ajuste, 0, motivo);
-    assert.match(o.seguridad.texto, /dietista-nutricionista o con tu médico/);
+    assert.match(o.seguridad.texto, /dietista-nutricionista(,| o) .*tu médico/);
     assert.equal(o.meta, 'mantener');
   }
   assert.equal(E.objetivosDiarios(base({ renal: true, objetivos: ['musculo'] })).gkg, 0.8);

@@ -128,7 +128,7 @@ test('C-NUT-ALER-3: las etiquetas se calculan de los ingredientes', () => {
   assert.equal(e('tostada-burgos-tomate').vegana, false);
   assert.equal(e('tostada-burgos-tomate').vegetariana, true);
   assert.equal(e('tostada-requeson-miel').vegana, false, 'la miel no es vegana');
-  assert.deepEqual(e('arroz-marisco').alergenos, ['apio', 'crustaceos', 'moluscos', 'pescado']);
+  assert.deepEqual(e('arroz-marisco').alergenos, ['apio', 'crustaceos', 'moluscos', 'pescado', 'sulfitos'], 'las gambas, prudentes: crustáceos y sulfitos');
   assert.equal(e('espaguetis-bolonesa').sinGluten, false);
 });
 
@@ -142,7 +142,7 @@ test('C-NUT-MENU-3: raciones con valores de cocina', () => {
   assert.equal(RC.gramosCocina('patata', 263), 275);
   assert.equal(RC.gramosCocina('tortilla-trigo', 100), 120);
   assert.equal(RC.acotarFactor(3), 1.8);
-  assert.equal(RC.acotarFactor(0.1), 0.5);
+  assert.equal(RC.acotarFactor(0.1), 0.4);
   assert.equal(RC.acotarFactor(1.23), 1.25);
 });
 

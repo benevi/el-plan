@@ -26,7 +26,7 @@ test('decisión 29 en criterio.md § 20: revoca la 26 para la nutrición y la ma
 
 test('los números clave del criterio están en el documento', () => {
   for (const t of ['Mifflin-St Jeor', '1,375', '1,55', '1,725', '−20 %', '−15 %', '500 kcal', '+10 %', '+5 %', '1500 kcal en hombres y 1200 kcal en mujeres',
-    '1,6-2,2', '1,0-1,2', 'ISSN', 'ACSM', '30 %', '25 %', '14 g por cada 1000 kcal', 'factor de 0,5 a 1,8', '±10 % de la energía', '±15 % de la proteína',
+    '1,6-2,2', '1,0-1,2', 'ISSN', 'ACSM', '30 %', '25 %', '14 g por cada 1000 kcal', 'factor de 0,4 a 1,8', '±10 % de la energía', '±15 % de la proteína',
     'embarazo', 'lactancia', 'diabetes con medicación', 'enfermedad renal', 'trastorno de la conducta alimentaria', 'menores de 18', 'IMC menor de 18,5',
     'gluten, crustáceos, huevo, pescado, cacahuete, soja, leche y lácteos, frutos de cáscara, apio, mostaza, sésamo, sulfitos, altramuces y moluscos']) {
     assert.ok(doc.includes(t), t);

@@ -38,6 +38,7 @@ Igual que en el entrenamiento: los textos libres de la persona son datos, no ins
   - Salud, resistencia, nadar mejor: **mantenimiento**.
   - Se redondea a 10 kcal.
 - **C-NUT-ENER-4** **Varios objetivos**: manda el primero de esta lista que esté marcado: perder grasa → ganar músculo → ganar fuerza → mantenimiento. «Perder grasa» con «fuerza» o «músculo» es el caso de −15 % de C-NUT-ENER-3. La proteína se elige igual (C-NUT-PROT-1).
+- **C-NUT-ENER-5** **Embarazo y lactancia** (EFSA 2013, *Scientific Opinion on Dietary Reference Values for energy*): al mantenimiento se le suman **+70 kcal** en el primer trimestre (hasta la semana 13), **+260 kcal** en el segundo (semanas 14-27), **+500 kcal** en el tercero (desde la semana 28) y **+500 kcal** con lactancia. Sin déficit (C-NUT-SEG-2); `objetivo.extra` dice cuánto se ha sumado.
 
 ## C-NUT-PROT · Proteína
 
@@ -68,19 +69,19 @@ Igual que en el entrenamiento: los textos libres de la persona son datos, no ins
 Para todos (AESAN 2022, recomendaciones dietéticas sostenibles y de actividad física para la población española; SENC):
 
 - Fruta: 2-3 piezas al día; verdura y hortaliza: al menos 2 raciones al día, una en crudo. El menú pone fruta de postre en la comida y verdura en la comida y la cena (en conjunto, más de 400 g al día de fruta y verdura, OMS).
-- Legumbres: 3-4 raciones a la semana (más en la dieta vegetariana y la vegana).
-- Pescado: 3-4 raciones a la semana, 1-2 de pescado azul.
-- Carne roja (ternera, cerdo, cordero): como mucho 1-2 raciones a la semana; procesada (jamón, fiambres): como mucho 3 a la semana y en poca cantidad.
-- Huevos: hasta 1 plato con huevo al día (3-4 a la semana en la dieta con carne y pescado).
+- Legumbres: al menos 4 raciones a la semana (más en la dieta vegetariana y la vegana).
+- Pescado: 3-4 raciones a la semana, priorizando el azul (1-2).
+- Carne: como mucho 3 raciones a la semana, priorizando aves y conejo; la roja (ternera, cerdo, cordero), como mucho 1; la procesada (jamón, fiambres), lo menos posible (el menú, como mucho 3 a la semana y en poca cantidad).
+- Huevos: 3-4 a la semana, como mucho un plato con huevo al día.
 - Frutos secos: 3-7 puñados (20-30 g) a la semana, naturales o tostados, sin sal.
 - Aceite de oliva virgen extra para cocinar y aliñar. Cereales, mejor integrales.
 - **C-NUT-AGUA** Agua: unos **2 L al día de bebida en hombres y 1,6 L en mujeres** (EFSA 2010: 2,5 y 2,0 L de agua total, el 80 % de las bebidas), y **medio litro más por hora de entreno**. Agua como bebida habitual; nada de bebidas azucaradas ni alcohol en el menú.
 
 ## C-NUT-FREC · Frecuencias en el menú
 
-- **C-NUT-FREC-1** Lo que el motor garantiza en la semana (comidas y cenas): legumbres ≥ 3; pescado y marisco 3-4, con 1-2 de azul; carne roja ≤ 2; procesada en desayunos y meriendas ≤ 3; como mucho un plato con huevo al día. Un grupo cuenta en un plato si sus ingredientes aportan 8 g de proteína o más a la ración base, o si es la proteína principal de la receta (los taquitos de jamón de unas lentejas no las convierten en carne).
-- **C-NUT-FREC-2** Reparto de las 14 comidas y cenas por la proteína principal: con carne y pescado, 3-4 de legumbre, 3-4 de pescado (1-2 azul, 0-1 marisco), 1-2 de carne roja, 2 de huevo y el resto de ave; vegetariana: 5 de legumbre, 3 de huevo, 3 de queso, 3 de soja; vegana: 7 de legumbre, 5 de soja (tofu, tempeh, edamame), 2 de seitán. Las legumbres van preferentemente a mediodía. La comida y la cena del mismo día no repiten clase (dos pescados, dos aves…).
-- **C-NUT-FREC-3** Si con las alergias, la dieta o los gustos no hay platos de una categoría, sus huecos pasan a otras en este orden: legumbre, ave, huevo, pescado blanco, pescado azul, soja, queso, marisco, seitán, carne roja (esta sin pasar de 2).
+- **C-NUT-FREC-1** Lo que el motor garantiza en la semana (AESAN 2022): en comidas y cenas, legumbres ≥ 4; pescado y marisco 3-4, con 1-2 de azul; carne (ave, conejo y roja) ≤ 3, de ella roja ≤ 1. En todas las comidas y en los complementos: **procesada ≤ 3** (≤ 1 con tensión alta, C-NUT-SEG-7) y **huevo ≤ 4**, ambos contados **por ingrediente** (el jamón de una tostada, el pavo en lonchas o el huevo duro añadidos al afinar cuentan igual que un plato), y como mucho un plato o complemento con huevo al día. El afinado (C-NUT-MENU-4) solo añade pavo o huevo duro si no rompe estos topes. Un grupo cuenta en un plato si sus ingredientes aportan 8 g de proteína o más a la ración base, o si es la proteína principal de la receta (los taquitos de jamón de unas lentejas no las convierten en carne).
+- **C-NUT-FREC-2** Reparto de las 14 comidas y cenas por la proteína principal (AESAN 2022): con carne y pescado, 4-5 de legumbre, 3-4 de pescado (1-2 azul, 0-1 marisco), 3 de carne (0-1 roja y el resto ave o conejo) y el resto de huevo (3-4); vegetariana: 5 de legumbre, 3 de huevo, 3 de queso, 3 de soja; vegana: 7 de legumbre, 5 de soja (tofu, tempeh, edamame), 2 de seitán. Las legumbres van preferentemente a mediodía. La comida y la cena del mismo día no repiten clase (dos pescados, dos aves…).
+- **C-NUT-FREC-3** Si con las alergias, la dieta o los gustos no hay platos de una categoría, sus huecos pasan **primero a su misma clase** (un pescado por otro: con alergia a crustáceos y moluscos, el marisco pasa a pescado blanco o azul, y la semana sigue con 3-4 de pescado) y después a otras en este orden: legumbre, pescado blanco, pescado azul, huevo, soja, queso, ave, marisco, seitán, carne roja, sin pasar nunca de los máximos de C-NUT-FREC-1. Si aun así el pescado (permitido) o las legumbres no llegan al mínimo, el menú lo dice con un aviso de frecuencia (C-NUT-MENU-6).
 
 ## C-NUT-REP · Reparto por comidas
 
@@ -98,22 +99,26 @@ Para todos (AESAN 2022, recomendaciones dietéticas sostenibles y de actividad f
 
 - **C-NUT-SEG-1** **Suelo de energía**: nunca por debajo de la TMB ni de **1500 kcal en hombres y 1200 kcal en mujeres**. Si el ajuste lo pide, se queda en el suelo y se avisa.
 - **C-NUT-SEG-2** **Sin déficit ni superávit, mantenimiento orientativo y aviso claro de consultar con un dietista-nutricionista o con el médico** en estos casos:
-  - embarazo (`perfil.salud.embarazo`) o lactancia (pregunta nueva, `nutricion.lactancia`);
+  - embarazo (`perfil.salud.embarazo`, en semanas) o lactancia (pregunta nueva, `nutricion.lactancia`);
+  - **posparto** (`perfil.salud.posparto`, de 1 a 52 semanas) mientras la lactancia no sea un «no» expreso (`nutricion.lactancia === false`): puede estar dando el pecho;
   - diabetes con medicación para el azúcar (`perfil.salud.diabetes` y `medicacion: azucar`);
   - enfermedad renal (pregunta nueva, `nutricion.renal`): además, proteína 0,8 g/kg;
   - trastorno de la conducta alimentaria, actual o pasado (pregunta nueva y opcional, `nutricion.tca`, con texto respetuoso: «¿Has tenido o tienes una relación difícil con la comida, como un trastorno de la conducta alimentaria?»);
-  - menores de 18 años;
+  - menores de 18 años. Como solo se guarda el año de nacimiento, **18 por año cuenta como menor** (puede tener aún 17);
   - IMC menor de 18,5.
-- **C-NUT-SEG-3** El texto de C-NUT-SEG-2 dice el motivo y la consulta, sin alarmar: «Por […], la app no plantea comer menos ni más de lo que gastas: te propone un menú de mantenimiento orientativo. Antes de cambiar tu alimentación, consulta con un dietista-nutricionista o con tu médico».
-- **C-NUT-SEG-4** Con **TCA** la app **no enseña cifras** (calorías, gramos de proteína, pesos ni balances): solo el menú con raciones normales (`ocultarCifras`). Las pantallas de la parte 2 lo cumplen.
-- **C-NUT-SEG-5** Con **embarazo o lactancia** no se programan curados (jamón serrano: se cambia por jamón cocido), ahumados (salmón ahumado) ni pescado grande con mercurio (bonito o atún fresco); la lata de atún se mantiene en raciones normales (AESAN). Marcados con `noEmb` en `js/datos/alimentos.js`.
+- **C-NUT-SEG-3** El texto de C-NUT-SEG-2 dice el motivo y la consulta, sin alarmar: «Por […], la app no plantea comer menos ni más de lo que gastas: te propone un menú de mantenimiento orientativo. Antes de cambiar tu alimentación, consulta con un dietista-nutricionista o con tu médico». Con la energía extra de C-NUT-ENER-5: «Por […], la app no plantea comer menos: te propone un menú orientativo con lo que gastas más la energía extra que se recomienda en esta etapa. Antes de cambiar tu alimentación, consulta con un dietista-nutricionista, tu matrona o tu médico». En los casos de C-NUT-SEG-2 la energía es un **suelo** (C-NUT-MENU-5).
+- **C-NUT-SEG-4** Con **TCA** la app **no enseña cifras** (calorías, gramos de proteína, pesos ni balances): solo el menú con raciones normales (`ocultarCifras`). Las pantallas de la parte 2 lo cumplen, y los avisos del menú tampoco hablan de energía, proteína ni objetivos numéricos.
+- **C-NUT-SEG-5** Con **embarazo, lactancia o posparto** (salvo «no» expreso a la lactancia) no se programan curados (jamón serrano: se cambia por jamón cocido), ahumados (salmón ahumado), pescado grande con mercurio (bonito o atún fresco) ni quesos de corteza enmohecida o de cabra de rulo (queso de cabra: se cambia por mozzarella); la lata de atún se mantiene en raciones normales (AESAN). Marcados con `noEmb` en `js/datos/alimentos.js`. Las recetas con **yema poco hecha** (huevo a la plancha, escalfado o revuelto jugoso) llevan una nota para hacer el huevo con la yema cuajada.
+  - **Dónde se aplica**: estos cuidados salen **del estado** (`perfil.salud` y las preguntas de nutrición; `cuidadosDe`) y de la marca **`seg`** que se guarda en el menú (`menu.seg`, los cuidados con que se montó). Cambiar plato, la lista de la compra y el detalle de una receta los aplican siempre; nunca dependen de que la pantalla pase el objetivo.
 - **C-NUT-SEG-6** Nunca dietas extremas (C-NUT-0-2) ni suplementos: la app no recomienda suplementos, batidos de proteína en polvo ni productos dietéticos.
+- **C-NUT-SEG-7** Con **tensión alta** (`perfil.salud.hipertension`, controlada o no): fuera los curados, ahumados y salsas saladas (jamón serrano, salmón ahumado, salsa de soja y tamari, marcados con `sal` en `js/datos/alimentos.js`), y la procesada como mucho 1 vez a la semana (C-NUT-FREC-1). El menú lo dice con un aviso de seguridad y recomienda cocinar con poca sal (AESAN 2022; OMS: menos de 5 g de sal al día).
 
 ## C-NUT-ALER · Alérgenos y dietas
 
 - **C-NUT-ALER-1** Los **14 alérgenos de la UE** (Reglamento 1169/2011, anexo II): gluten, crustáceos, huevo, pescado, cacahuete, soja, leche y lácteos, frutos de cáscara, apio, mostaza, sésamo, sulfitos, altramuces y moluscos. Cada ingrediente lleva los suyos (`al`); los de una receta se calculan de sus ingredientes.
 - **C-NUT-ALER-2** **Un plato con un alérgeno marcado nunca aparece.** Antes de descartarlo se prueba a cambiar el ingrediente por uno equivalente que no lo lleve (`SUSTITUTOS`: pan integral → pan sin gluten, leche → sin lactosa o bebida de soja, salsa de soja → tamari, caldo con apio → agua, vinagre → limón…), y los ingredientes menores pueden quitarse (sésamo por encima, aceitunas). Si alguno no tiene arreglo, la receta no se propone. Lo mismo vale para la dieta, la lactosa, el embarazo y «no lo quiero».
 - **C-NUT-ALER-3** **Dietas**: con todo (por defecto), vegetariana (sin carne, pescado ni marisco, ni caldos de carne o pescado), vegana (solo origen vegetal: sin lácteos, huevo ni miel). Además, sin lactosa (fuera los lácteos con lactosa; los curados como el parmesano valen) y sin gluten (como la alergia al gluten). Las etiquetas de cada receta (vegetariana, vegana, sin gluten, sin lactosa) se calculan de sus ingredientes, nunca a mano.
+- **C-NUT-ALER-4** **Productos comerciales**: algunos llevan alérgenos según la marca. El recetario los marca de forma **prudente** (los incluye en `al`, así que con esa alergia no salen) y con `revisar`, que añade una nota en el plato y en la lista de la compra: «Revisa la etiqueta»: seitán (gluten y, a menudo, soja), gambas y langostinos (crustáceos y sulfitos como conservante), jamón cocido y pavo en lonchas (leche y lactosa en muchas marcas).
 
 ## C-NUT-VAR · Variedad y gustos
 
@@ -121,16 +126,21 @@ Para todos (AESAN 2022, recomendaciones dietéticas sostenibles y de actividad f
 - **C-NUT-VAR-2** La **comida y la cena del mismo día no repiten la proteína principal** (familia: pollo, atún, garbanzos…), y no repiten clase (C-NUT-FREC-2).
 - **C-NUT-VAR-3** **Rotar semanas**: las recetas del menú anterior (`recientes`) cuentan en contra; la semana entra en la semilla, así que cada semana sale distinta.
 - **C-NUT-VAR-4** **Temporada**: los platos con estación (gazpacho en verano, cremas y potajes en otoño e invierno, habas y espárragos en primavera) se prefieren en su época; fuera de ella pueden salir, pero cuentan en contra.
-- **C-NUT-VAR-5** **Gustos** por receta, como en los ejercicios: «Me gusta» suma; «No me gusta» y «No lo quiero» la quitan del menú. «No lo quiero» también por ingrediente (`evitar`), con el cambio de C-NUT-ALER-2 si lo hay.
+- **C-NUT-VAR-5** **Gustos** por receta, como en los ejercicios: «Me gusta» suma; «No me gusta» y «No lo quiero» la quitan del menú. «No lo quiero» también por ingrediente (`evitar`), con el cambio de C-NUT-ALER-2 si lo hay; quita también **sus variantes** (la misma familia, `fam`: «no quiero pasta» quita la integral y la sin gluten, en vez de cambiar una por otra).
 
 ## C-NUT-MENU · Menú de la semana
 
 - **C-NUT-MENU-1** 7 días × 3, 4 o 5 comidas (C-NUT-REP-1). Cada comida tiene uno o dos platos: en desayuno y merienda, un plato; en comida y cena, un plato único o primero (verdura, crema, ensalada) más segundo (la proteína con su verdura).
 - **C-NUT-MENU-2** Lo fijo: café con leche (o la bebida que valga con la dieta) en el desayuno que no lleva ya leche o bebida, y una pieza de fruta de postre en la comida.
-- **C-NUT-MENU-3** **Raciones**: cada receta está escrita para una ración base y se escala con un **factor de 0,5 a 1,8**. Los gramos se redondean a valores de cocina: huevos y tortillas en unidades enteras; menos de 10 g, al gramo; hasta 50 g, de 5 en 5; hasta 200 g, de 10 en 10; más, de 25 en 25. Especias y sal no se cuentan.
+- **C-NUT-MENU-3** **Raciones**: cada receta está escrita para una ración base y se escala con un **factor de 0,4 a 1,8** (0,4 para que un segundo pueda quedarse en unos 50 g de carne o pescado cuando la proteína tiene techo). Los gramos se redondean a valores de cocina: huevos y tortillas en unidades enteras; menos de 10 g, al gramo; hasta 50 g, de 5 en 5; hasta 200 g, de 10 en 10; más, de 25 en 25. Especias y sal no se cuentan.
 - **C-NUT-MENU-4** **Afinar el día**: con los factores (en pasos de 0,05) y complementos sencillos (pan, una fruta, un yogur, skyr, queso batido, un huevo duro, tortilla de claras, frutos secos, medio aguacate, una guarnición de arroz o patata, un chorrito de aceite, tofu…), sin repetir el mismo complemento más de lo razonable (aguacate, frutos secos, huevo duro y tortilla de claras, una vez al día; una fruta por comida).
-- **C-NUT-MENU-5** **Objetivo**: cada día dentro de **±10 % de la energía** y **±15 % de la proteína** del objetivo (las pruebas lo barren con perfiles de 50 a 110 kg, los dos sexos, todos los objetivos, las tres dietas y 3, 4 y 5 comidas). Si un día se queda lejos, se vuelve a montar con otras opciones (hasta 12 intentos) y se queda el más cercano.
-- **C-NUT-MENU-6** Si con las restricciones no se llega (p. ej. vegana, sin soja y con mucha proteína), el menú **lo dice** (`avisos`) y recomienda consultarlo: nunca se finge que cuadra.
+- **C-NUT-MENU-5** **Objetivo**: cada día dentro de **±10 % de la energía** y **±15 % de la proteína** del objetivo (las pruebas lo barren con perfiles de 50 a 110 kg, los dos sexos, todos los objetivos, las tres dietas y 3, 4 y 5 comidas). Las tolerancias son **asimétricas** donde la seguridad lo pide (`objetivo.tolerancia`):
+  - casos de C-NUT-SEG-2: la energía es un **suelo** (de 0 a +10 %: nunca por debajo);
+  - enfermedad renal: la proteína es un **techo** (de −30 % a 0: no se pasa de 0,8 g/kg). Si con la energía de mantenimiento la proteína queda por debajo del 12 % de la energía, el recetario no siempre llega: el suelo de energía y el techo de proteína pesan igual, la semana queda de media por debajo de la referencia, algún día puede pasarla un poco y el menú lo avisa;
+  - proteína de salud o de seguridad (1,0-1,2 g/kg): es un **mínimo** (desde −10 %; por arriba, lo mayor de +30 %, 1,6 g/kg o el 20 % de la energía, que sigue sin ser una dieta alta en proteína).
+
+  El suelo de energía y el techo de proteína pesan mucho más al afinar que el resto. Si un día se queda fuera, se vuelve a montar con otras opciones (hasta 12 intentos) y se queda el más cercano; para en cuanto uno cumple, o si tres seguidos no mejoran (con lo permitido no se puede). **Tiempo**: un menú se monta en menos de 150 ms en un PC en el peor caso medido (vegana sin soja con 5 comidas, renal con mucha energía); una prueba lo vigila con margen.
+- **C-NUT-MENU-6** Si con las restricciones no se llega (p. ej. vegana, sin soja y con mucha proteína), el menú **lo dice** (`avisos`) y recomienda consultarlo: nunca se finge que cuadra. Cada aviso lleva su **tipo**: `seguridad` (los motivos de C-NUT-SEG-2 y la tensión alta), `objetivo` (días lejos de la energía o la proteína; con TCA, sin hablar de energía ni de proteína), `frecuencia` (pescado o legumbres por debajo del mínimo con lo permitido) y `variedad` (platos repetidos). Las pantallas enseñan aparte los de seguridad.
 - **C-NUT-MENU-7** **Determinista**: misma semana, semilla, persona, objetivo y preferencias → mismo menú (las pruebas lo usan). «Otro menú» cambia la semilla.
 
 ## C-NUT-CAMBIO · Cambiar un plato
@@ -146,12 +156,12 @@ Para todos (AESAN 2022, recomendaciones dietéticas sostenibles y de actividad f
 
 - **C-NUT-REC-1** Recetas **propias** en el estilo de C-NUT-0-3, escritas para la app (ningún texto copiado de menús o libros de terceros). Al menos 150, repartidas entre desayunos, comidas, meriendas y cenas, con legumbres, arroces, pastas, cremas, guisos, pescado blanco y azul, marisco, aves, cerdo magro, ternera, huevos, tofu, tempeh y seitán, opciones vegetarianas y veganas en cada comida, platos de temporada y algunos de otras cocinas (mexicana, india, libanesa, china, italiana, marroquí, griega).
 - **C-NUT-REC-2** Cada receta: nombre, comidas en que encaja, tipo de plato, proteína principal, ingredientes en gramos por ración, 3-6 pasos, tiempo y dificultad. Los **macros se calculan** de los ingredientes (`js/areas/nutricion/recetario.js`), nunca se escriben a mano.
-- **C-NUT-REC-3** Los ingredientes (`js/datos/alimentos.js`) llevan kcal, proteína, hidratos disponibles, grasa y fibra por 100 g de **BEDCA** y las tablas de Moreiras, y de **USDA FoodData Central** para lo que no está en ellas; además alérgenos, origen, grupo, sección y unidad de compra. Una prueba comprueba que kcal ≈ 4·P + 4·H + 9·G + 2·fibra (para atrapar erratas).
+- **C-NUT-REC-3** Los ingredientes (`js/datos/alimentos.js`) llevan kcal, proteína, hidratos disponibles, grasa y fibra por 100 g de **BEDCA** y las tablas de Moreiras, y de **USDA FoodData Central** para lo que no está en ellas; además alérgenos, origen, grupo, sección y unidad de compra. Una prueba comprueba que kcal ≈ 4·P + 4·H + 9·G + 2·fibra (para atrapar erratas). Revisados en el PR 68: mejillones cocidos (USDA, 172 kcal, 23,8 g de proteína, 4,5 g de grasa), salmón ahumado (BEDCA, 183 kcal, 21 g de proteína, 11 g de grasa) y puerro (BEDCA, 29 kcal); la fuente va comentada en cada línea.
 
 ## C-NUT-DATOS · Datos guardados
 
 - **C-NUT-DATOS-1** Todo vive en el móvil, como el resto: `S.nutricion` en `pipos4`, opcional. La forma de `pipos4` no cambia.
-- **C-NUT-DATOS-2** Forma (`js/areas/nutricion/forma.js`): `{ v: 1, activo, comidas, dieta, sinLactosa, alergias, evitar, gustos, lactancia?, renal?, tca?, semilla, recientes, menu, compra?, desdeComida? }` (`compra`: lo tachado en la lista de la compra y de qué semana, desde la parte 2; `desdeComida: ['diabetes']`: la diabetes de Perfil › Salud la marcó Comida, para quitarla si se desmarca allí; `menu.seg?`: los motivos de seguridad de C-NUT-SEG-2 con que se montó el menú, para rehacerlo si cambian). El menú guarda solo receta y factor por plato y complemento y unidades por extra: los gramos salen del recetario. Pasa por el normalizador (copias a archivo y en la nube, espejo y carga); lo que no lleve `v: 1` (p. ej. restos de versiones anteriores) se descarta. Los cambios con motivo `nutricion` disparan la copia en la nube como los del perfil.
+- **C-NUT-DATOS-2** Forma (`js/areas/nutricion/forma.js`): `{ v: 1, activo, comidas, dieta, sinLactosa, alergias, evitar, gustos, lactancia? (true o false), renal?, tca?, semilla, recientes, menu, compra?, desdeComida? }`; el menú guarda además `seg` (C-NUT-SEG-5/7), los avisos con su tipo y, desde las pantallas, `motivos?` (los motivos de seguridad de C-NUT-SEG-2 con que se montó, para rehacerlo si cambian). `compra`: lo tachado en la lista de la compra y de qué semana (parte 2); `desdeComida: ['diabetes']`: la diabetes de Perfil › Salud la marcó Comida, para quitarla si se desmarca allí. Los códigos de los alérgenos viven en `js/datos/constantes.js`, para que el guardado no cargue los datos de los alimentos. El menú guarda solo receta y factor por plato y complemento y unidades por extra: los gramos salen del recetario. Pasa por el normalizador (copias a archivo y en la nube, espejo y carga); lo que no lleve `v: 1` (p. ej. restos de versiones anteriores) se descarta. Los cambios con motivo `nutricion` disparan la copia en la nube como los del perfil.
 
 ## C-NUT-TEXTO · Dónde se habla de comida
 
@@ -164,7 +174,7 @@ Para todos (AESAN 2022, recomendaciones dietéticas sostenibles y de actividad f
 - Thomas DT, Erdman KA, Burke LM. *ACSM, Academy of Nutrition and Dietetics y Dietitians of Canada: Nutrition and athletic performance*. Med Sci Sports Exerc 2016;48:543-68.
 - Morton RW y otros. *A systematic review, meta-analysis and meta-regression of the effect of protein supplementation on resistance training-induced gains*. Br J Sports Med 2018;52:376-84.
 - Helms ER y otros. *A systematic review of dietary protein during caloric restriction in resistance trained lean athletes*. Int J Sport Nutr Exerc Metab 2014;24:127-38.
-- EFSA. *Dietary Reference Values for nutrients* (proteína 2012, agua 2010, hidratos y fibra 2010, grasas 2010).
+- EFSA. *Dietary Reference Values for nutrients* (proteína 2012, agua 2010, hidratos y fibra 2010, grasas 2010) y *Scientific Opinion on Dietary Reference Values for energy*, EFSA Journal 2013;11(1):3005 (embarazo y lactancia).
 - AESAN. *Recomendaciones dietéticas sostenibles y de actividad física para la población española*, 2022. Y recomendaciones de consumo de pescado por el mercurio (embarazo, lactancia, infancia).
 - Reglamento (UE) 1169/2011, anexo II (alérgenos).
 - BEDCA (Base de Datos Española de Composición de Alimentos); Moreiras O y otros, *Tablas de composición de alimentos*; USDA FoodData Central.

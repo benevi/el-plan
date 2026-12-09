@@ -57,11 +57,12 @@ test('lista de la compra (parte 2): lo tachado y su semana pasan; lo raro se qui
 });
 
 test('pantallas (revisión): la seguridad con que se montó el menú y la diabetes que marcó Comida pasan; lo raro se quita', () => {
-  const n = F.normalizarNutricion({ ...nutricion(), menu: { ...menu, seg: ['imc', 'tca', 'otra', 'tca'] }, desdeComida: ['diabetes', 'x'] });
-  assert.deepEqual(n.menu.seg, ['tca', 'imc'], 'en el orden de energia.js, sin repetir ni inventar');
+  const n = F.normalizarNutricion({ ...nutricion(), menu: { ...menu, motivos: ['imc', 'tca', 'otra', 'tca'] }, desdeComida: ['diabetes', 'x'] });
+  assert.deepEqual(n.menu.motivos, ['tca', 'imc'], 'en el orden de energia.js, sin repetir ni inventar');
   assert.deepEqual(n.desdeComida, ['diabetes']);
-  assert.deepEqual(F.normalizarNutricion({ ...nutricion(), menu: { ...menu, seg: [] } }).menu.seg, []);
-  assert.equal('seg' in F.normalizarNutricion({ ...nutricion(), menu }).menu, false, 'sin seg no aparece');
+  assert.deepEqual(F.normalizarNutricion({ ...nutricion(), menu: { ...menu, motivos: [] } }).menu.motivos, []);
+  assert.deepEqual(F.normalizarNutricion({ ...nutricion(), menu: { ...menu, motivos: ['posparto', 'menor'] } }).menu.motivos, ['posparto', 'menor'], 'también el posparto (si se perdiera, el menú se rehará sin fin)');
+  assert.equal('motivos' in F.normalizarNutricion({ ...nutricion(), menu }).menu, false, 'sin motivos no aparece');
   assert.equal('desdeComida' in F.normalizarNutricion({ ...nutricion(), desdeComida: 'diabetes' }), false);
 });
 

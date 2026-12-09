@@ -37,7 +37,7 @@ export async function recorridoComida(modo) {
   const vista = () => a.vista().textContent;
   const cerrarHojas = async () => { for (let i = 0; i < 4 && $('.hoja'); i++) { a.clic('[data-cerrar-hoja]'); await a.tic(); } };
   const cambiarCampo = async (sel, v) => { const el = $(sel); el.value = v; el.dispatchEvent(new w.Event('change', { bubbles: true })); await a.tic(); };
-  const prefs = () => M.preferencias(nut(), E.objetivosDiarios(E.datosNutricion(S())));
+  const prefs = () => M.preferencias(S());
   const platosDe = m => m.dias.flatMap(d => Object.values(d).flatMap(cm => cm.platos));
   const PROHIBIDO = /\bIA\b|inteligencia artificial|\bnube\b|c[oó]digo de acceso|V[ií]ctor|Virginia|app anterior/i;
   const sinIA = donde => { if (!libre) return; const t = doc.body.textContent; const m = t.match(PROHIBIDO); assert.equal(m && m[0], null, `«${m && m[0]}» en ${donde}`); };
@@ -169,7 +169,7 @@ export async function recorridoComida(modo) {
 
   test(`${modo}: «Cambiar por otro»: alternativas equivalentes del motor y el cambio se guarda`, async () => {
     const m = nut().menu, x = m.dias[2].cena.platos[0];
-    const alt = M.alternativas(m, 2, 'cena', 0, nut(), E.objetivosDiarios(E.datosNutricion(S())));
+    const alt = M.alternativas(m, 2, 'cena', 0, S());
     assert.ok(alt.length > 0);
     a.clic('[data-act="comida.receta"][data-s="2.cena.0"]');
     await a.tic();
@@ -241,7 +241,7 @@ export async function recorridoComida(modo) {
 
   test(`${modo}: lista de la compra por secciones; lo tachado se guarda y se comparte o copia como texto`, async () => {
     await a.ir('comida/compra');
-    const l = M.listaCompra(nut().menu, nut(), { objetivo: E.objetivosDiarios(E.datosNutricion(S())) });
+    const l = M.listaCompra(nut().menu, S());
     assert.deepEqual($$('.compra-sec h2').map(x => x.textContent), l.secciones.map(s => s.nombre));
     const total = l.secciones.reduce((s, x) => s + x.items.length, 0);
     assert.equal($$('[data-cambio="comida.tachar"]').length, total);
@@ -323,7 +323,7 @@ export async function recorridoComida(modo) {
     tca.checked = true; tca.dispatchEvent(new w.Event('change', { bubbles: true }));
     assert.equal(nut().tca, true);
     await esperar(() => nut().menu.objetivo.kcal === E.objetivosDiarios(E.datosNutricion(S())).kcal, { que: 'menú de mantenimiento' });
-    assert.deepEqual(nut().menu.seg, ['tca'], 'el menú guarda con qué seguridad se montó');
+    assert.deepEqual(nut().menu.motivos, ['tca'], 'el menú guarda con qué seguridad se montó');
     await a.ir('comida');
     assert.ok($('.comida-dias'));
     assert.equal($('.comida-resumen'), null);
@@ -346,7 +346,7 @@ export async function recorridoComida(modo) {
     const t2 = $('[data-cambio="comida.salud"][data-k="tca"]');
     t2.checked = false; t2.dispatchEvent(new w.Event('change', { bubbles: true }));
     assert.equal(nut().tca, undefined);
-    await esperar(() => nut().menu.seg && nut().menu.seg.length === 0);
+    await esperar(() => nut().menu.motivos && nut().menu.motivos.length === 0);
   });
 
   test(`${modo}: embarazo y diabetes son los de Perfil › Salud; lactancia y riñón, de la nutrición`, async () => {
@@ -372,7 +372,7 @@ export async function recorridoComida(modo) {
     assert.equal($('#n-semanas').getAttribute('aria-invalid'), 'true');
     assert.equal(S().perfil.salud.embarazo, 18, 'unas semanas imposibles no se guardan');
     // C-NUT-SEG-5: sin curados ni ahumados en el menú.
-    await esperar(() => (nut().menu.seg || []).includes('embarazo'));
+    await esperar(() => (nut().menu.motivos || []).includes('embarazo'));
     for (const x of platosDe(nut().menu)) assert.ok(!R.plato(x, prefs()).i.some(([id]) => D.ALIMENTOS[id].noEmb), x.r);
     await pon('embarazo', false);
     assert.equal(S().perfil.salud.embarazo, undefined);
@@ -381,7 +381,7 @@ export async function recorridoComida(modo) {
     assert.equal(nut().renal, true);
     await pon('renal', false);
     assert.equal(nut().renal, undefined);
-    await esperar(() => (nut().menu.seg || []).length === 0);
+    await esperar(() => (nut().menu.motivos || []).length === 0);
   });
 
   test(`${modo}: semana nueva: el menú se monta solo al entrar, lo de la anterior cuenta para rotar y lo tachado no pasa`, async () => {

@@ -7,17 +7,26 @@
 // Forma del menú (la guarda S.nutricion.menu; ver js/areas/nutricion/forma.js):
 // { semana 'YYYY-Www', creado ISO, semilla, comidas: ['desayuno', 'comida', 'merienda', 'cena'],
 //   objetivo: { kcal, proteina, grasa, hidratos },
-//   dias: [7 × { desayuno: { platos: [{ r: idReceta, f: factor }], extras: [{ c: idComplemento, k: unidades }] }, … }] }
+//   seg: ['embarazo' | 'hipertension'],   // cuidados con que se montó (C-NUT-SEG-5/7): los aplican también cambiar
+//                                          // plato, la lista de la compra y el detalle, sin depender de otro parámetro
+//   dias: [7 × { desayuno: { platos: [{ r: idReceta, f: factor }], extras: [{ c: idComplemento, k: unidades }] }, … }],
+//   avisos?: [{ tipo: 'seguridad' | 'objetivo' | 'frecuencia' | 'variedad', texto }] }
 // Los gramos no se guardan: salen de la receta, el factor y las preferencias (recetario.js: plato(), extra()).
+//
+// API para las pantallas. `fuente` es el estado de la app (S) o, en las pruebas, S.nutricion: los cuidados de
+// seguridad salen del estado (perfil.salud y las preguntas de nutrición) y de la marca `seg` del menú, nunca de un
+// parámetro opcional.
+//   menuDesdeEstado(S) · montarSemana(ctx) · alternativas(menu, d, c, idx, fuente) · cambiarPlato(…, fuente)
+//   listaCompra(menu, fuente) · detallePlato(x, fuente, menu) · resumenDia(dia, p) · resumenSemana(menu, p)
 
 import { RECETAS, COMPLEMENTOS } from '../../datos/recetas.js';
 import { ALIMENTOS, SECCIONES } from '../../datos/alimentos.js';
 import { semanaISO } from '../../nucleo/modelo.js';
 import {
   receta, plato, extra, macros, frutaVerdura, adaptarReceta, adaptarComplemento, categoria, familia, gruposReceta,
-  prefsNormales, acotarFactor, FACTOR_MIN, FACTOR_MAX,
+  prefsNormales, clavePrefs, acotarFactor, FACTOR_MIN, FACTOR_MAX,
 } from './recetario.js';
-import { REPARTO, TIPO_COMIDA, datosNutricion, objetivosDiarios } from './energia.js';
+import { REPARTO, TIPO_COMIDA, datosNutricion, objetivosDiarios, cuidadosDe } from './energia.js';
 
 // ── Azar con semilla ──
 function hash(s) {
@@ -54,26 +63,38 @@ export function estacion(semana) {
 }
 
 // ── Reglas de la semana ──
-// C-NUT-FREC-1: frecuencias. Las cuentan resumenSemana() y las pruebas.
-export const FRECUENCIA = { legumbre: [3, 4], pescado: [3, 4], azul: [1, 2], carneRoja: [0, 2], procesada: [0, 3], huevoDia: 1 };
-const CLASE = { 'pescado-blanco': 'mar', 'pescado-azul': 'mar', marisco: 'mar' };
+// C-NUT-FREC-1 (AESAN 2022): mínimos y máximos por semana. `carne` es ave, conejo y carne roja en comidas y cenas;
+// `procesada` y `huevo` se cuentan por ingrediente en todas las comidas y en los complementos.
+export const FRECUENCIA = { legumbre: [4, 7], pescado: [3, 4], azul: [1, 2], carne: [0, 3], carneRoja: [0, 1], procesada: [0, 3], huevo: [3, 4] };
+const PROCESADA_HIPERTENSION = 1; // C-NUT-SEG-7
+const CLASE = { 'pescado-blanco': 'mar', 'pescado-azul': 'mar', marisco: 'mar', ave: 'carne', 'carne-roja': 'carne' };
 const clase = cat => (cat ? CLASE[cat] || cat : null);
 const esPescado = g => g.includes('pescado-blanco') || g.includes('pescado-azul') || g.includes('marisco');
+const esCarne = g => g.includes('ave') || g.includes('carne-roja');
 const BEBIDAS = ['leche-semi', 'leche-sin-lactosa', 'bebida-soja', 'bebida-avena', 'kefir'];
+const conHuevoLista = lista => lista.some(([id]) => id === 'huevo');
+const conProcesada = lista => lista.some(([id]) => (ALIMENTOS[id] || {}).gr === 'procesada');
 
-// Preferencias del motor a partir de S.nutricion y la seguridad (embarazo o lactancia).
-export function preferencias(nut = {}, objetivo = null) {
-  const seg = objetivo && objetivo.seguridad ? objetivo.seguridad.motivos : [];
-  return {
-    ...prefsNormales({ ...nut, embarazo: seg.includes('embarazo') || seg.includes('lactancia') }),
+// Preferencias del motor. `fuente`: el estado (S) o S.nutricion; `contexto`: un objetivo (cuidados) o un menú (seg).
+export function preferencias(fuente = {}, ...contextos) {
+  const esEstado = fuente && typeof fuente === 'object' && ('perfil' in fuente || 'medidas' in fuente);
+  const nut = (esEstado ? fuente.nutricion : fuente) || {};
+  const cuidados = new Set(esEstado ? cuidadosDe(fuente) : []);
+  if (nut.lactancia === true) cuidados.add('embarazo');
+  for (const x of [nut.menu, ...contextos]) {
+    if (!x || typeof x !== 'object') continue;
+    for (const c of [...(Array.isArray(x.cuidados) ? x.cuidados : []), ...(Array.isArray(x.seg) ? x.seg : [])]) cuidados.add(c);
+  }
+  return Object.freeze({
+    ...prefsNormales({ ...nut, embarazo: cuidados.has('embarazo'), hipertension: cuidados.has('hipertension') }),
     gustos: nut.gustos && typeof nut.gustos === 'object' ? nut.gustos : {},
     comidas: [3, 4, 5].includes(nut.comidas) ? nut.comidas : 4,
-  };
+    cuidados: [...cuidados].sort(),
+  });
 }
 const rechazada = (id, gustos) => gustos[id] === 'rechazo' || gustos[id] === 'nogusta';
 
-// Candidatas de cada tipo de comida con estas preferencias: { rec, ad (ingredientes adaptados), m (macros a f = 1),
-// cat, fam, grupos, bebida }.
+// Candidatas de cada tipo de comida con estas preferencias.
 function candidatas(p) {
   const out = { desayuno: [], merienda: [], comida: [], cena: [] };
   for (const rec of RECETAS) {
@@ -82,7 +103,7 @@ function candidatas(p) {
     if (!ad) continue;
     const info = {
       rec, m: macros(ad.i), cat: categoria(rec), fam: familia(rec, ad.i), grupos: gruposReceta(rec, ad.i),
-      bebida: ad.i.some(([id]) => BEBIDAS.includes(id)), huevo: ad.i.some(([id]) => id === 'huevo'),
+      bebida: ad.i.some(([id]) => BEBIDAS.includes(id)), huevo: conHuevoLista(ad.i), procesada: conProcesada(ad.i),
     };
     for (const c of rec.c) out[c].push(info);
   }
@@ -90,24 +111,42 @@ function candidatas(p) {
 }
 const complementosVale = p => COMPLEMENTOS.filter(c => adaptarComplemento(c, p));
 
-// C-NUT-FREC-2: reparto de categorías de proteína entre las 14 comidas y cenas de la semana.
+// C-NUT-FREC-2: reparto de categorías de proteína entre las 14 comidas y cenas de la semana (AESAN 2022).
 function cuotas(p, rnd, disp) {
   let q;
   if (p.dieta === 'vegana') q = { legumbre: 7, soja: 5, seitan: 2 };
   else if (p.dieta === 'vegetariana') q = { legumbre: 5, huevo: 3, queso: 3, soja: 3 };
   else {
-    const L = 3 + (rnd() < 0.5 ? 1 : 0), F = 3 + (rnd() < 0.5 ? 1 : 0), A = 1 + (rnd() < 0.5 ? 1 : 0), Mar = rnd() < 0.4 ? 1 : 0, R = 1 + (rnd() < 0.5 ? 1 : 0), H = 2;
-    q = { legumbre: L, 'pescado-azul': A, marisco: Mar, 'pescado-blanco': F - A - Mar, 'carne-roja': R, huevo: H, ave: 14 - L - F - R - H };
+    // Legumbres 4-5, pescado 3-4 (1-2 azul, 0-1 marisco), carne 3 (ave o conejo; 0-1 roja), huevo el resto (3-4).
+    const [L, F] = [[4, 3], [4, 4], [5, 3]][Math.floor(rnd() * 3)];
+    const A = 1 + (rnd() < 0.5 ? 1 : 0), Mar = rnd() < 0.3 ? 1 : 0, R = rnd() < 0.5 ? 1 : 0;
+    q = { legumbre: L, 'pescado-azul': A, marisco: Mar, 'pescado-blanco': F - A - Mar, 'carne-roja': R, ave: 3 - R, huevo: 14 - L - F - 3 };
   }
-  // Lo que no hay con estas preferencias pasa a otras categorías (C-NUT-FREC-3).
-  const orden = ['legumbre', 'ave', 'huevo', 'pescado-blanco', 'pescado-azul', 'soja', 'queso', 'marisco', 'seitan', 'carne-roja', 'procesada'];
+  // Lo que no hay con estas preferencias pasa primero a su misma clase (un pescado por otro pescado) y después a
+  // otras categorías (C-NUT-FREC-3), sin pasar de los máximos.
+  const tope = { 'carne-roja': FRECUENCIA.carneRoja[1], huevo: p.dieta === 'vegana' ? 0 : FRECUENCIA.huevo[1] };
+  const libre = k => Math.max(0, Math.min((disp[k] || 0), tope[k] ?? Infinity) - (q[k] || 0));
+  const total = () => ['ave', 'carne-roja'].reduce((s, k) => s + (q[k] || 0), 0);
   let resto = 0;
-  for (const k of Object.keys(q)) { const n = Math.min(q[k], disp[k] || 0); resto += q[k] - n; q[k] = n; }
+  for (const k of Object.keys(q)) {
+    const n = Math.min(q[k], disp[k] || 0, tope[k] ?? Infinity);
+    let falta = q[k] - n;
+    q[k] = n;
+    for (const m of Object.keys(CLASE).filter(x => x !== k && CLASE[x] === CLASE[k])) {
+      if (!falta) break;
+      const cabe = clase(k) === 'carne' ? Math.min(libre(m), FRECUENCIA.carne[1] - total()) : libre(m);
+      const pon = Math.min(falta, cabe);
+      if (pon > 0) { q[m] = (q[m] || 0) + pon; falta -= pon; }
+    }
+    resto += falta; // lo que quede se reparte abajo
+  }
+  const orden = ['legumbre', 'pescado-blanco', 'pescado-azul', 'huevo', 'soja', 'queso', 'ave', 'marisco', 'seitan', 'carne-roja'];
   for (const k of orden) {
     if (!resto) break;
-    if (k === 'carne-roja' && p.dieta === 'omnivora') { const extra = Math.min(resto, FRECUENCIA.carneRoja[1] - (q[k] || 0), (disp[k] || 0) - (q[k] || 0)); if (extra > 0) { q[k] = (q[k] || 0) + extra; resto -= extra; } continue; }
-    const libre = (disp[k] || 0) - (q[k] || 0);
-    const n = Math.max(0, Math.min(resto, libre));
+    let cabe = libre(k);
+    if (clase(k) === 'carne') cabe = Math.min(cabe, FRECUENCIA.carne[1] - total());
+    if (clase(k) === 'mar') cabe = Math.min(cabe, FRECUENCIA.pescado[1] - ['pescado-blanco', 'pescado-azul', 'marisco'].reduce((s, x) => s + (q[x] || 0), 0));
+    const n = Math.max(0, Math.min(resto, cabe));
     if (n) { q[k] = (q[k] || 0) + n; resto -= n; }
   }
   const fichas = Object.entries(q).flatMap(([k, n]) => Array(n).fill(k));
@@ -139,19 +178,49 @@ function colocar(fichas, rnd, hay) {
   return mejor;
 }
 
+// ── Tolerancias (C-NUT-MENU-5) ──
+// Banda: energía ±10 % y proteína ±15 %. Con seguridad, la energía es un suelo (0 a +10 %); con el riñón, la
+// proteína es un techo (−30 % a 0); con la proteína de salud o de seguridad, un mínimo (desde −10 %).
+const TOL = { energia: { banda: [-0.10, 0.10], suelo: [0, 0.10] }, proteina: { banda: [-0.15, 0.15], techo: [-0.30, 0], minimo: [-0.10, 0.30] } };
+// Con el mínimo, el techo es lo mayor de +30 %, 1,6 g/kg o el 20 % de la energía: más de lo que se pide, pero
+// nunca una dieta alta en proteína (el rango aceptable va del 10 al 35 % de la energía).
+function tolerancia(obj) {
+  const tp = obj.tolerancia || {};
+  let p = TOL.proteina[tp.proteina] || TOL.proteina.banda;
+  if (tp.proteina === 'minimo' && obj.proteina > 0) {
+    const porPeso = obj.pesoRef > 0 ? 1.6 * obj.pesoRef / obj.proteina - 1 : 0, porEnergia = 0.2 * obj.kcal / 4 / obj.proteina - 1;
+    p = [p[0], r2(Math.max(p[1], porPeso, porEnergia))];
+  }
+  return { k: TOL.energia[tp.energia] || TOL.energia.banda, p };
+}
+export function desvio(r, obj) { return { k: (r.kcal - obj.kcal) / obj.kcal, p: (r.p - obj.proteina) / obj.proteina }; }
+const fueraDe = (x, [lo, hi]) => Math.max(0, lo - x, x - hi);
+// ¿Está el día dentro? (con un margen de redondeo de medio punto)
+export function dentro(r, obj) { const v = desvio(r, obj), t = tolerancia(obj); return fueraDe(v.k, t.k) <= 0.005 && fueraDe(v.p, t.p) <= 0.005; }
+// Punto al que apunta el motor dentro de cada banda (el centro de la banda interior).
+const centro = ([lo, hi]) => (lo + hi) / 2;
+
 // ── Elegir los platos de una comida ──
 const r2 = x => Math.round(x * 100) / 100;
-const error = (k, p, tk, tp) => Math.abs(k - tk) / tk + 1.3 * Math.abs(p - tp) / Math.max(1, tp);
+// Error de una comida frente a lo que le toca. Con suelo de energía, quedarse corto pesa el triple; con techo de
+// proteína, pasarse pesa el triple (C-NUT-MENU-5).
+const errorCon = (suelo, techo) => (k, p, tk, tp) => (k < tk && suelo ? 3 : 1) * Math.abs(k - tk) / tk + 1.3 * (p > tp && techo ? 3 : 1) * Math.abs(p - tp) / Math.max(1, tp);
+const errorBanda = errorCon(false, false);
 const FACTORES = [];
 for (let f = FACTOR_MIN; f <= FACTOR_MAX + 1e-9; f += 0.2) FACTORES.push(r2(f));
 
 // Mejor factor (o par de factores) para acercarse a (tk, tp) con unos macros fijos `fijo` (bebida, postre).
-function ajustar(opcion, tk, tp, fijo) {
+function ajustar(opcion, tk, tp, fijo, error = errorBanda) {
   if (opcion.length === 1) {
+    // El factor que cuadra la energía, el que cuadra la proteína y los de la rejilla: el de menor error.
     const m = opcion[0].m;
-    const f = acotarFactor((tk - fijo.kcal) / Math.max(1, m.kcal));
-    const k = fijo.kcal + m.kcal * f, p = fijo.p + m.p * f;
-    return { fs: [f], k, p, e: error(k, p, tk, tp) };
+    let mejor = null;
+    for (const f0 of [(tk - fijo.kcal) / Math.max(1, m.kcal), (tp - fijo.p) / Math.max(0.1, m.p), ...FACTORES]) {
+      const f = acotarFactor(f0);
+      const k = fijo.kcal + m.kcal * f, p = fijo.p + m.p * f, e = error(k, p, tk, tp);
+      if (!mejor || e < mejor.e) mejor = { fs: [f], k, p, e };
+    }
+    return mejor;
   }
   const [a, b] = opcion.map(o => o.m);
   let mejor = null;
@@ -164,73 +233,138 @@ function ajustar(opcion, tk, tp, fijo) {
   return mejor;
 }
 
-function nuevoMenuVacio(comidas) {
-  return Array.from({ length: 7 }, () => Object.fromEntries(comidas.map(c => [c, { platos: [], extras: [] }])));
-}
+function nuevoDia(comidas) { return Object.fromEntries(comidas.map(c => [c, { platos: [], extras: [] }])); }
 
-// Macros de una comida y de un día ya montados.
+// Macros de una comida y de un día ya montados (el día, memorizado: el ajuste fino lo pide miles de veces).
 export function macrosComida(cm, p) {
   const lista = [];
   for (const x of cm.platos) { const pl = plato(x, p); if (pl) lista.push(...pl.i); }
   for (const x of cm.extras) { const ex = extra(x, p); if (ex) lista.push(...ex.i); }
   return { ...macros(lista), fv: frutaVerdura(lista), lista };
 }
+const memoDia = new Map();
 export function resumenDia(dia, p) {
+  const clave = clavePrefs(p) + JSON.stringify(dia, ['desayuno', 'mediamanana', 'comida', 'merienda', 'cena', 'platos', 'extras', 'r', 'f', 'c', 'k']);
+  const visto = memoDia.get(clave);
+  if (visto) return { ...visto };
   const t = { kcal: 0, p: 0, h: 0, g: 0, f: 0, fv: 0 };
   for (const cm of Object.values(dia)) { const m = macrosComida(cm, p); for (const k of Object.keys(t)) t[k] += m[k]; }
   for (const k of ['p', 'h', 'g', 'f']) t[k] = Math.round(t[k] * 10) / 10;
+  if (memoDia.size > 50000) memoDia.clear();
+  memoDia.set(clave, Object.freeze({ ...t }));
   return t;
 }
 
+// Complementos que no se repiten en el mismo día (como mucho esas unidades al día).
+const POR_DIA = { 'medio-aguacate': 1, 'frutos-secos': 1, 'huevo-duro': 1, 'tortilla-claras': 1, 'aceite-extra': 2 };
+
 // Ajuste fino de un día (C-NUT-MENU-4): mover los factores en pasos de 0,05 y añadir o quitar complementos hasta
 // acercarse a la energía y la proteína del día. Nunca toca la bebida ni el postre que ya estaban.
-function afinar(dia, comidas, p, obj, compl, conHuevo) {
+// `puede(dia, idComplemento)` dice si un complemento más rompería una frecuencia (huevo, procesada).
+function afinar(dia, comidas, p, obj, compl, puede) {
   const tk = obj.kcal, tp = obj.proteina;
-  // Penaliza sobre todo lo que se sale de una banda interior (±4 % de energía, ±7 % de proteína) y poco lo de dentro,
-  // para que nunca se sacrifique una cifra por clavar la otra; cada complemento añadido cuesta un poco.
-  const fuera = (x, b) => Math.max(0, Math.abs(x) - b);
-  const E = d => {
-    const r = resumenDia(d, p); const dk = (r.kcal - tk) / tk, dp = (r.p - tp) / tp;
-    return fuera(dk, 0.04) ** 2 + fuera(dp, 0.07) ** 2 + 0.05 * (dk * dk + dp * dp) + 0.00002 * Object.values(d).reduce((s, cm) => s + cm.extras.filter(x => x.añadido).length, 0);
+  const t = tolerancia(obj);
+  // Banda interior: el 40 % central de la de aceptación. Fuera de ella pesa mucho; dentro, poco (hacia el centro).
+  const interior = ([lo, hi]) => { const c = centro([lo, hi]), m = (hi - lo) * 0.2; return [c - m, c + m]; };
+  const bk = interior(t.k), bp = interior(t.p), ck = centro(t.k), cp = centro(t.p);
+  // Los límites de seguridad (el suelo de energía y el techo de proteína) pesan mucho más que el resto. Entre ellos
+  // pesan igual: si los dos a la vez no se pueden cumplir (riñón con mucha energía y poca proteína), se reparte el
+  // desvío en vez de dejar el día muy corto de energía, y el menú lo avisa.
+  const tol = obj.tolerancia || {};
+  const duroK = dk => (tol.energia === 'suelo' ? Math.max(0, t.k[0] - dk) : 0);
+  const duroP = dp => (tol.proteina === 'techo' ? Math.max(0, dp - t.p[1]) : 0);
+  const E = (k, pr, añadidos) => {
+    const dk = (k - tk) / tk, dp = (pr - tp) / tp;
+    return fueraDe(dk, bk) ** 2 + fueraDe(dp, bp) ** 2 + 4 * (fueraDe(dk, t.k) + fueraDe(dp, t.p)) + 20 * (duroK(dk) + duroP(dp))
+      + 0.05 * ((dk - ck) ** 2 + (dp - cp) ** 2)
+      + 0.00002 * añadidos;
   };
-  const usosDia = (d, id) => Object.values(d).reduce((s, cm) => s + cm.extras.filter(x => x.c === id).reduce((t, x) => t + x.k, 0), 0);
-  let actual = E(dia);
+  // Cada cambio toca un solo plato o complemento: se prueba sumando su diferencia (macros memorizados por pieza) y
+  // solo se copia el día al quedarse con el mejor cambio.
+  const memo = new Map();
+  const pieza = (clave, calc) => { let m = memo.get(clave); if (!m) { const r = calc(); m = r ? { kcal: r.macros.kcal, p: r.macros.p } : { kcal: 0, p: 0 }; memo.set(clave, m); } return m; };
+  const mPlato = (r, f) => pieza('p' + r + '*' + f, () => plato({ r, f }, p));
+  const mExtra = (c, k) => pieza('e' + c + '*' + k, () => extra({ c, k }, p));
+  let K = 0, P = 0, A = 0;
+  for (const c of comidas) {
+    for (const x of dia[c].platos) { const m = mPlato(x.r, x.f); K += m.kcal; P += m.p; }
+    for (const x of dia[c].extras) { const m = mExtra(x.c, x.k); K += m.kcal; P += m.p; if (x.añadido) A++; }
+  }
+  let actual = E(K, P, A);
+  const copiar = d => Object.fromEntries(Object.entries(d).map(([c, cm]) => [c, { platos: cm.platos.map(x => ({ ...x })), extras: cm.extras.map(x => ({ ...x })) }]));
   for (let it = 0; it < 40; it++) {
     let mejor = null;
-    const probar = cambio => { const copia = clonarDia(dia); cambio(copia); const e = E(copia); if (e < actual - 1e-7 && (!mejor || e < mejor.e)) mejor = { e, copia }; };
+    // Cambios sueltos; si ninguno mejora, se prueban de dos en dos (bajar un plato y subir otro o añadir un
+    // complemento), que es lo que hace falta para bajar proteína sin bajar energía (techo de proteína y suelo de
+    // energía a la vez).
+    const bajadas = [], subidas = [];
+    const probar = (dk, dp, da, aplicar, pieza = null) => {
+      const e = E(K + dk, P + dp, A + da);
+      if (e < actual - 1e-7 && (!mejor || e < mejor.e)) mejor = { e, dk, dp, da, aplicar };
+      if (da === 0 && pieza && dk < 0) bajadas.push({ dk, dp, aplicar, pieza });
+      else if (da >= 0 && dk > 0) subidas.push({ dk, dp, da, aplicar, pieza });
+    };
+    const usos = new Map();
+    for (const c of comidas) for (const x of dia[c].extras) usos.set(x.c, (usos.get(x.c) || 0) + x.k);
+    const sePuede = new Map();
+    const puedeHoy = id => { if (!sePuede.has(id)) sePuede.set(id, puede(dia, id)); return sePuede.get(id); };
     for (const c of comidas) {
       const cm = dia[c];
       cm.platos.forEach((x, i) => {
+        const m0 = mPlato(x.r, x.f);
         for (const d of [-0.2, -0.1, -0.05, 0.05, 0.1, 0.2]) {
           const f = r2(x.f + d);
-          if (f >= FACTOR_MIN - 1e-9 && f <= FACTOR_MAX + 1e-9) probar(dd => { dd[c].platos[i].f = f; });
+          if (f < FACTOR_MIN - 1e-9 || f > FACTOR_MAX + 1e-9) continue;
+          const m = mPlato(x.r, f);
+          probar(m.kcal - m0.kcal, m.p - m0.p, 0, dd => { dd[c].platos[i].f = f; }, `${c}:${i}`);
         }
       });
       cm.extras.forEach((x, i) => {
         if (!x.añadido) return;
-        probar(dd => { dd[c].extras.splice(i, 1); });
+        const m0 = mExtra(x.c, x.k);
+        probar(-m0.kcal, -m0.p, -1, dd => { dd[c].extras.splice(i, 1); });
         const def = compl.find(k => k.id === x.c);
-        if (def && x.k < def.max && usosDia(dia, x.c) < (POR_DIA[x.c] || 9)) probar(dd => { dd[c].extras[i].k = x.k + 1; });
+        if (def && x.k < def.max && (usos.get(x.c) || 0) < (POR_DIA[x.c] || 9) && puedeHoy(x.c)) {
+          const m = mExtra(x.c, x.k + 1);
+          probar(m.kcal - m0.kcal, m.p - m0.p, 0, dd => { dd[c].extras[i].k = x.k + 1; });
+        }
       });
       if (cm.extras.filter(x => x.añadido).length < 3) {
+        const conFruta = cm.extras.some(x => (compl.find(y => y.id === x.c) || {}).tipo === 'fruta');
         for (const k of compl) {
-          if (!k.c.includes(TIPO_COMIDA[c]) || cm.extras.some(x => x.c === k.id) || usosDia(dia, k.id) >= (POR_DIA[k.id] || 9)) continue;
-          if (k.tipo === 'fruta' && cm.extras.some(x => (compl.find(y => y.id === x.c) || {}).tipo === 'fruta')) continue; // una fruta por comida
-          if (k.id === 'huevo-duro' && conHuevo(dia)) continue; // C-NUT-FREC-1: como mucho un plato con huevo al día
-          probar(dd => { dd[c].extras.push({ c: k.id, k: 1, añadido: true }); });
+          if (!k.c.includes(TIPO_COMIDA[c]) || cm.extras.some(x => x.c === k.id) || (usos.get(k.id) || 0) >= (POR_DIA[k.id] || 9)) continue;
+          if (k.tipo === 'fruta' && conFruta) continue; // una fruta por comida
+          if (!puedeHoy(k.id)) continue;
+          const m = mExtra(k.id, 1);
+          probar(m.kcal, m.p, 1, dd => { dd[c].extras.push({ c: k.id, k: 1, añadido: true }); });
+        }
+      }
+    }
+    if (!mejor) {
+      for (const b of bajadas) {
+        for (const u of subidas) {
+          if (u.pieza === b.pieza) continue;
+          const e = E(K + b.dk + u.dk, P + b.dp + u.dp, A + u.da);
+          if (e < actual - 1e-7 && (!mejor || e < mejor.e)) mejor = { e, dk: b.dk + u.dk, dp: b.dp + u.dp, da: u.da, aplicar: dd => { b.aplicar(dd); u.aplicar(dd); } };
         }
       }
     }
     if (!mejor) break;
-    dia = mejor.copia; actual = mejor.e;
+    dia = copiar(dia); mejor.aplicar(dia);
+    K += mejor.dk; P += mejor.dp; A += mejor.da; actual = mejor.e;
   }
   return dia;
 }
-// Complementos que no se repiten en el mismo día (como mucho esas unidades al día).
-const POR_DIA = { 'medio-aguacate': 1, 'frutos-secos': 1, 'huevo-duro': 1, 'tortilla-claras': 1, 'aceite-extra': 2 };
-// Error relativo del día frente al objetivo.
-export function desvio(r, obj) { return { k: (r.kcal - obj.kcal) / obj.kcal, p: (r.p - obj.proteina) / obj.proteina }; }
-const clonarDia = d => Object.fromEntries(Object.entries(d).map(([c, cm]) => [c, { platos: cm.platos.map(x => ({ ...x })), extras: cm.extras.map(x => ({ ...x })) }]));
+const limpiarMarcas = d => Object.fromEntries(Object.entries(d).map(([c, cm]) => [c, { platos: cm.platos, extras: cm.extras.map(({ c: id, k }) => ({ c: id, k })) }]));
+// Huevos y procesada de un día (platos y complementos), para las frecuencias.
+function cuentaDia(d, p) {
+  let huevo = 0, procesada = 0;
+  for (const cm of Object.values(d)) {
+    for (const x of cm.platos) { const pl = plato(x, p); if (!pl) continue; if (conHuevoLista(pl.i)) huevo++; if (conProcesada(pl.i)) procesada++; }
+    for (const x of cm.extras) { const ex = extra(x, p); if (!ex) continue; if (conHuevoLista(ex.i)) huevo += x.k; if (conProcesada(ex.i)) procesada += x.k; }
+  }
+  return { huevo, procesada };
+}
 
 // ── Menú de la semana ──
 // ctx: { objetivo (de objetivosDiarios, ok), nutricion (S.nutricion o parecido), semana, semilla, anteriores: [idReceta],
@@ -250,35 +384,40 @@ export function montarSemana(ctx) {
   const compl = complementosVale(p);
   const bebida = compl.find(k => k.id === 'cafe-con-leche');
   const postre = compl.find(k => k.id === 'fruta-postre');
+  const maxProcesada = p.hipertension ? PROCESADA_HIPERTENSION : FRECUENCIA.procesada[1];
+  const t = tolerancia(obj);
+  const errorDia = errorCon((obj.tolerancia || {}).energia === 'suelo', (obj.tolerancia || {}).proteina === 'techo');
+  // A dónde apunta cada comida: al centro de la banda (con suelo de energía, un poco por encima; con techo de
+  // proteína, un poco por debajo).
+  const total = { kcal: obj.kcal * (1 + centro(t.k)), p: obj.proteina * (1 + centro(t.p)) };
 
   // Disponibles por categoría para comidas y cenas (platos únicos y segundos distintos).
   const disp = {};
   const vistos = new Set();
-  for (const t of ['comida', 'cena']) for (const x of cand[t]) if (x.rec.pl !== 'primero' && x.cat && !vistos.has(x.rec.id)) { vistos.add(x.rec.id); disp[x.cat] = (disp[x.cat] || 0) + 1; }
-  const hay = (t, cat) => cand[t].some(x => x.rec.pl !== 'primero' && x.cat === cat);
+  for (const tt of ['comida', 'cena']) for (const x of cand[tt]) if (x.rec.pl !== 'primero' && x.cat && !vistos.has(x.rec.id)) { vistos.add(x.rec.id); disp[x.cat] = (disp[x.cat] || 0) + 1; }
+  const hay = (tt, cat) => cand[tt].some(x => x.rec.pl !== 'primero' && x.cat === cat);
   const plan = colocar(cuotas(p, rnd, disp), rnd, hay);
   // Un sesgo por receta para esta semana y semilla: hace que cada semana elija platos distintos entre los que
   // cuadran parecido (C-NUT-VAR-3), sin depender del orden en que se miran.
   const sesgo = new Map(RECETAS.map(r => [r.id, rnd() * 0.6]));
-
-  // Huecos del reparto que quedan después de esta comida (para no pasarse de pescado contando los que vienen).
+  // Huecos del reparto que quedan después de esta comida (para no pasarse contando los que vienen).
   const pendientes = (d, c, cumple) => {
     let n = 0;
-    for (let i = d; i < 7; i++) for (const t of ['comida', 'cena']) {
-      if (i === d && (t === 'comida' || c === 'cena')) continue;
-      if (cumple(plan[t === 'comida' ? 'comidas' : 'cenas'][i])) n++;
+    for (let i = d; i < 7; i++) for (const tt of ['comida', 'cena']) {
+      if (i === d && (tt === 'comida' || c === 'cena')) continue;
+      if (cumple(plan[tt === 'comida' ? 'comidas' : 'cenas'][i])) n++;
     }
     return n;
   };
+  const huecosHuevo = d => pendientes(d, 'cena', k => k === 'huevo'); // huecos de huevo de los días siguientes
   let usadas = new Map(); // id → veces
-  let cuenta = { carneRoja: 0, procesada: 0, pescado: 0, azul: 0 };
+  let cuenta = { carne: 0, carneRoja: 0, procesada: 0, pescado: 0, azul: 0, huevo: 0 };
   const dias = [];
-  const total = { kcal: obj.kcal, p: obj.proteina };
   const complAfinar = compl.filter(k => ['energia', 'proteina', 'fruta'].includes(k.tipo));
 
   // Un día: elige los platos comida a comida (cada una apunta a lo que falta del día según el reparto) y lo afina.
   const montarDia = (d, ruido) => {
-    const dia = nuevoMenuVacio(comidas)[0];
+    const dia = nuevoDia(comidas);
     const us = new Map(usadas), cu = { ...cuenta };
     let hechoK = 0, hechoP = 0, repartoQueda = 1;
     const famsDia = new Set();
@@ -291,17 +430,16 @@ export function montarSemana(ctx) {
       repartoQueda -= share;
       const principal = c === 'comida' || c === 'cena';
       const cat = principal ? plan[c === 'comida' ? 'comidas' : 'cenas'][d] : undefined;
-      // Opciones: platos únicos de esa categoría, o primero + segundo (comida y cena).
       const pool = cand[tipo];
       const vale = x => {
         if (principal && x.fam && famsDia.has(x.fam)) return false; // C-NUT-VAR-2
-        if (x.huevo && huevoHoy) return false;
-        if (x.grupos.includes('carne-roja') && cu.carneRoja >= FRECUENCIA.carneRoja[1]) return false;
-        if (!principal && x.cat === 'procesada' && cu.procesada >= FRECUENCIA.procesada[1]) return false;
-        // Pescado y azul como mucho 4 y 2 a la semana, salvo en los huecos que el reparto les dio (C-NUT-FREC-1).
-        const huecoMar = clase(cat) === 'mar';
-        if (principal && !huecoMar && esPescado(x.grupos) && cu.pescado + pendientes(d, c, k => clase(k) === 'mar') >= FRECUENCIA.pescado[1]) return false;
+        if (x.huevo && (huevoHoy || (cat !== 'huevo' && cu.huevo + pendientes(d, c, k => k === 'huevo') >= FRECUENCIA.huevo[1]))) return false;
+        if (x.procesada && cu.procesada >= maxProcesada) return false;
+        // Máximos de pescado, azul y carne, contando los huecos que el reparto les guarda (C-NUT-FREC-1).
+        if (principal && clase(cat) !== 'mar' && esPescado(x.grupos) && cu.pescado + pendientes(d, c, k => clase(k) === 'mar') >= FRECUENCIA.pescado[1]) return false;
         if (principal && cat !== 'pescado-azul' && x.grupos.includes('pescado-azul') && cu.azul + pendientes(d, c, k => k === 'pescado-azul') >= FRECUENCIA.azul[1]) return false;
+        if (clase(cat) !== 'carne' && esCarne(x.grupos) && cu.carne + pendientes(d, c, k => clase(k) === 'carne') >= FRECUENCIA.carne[1]) return false;
+        if (cat !== 'carne-roja' && x.grupos.includes('carne-roja') && cu.carneRoja + pendientes(d, c, k => k === 'carne-roja') >= FRECUENCIA.carneRoja[1]) return false;
         return true;
       };
       const validas = pool.filter(vale);
@@ -311,7 +449,7 @@ export function montarSemana(ctx) {
       if (principal) {
         const deCat = x => (cat ? x.cat === cat : true);
         const primeros = base.filter(x => x.rec.pl === 'primero');
-        const parejas = segs => segs.flatMap(sg => primeros.filter(pr => !(pr.huevo && sg.huevo)).map(pr => [pr, sg]));
+        const parejas = segs => segs.flatMap(sg => primeros.filter(pr => !(pr.huevo && sg.huevo) && !(pr.procesada && sg.procesada)).map(pr => [pr, sg]));
         opciones = [...base.filter(x => x.rec.pl === 'unico' && deCat(x)).map(x => [x]), ...parejas(base.filter(x => x.rec.pl === 'segundo' && deCat(x)))];
         if (!opciones.length) { // nada de esa categoría: cualquiera que no repita la clase del otro plato principal
           const otra = c === 'cena' ? clase(plan.comidas[d]) : clase(plan.cenas[d]);
@@ -329,13 +467,13 @@ export function montarSemana(ctx) {
         if (c === 'desayuno' && bebida && !op.some(x => x.bebida)) fijos.push({ c: bebida.id, k: 1 });
         if (c === 'comida' && postre) fijos.push({ c: postre.id, k: 1 });
         const fijo = fijos.reduce((s, x) => { const m = extra(x, p).macros; return { kcal: s.kcal + m.kcal, p: s.p + m.p }; }, { kcal: 0, p: 0 });
-        const a = ajustar(op, tk, tp, fijo);
+        const a = ajustar(op, tk, tp, fijo, errorDia);
         let pen = 0;
         for (const x of op) {
           const id = x.rec.id;
           if (us.has(id)) pen += 2 * us.get(id);
           if (anteriores.has(id)) pen += 0.25; // C-NUT-VAR-3: rotar semanas
-          if (x.rec.temp.length && !x.rec.temp.includes(est)) pen += 0.3;
+          if (x.rec.temp.length) pen += x.rec.temp.includes(est) ? -0.1 : 0.6; // C-NUT-VAR-4
           if (p.gustos[id] === 'gusta') pen -= 0.15;
           pen += sesgo.get(id) || 0;
         }
@@ -347,9 +485,10 @@ export function montarSemana(ctx) {
         cm.platos.push({ r: x.rec.id, f: mejor.a.fs[i] });
         us.set(x.rec.id, (us.get(x.rec.id) || 0) + 1);
         if (x.fam && principal) famsDia.add(x.fam);
-        if (x.huevo) huevoHoy = true;
+        if (x.huevo) { huevoHoy = true; cu.huevo++; }
+        if (x.procesada) cu.procesada++;
+        if (esCarne(x.grupos)) cu.carne++;
         if (x.grupos.includes('carne-roja')) cu.carneRoja++;
-        if (!principal && x.cat === 'procesada') cu.procesada++;
         if (principal && esPescado(x.grupos)) cu.pescado++;
         if (principal && x.grupos.includes('pescado-azul')) cu.azul++;
       });
@@ -357,35 +496,67 @@ export function montarSemana(ctx) {
       const m = macrosComida(cm, p);
       hechoK += m.kcal; hechoP += m.p;
     }
-    const conHuevo = dd => Object.values(dd).some(cm => cm.platos.some(x => { const pl = plato(x, p); return pl && pl.i.some(([id]) => id === 'huevo'); }) || cm.extras.some(x => x.c === 'huevo-duro'));
-    const hecho = limpiarMarcas(afinar(dia, comidas, p, obj, complAfinar, conHuevo));
-    const dv = desvio(resumenDia(hecho, p), obj);
-    return { dia: hecho, us, cu, malo: Math.max(0, Math.abs(dv.k) - 0.06) + Math.max(0, Math.abs(dv.p) - 0.10), dv };
+    // Complementos que contarían como huevo o procesada: solo si no rompen la frecuencia de la semana ni el día.
+    const baseHuevo = cu.huevo, baseProc = cu.procesada;
+    const puede = (dd, id) => {
+      if (id === 'huevo-duro') return cuentaDia(dd, p).huevo === 0 && baseHuevo + huecosHuevo(d) < FRECUENCIA.huevo[1];
+      if (id === 'pavo-lonchas') { const ya = Object.values(dd).reduce((s, cm) => s + cm.extras.filter(x => x.c === id).reduce((u, x) => u + x.k, 0), 0); return baseProc + ya < maxProcesada; }
+      return true;
+    };
+    const hecho = limpiarMarcas(afinar(dia, comidas, p, obj, complAfinar, puede));
+    const extrasHuevo = Object.values(hecho).reduce((s, cm) => s + cm.extras.filter(x => x.c === 'huevo-duro').reduce((u, x) => u + x.k, 0), 0);
+    const extrasProc = Object.values(hecho).reduce((s, cm) => s + cm.extras.filter(x => x.c === 'pavo-lonchas').reduce((u, x) => u + x.k, 0), 0);
+    cu.huevo += extrasHuevo; cu.procesada += extrasProc;
+    const r = resumenDia(hecho, p), v = desvio(r, obj);
+    return { dia: hecho, us, cu, ok: dentro(r, obj), malo: fueraDe(v.k, t.k) + fueraDe(v.p, t.p) };
   };
 
-  // C-NUT-MENU-5: si un día se queda lejos del objetivo, se vuelve a montar con otras opciones (hasta 12 intentos) y
-  // se queda el más cercano.
+  // C-NUT-MENU-5: si un día se queda fuera de la tolerancia, se vuelve a montar con otras opciones (hasta 12 intentos)
+  // y se queda el más cercano. En cuanto un intento cumple, se para; y también si tres seguidos no mejoran (con lo
+  // permitido no se puede, y seguir probando solo gasta tiempo).
   for (let d = 0; d < 7; d++) {
-    let mejor = null;
-    for (let intento = 0; intento < 12 && !(mejor && mejor.malo === 0); intento++) {
+    let mejor = null, sinMejora = 0;
+    for (let intento = 0; intento < 12 && !(mejor && mejor.ok) && sinMejora < 3; intento++) {
       const x = montarDia(d, 0.5 + intento * 0.4);
+      if (!mejor || x.malo < mejor.malo - 0.01) sinMejora = 0; else sinMejora++;
       if (!mejor || x.malo < mejor.malo) mejor = x;
     }
     dias.push(mejor.dia); usadas = mejor.us; cuenta = mejor.cu;
   }
-  // C-NUT-MENU-6: si con las restricciones no se llega, se dice (nunca se finge que cuadra).
-  const avisos = [];
-  const fueraDia = dias.filter(dd => { const v = desvio(resumenDia(dd, p), obj); return Math.abs(v.k) > 0.1 || Math.abs(v.p) > 0.15; }).length;
-  if (fueraDia) avisos.push(`Con tus preferencias y alergias, ${fueraDia === 1 ? 'un día se queda' : fueraDia + ' días se quedan'} lejos de tu objetivo de energía o de proteína: tómalo como orientación y, si puedes, consúltalo con un dietista-nutricionista.`);
-  const repes = [...usadas.values()].filter(n => n > 1).length;
-  if (repes) avisos.push(`Con tus preferencias no hay platos para toda la semana sin repetir: ${repes === 1 ? 'se repite uno' : 'se repiten ' + repes}.`);
-  return {
+  const menu = {
     semana, creado: new Date().toISOString(), semilla, comidas,
     objetivo: { kcal: obj.kcal, proteina: obj.proteina, grasa: obj.grasa, hidratos: obj.hidratos },
-    dias, ...(avisos.length ? { avisos } : {}),
+    seg: p.cuidados, dias,
   };
+  const avisos = avisosDe(menu, p, obj, usadas, cand);
+  if (avisos.length) menu.avisos = avisos;
+  return menu;
 }
-const limpiarMarcas = d => Object.fromEntries(Object.entries(d).map(([c, cm]) => [c, { platos: cm.platos, extras: cm.extras.map(({ c: id, k }) => ({ c: id, k })) }]));
+
+// C-NUT-MENU-6 y C-NUT-SEG: avisos del menú, separados por tipo. Con TCA (ocultarCifras) ningún texto habla de
+// energía, proteína ni objetivos numéricos.
+function avisosDe(menu, p, obj, usadas, cand) {
+  const avisos = [];
+  if (obj.seguridad) avisos.push({ tipo: 'seguridad', texto: obj.seguridad.texto });
+  if (p.cuidados.includes('hipertension')) avisos.push({ tipo: 'seguridad', texto: 'Con la tensión alta, el menú no lleva curados, ahumados ni salsa de soja y pone fiambre como mucho una vez a la semana. Cocina con poca sal y pregunta a tu médico si tienes dudas.' });
+  const fuera = menu.dias.filter(dd => !dentro(resumenDia(dd, p), obj)).length;
+  if (fuera) {
+    const cuantos = fuera === 1 ? 'un día queda' : `${fuera} días quedan`;
+    avisos.push({ tipo: 'objetivo', texto: obj.ocultarCifras
+      ? `Con tus preferencias y alergias, ${cuantos} menos equilibrado${fuera === 1 ? '' : 's'} de lo previsto: tómalo como orientación y, si puedes, consúltalo con un dietista-nutricionista.`
+      : `Con tus preferencias y alergias, ${cuantos} lejos de tu objetivo de energía o de proteína: tómalo como orientación y, si puedes, consúltalo con un dietista-nutricionista.` });
+  }
+  // Frecuencias que no se pudieron cumplir con lo permitido (p. ej. alergia a crustáceos y pocos pescados).
+  const f = resumenSemana(menu, p).frecuencias;
+  const pescadoPermitido = ['pescado-blanco', 'pescado-azul', 'marisco'].some(k => ['comida', 'cena'].some(tt => cand[tt].some(x => x.cat === k)));
+  const faltan = [];
+  if (pescadoPermitido && f.pescado < FRECUENCIA.pescado[0]) faltan.push(`pescado (${f.pescado} de 3)`);
+  if (f.legumbre < FRECUENCIA.legumbre[0]) faltan.push(`legumbres (${f.legumbre} de 4)`);
+  if (faltan.length) avisos.push({ tipo: 'frecuencia', texto: `Con tus alergias y gustos, esta semana no llego a las raciones recomendadas de ${faltan.join(' ni de ')}.` });
+  const repes = [...usadas.values()].filter(n => n > 1).length;
+  if (repes) avisos.push({ tipo: 'variedad', texto: `Con tus preferencias no hay platos para toda la semana sin repetir: ${repes === 1 ? 'se repite uno' : 'se repiten ' + repes}.` });
+  return avisos;
+}
 
 // Atajo desde el estado de la app: objetivo, preferencias y semana. Devuelve { ok, menu, objetivo } o { ok: false, falta }.
 export function menuDesdeEstado(S, { semana = semanaISO(), hoy = new Date(), semilla } = {}) {
@@ -403,20 +574,27 @@ export const recetasDe = menu => [...new Set(menu.dias.flatMap(d => Object.value
 // ── Resumen y frecuencias de la semana ──
 export function resumenSemana(menu, p) {
   const dias = menu.dias.map(d => resumenDia(d, p));
-  const f = { legumbre: 0, pescado: 0, azul: 0, carneRoja: 0, procesada: 0, huevo: 0 };
+  const f = { legumbre: 0, pescado: 0, azul: 0, carne: 0, carneRoja: 0, procesada: 0, huevo: 0 };
   for (const d of menu.dias) {
     for (const [c, cm] of Object.entries(d)) {
+      const principal = c === 'comida' || c === 'cena';
       for (const x of cm.platos) {
         const pl = plato(x, p);
         if (!pl) continue;
         const g = gruposReceta(pl.receta, adaptarReceta(pl.receta, p).i);
-        const principal = c === 'comida' || c === 'cena';
         if (principal && g.includes('legumbre')) f.legumbre++;
-        if (principal && (g.includes('pescado-blanco') || g.includes('pescado-azul') || g.includes('marisco'))) f.pescado++;
+        if (principal && esPescado(g)) f.pescado++;
         if (principal && g.includes('pescado-azul')) f.azul++;
+        if (esCarne(g)) f.carne++;
         if (g.includes('carne-roja')) f.carneRoja++;
-        if (!principal && categoria(pl.receta) === 'procesada') f.procesada++;
-        if (pl.i.some(([id]) => id === 'huevo')) f.huevo++;
+        if (conProcesada(pl.i)) f.procesada++;
+        if (conHuevoLista(pl.i)) f.huevo++;
+      }
+      for (const x of cm.extras) {
+        const ex = extra(x, p);
+        if (!ex) continue;
+        if (conProcesada(ex.i)) f.procesada += x.k;
+        if (conHuevoLista(ex.i)) f.huevo += x.k;
       }
     }
   }
@@ -428,8 +606,8 @@ export function resumenSemana(menu, p) {
 // energía parecida (±15 %) con la ración ajustada, proteína parecida (±25 % o ±8 g), sin alérgenos ni platos
 // rechazados, sin repetir en la semana ni la proteína del otro plato principal del día, y sin romper las
 // frecuencias. Devuelve [{ r, f, kcal, p }] de la más parecida a la menos.
-export function alternativas(menu, d, c, idx, nut = {}, objetivo = null) {
-  const p = preferencias(nut, objetivo);
+export function alternativas(menu, d, c, idx, fuente = {}) {
+  const p = preferencias(fuente, menu);
   const dia = menu.dias[d];
   const actual = dia && dia[c] && dia[c].platos[idx];
   if (!actual) return [];
@@ -442,11 +620,12 @@ export function alternativas(menu, d, c, idx, nut = {}, objetivo = null) {
   const otra = principal ? dia[c === 'comida' ? 'cena' : 'comida'] : null;
   const famsOtra = new Set((otra ? otra.platos : []).map(x => { const r = receta(x.r); const ad = r && adaptarReceta(r, p); return ad ? familia(r, ad.i) : null; }).filter(Boolean));
   // Huevo: el resto del día sin este plato.
-  const huevoResto = Object.entries(dia).some(([cc, cm]) => cm.platos.some((x, i) => !(cc === c && i === idx) && (plato(x, p) || { i: [] }).i.some(([id]) => id === 'huevo')) || cm.extras.some(x => x.c === 'huevo-duro'));
+  const huevoResto = Object.entries(dia).some(([cc, cm]) => cm.platos.some((x, i) => !(cc === c && i === idx) && conHuevoLista((plato(x, p) || { i: [] }).i)) || cm.extras.some(x => x.c === 'huevo-duro'));
   // Frecuencias de la semana sin este plato.
   const sin = { ...menu, dias: menu.dias.map((dd, i) => (i !== d ? dd : { ...dd, [c]: { ...dd[c], platos: dd[c].platos.filter((_, j) => j !== idx) } })) };
   const fr = resumenSemana(sin, p).frecuencias;
   const gA = gruposReceta(recA, adaptarReceta(recA, p).i);
+  const maxProcesada = p.hipertension ? PROCESADA_HIPERTENSION : FRECUENCIA.procesada[1];
   const out = [];
   for (const rec of RECETAS) {
     if (rec.id === actual.r || !rec.c.includes(tipo) || rec.pl !== recA.pl || enSemana.has(rec.id) || rechazada(rec.id, p.gustos)) continue;
@@ -455,16 +634,16 @@ export function alternativas(menu, d, c, idx, nut = {}, objetivo = null) {
     const fam = familia(rec, ad.i);
     if (principal && fam && famsOtra.has(fam)) continue;
     const g = gruposReceta(rec, ad.i);
-    const tieneHuevo = ad.i.some(([id]) => id === 'huevo');
-    if (tieneHuevo && huevoResto) continue;
+    if (conHuevoLista(ad.i) && (huevoResto || fr.huevo >= FRECUENCIA.huevo[1])) continue;
     if (principal) {
-      const pesc = x => x.includes('pescado-blanco') || x.includes('pescado-azul') || x.includes('marisco');
       if (fr.legumbre < FRECUENCIA.legumbre[0] && gA.includes('legumbre') && !g.includes('legumbre')) continue;
-      if (fr.pescado < FRECUENCIA.pescado[0] && pesc(gA) && !pesc(g)) continue;
+      if (fr.pescado < FRECUENCIA.pescado[0] && esPescado(gA) && !esPescado(g)) continue;
       if (fr.azul < FRECUENCIA.azul[0] && gA.includes('pescado-azul') && !g.includes('pescado-azul')) continue;
+      if (esPescado(g) && fr.pescado >= FRECUENCIA.pescado[1]) continue;
     }
+    if (esCarne(g) && fr.carne >= FRECUENCIA.carne[1]) continue;
     if (g.includes('carne-roja') && fr.carneRoja >= FRECUENCIA.carneRoja[1]) continue;
-    if (!principal && categoria(rec) === 'procesada' && fr.procesada >= FRECUENCIA.procesada[1]) continue;
+    if (conProcesada(ad.i) && fr.procesada >= maxProcesada) continue;
     const m1 = macros(ad.i);
     const f = acotarFactor(pl.macros.kcal / Math.max(1, m1.kcal));
     const x = plato({ r: rec.id, f }, p);
@@ -478,8 +657,8 @@ export function alternativas(menu, d, c, idx, nut = {}, objetivo = null) {
 }
 // Cambia el plato por la primera alternativa que no esté en `saltar` (las ya vistas, para ir rotando).
 // Devuelve { menu (nuevo, sin tocar el de entrada), plato } o null si no hay ninguna.
-export function cambiarPlato(menu, d, c, idx, nut = {}, objetivo = null, { saltar = [] } = {}) {
-  const alt = alternativas(menu, d, c, idx, nut, objetivo).filter(x => !saltar.includes(x.r));
+export function cambiarPlato(menu, d, c, idx, fuente = {}, { saltar = [] } = {}) {
+  const alt = alternativas(menu, d, c, idx, fuente).filter(x => !saltar.includes(x.r));
   if (!alt.length) return null;
   const nuevo = JSON.parse(JSON.stringify(menu));
   nuevo.dias[d][c].platos[idx] = { r: alt[0].r, f: alt[0].f };
@@ -513,8 +692,8 @@ export function cantidadCompra(id, g) {
   const total = Math.max(tam, Math.ceil(g / tam) * tam);
   return { n: total, unidad: 'g', texto: `${a.n}: ${kg(total)}` };
 }
-export function listaCompra(menu, nut = {}, { dias = [0, 1, 2, 3, 4, 5, 6], objetivo = null } = {}) {
-  const p = preferencias(nut, objetivo);
+export function listaCompra(menu, fuente = {}, { dias = [0, 1, 2, 3, 4, 5, 6] } = {}) {
+  const p = preferencias(fuente, menu);
   const suma = new Map();
   for (const d of dias) {
     const dia = menu.dias[d];
@@ -530,51 +709,64 @@ export function listaCompra(menu, nut = {}, { dias = [0, 1, 2, 3, 4, 5, 6], obje
     const a = ALIMENTOS[id];
     if (!a || g <= 0 || id === 'agua') continue;
     const sec = a.compra.tipo === 'bas' ? 'basicos' : a.sec;
-    porId[sec].items.push({ id, nombre: a.n, gramos: Math.round(g), ...cantidadCompra(id, g) });
+    porId[sec].items.push({ id, nombre: a.n, gramos: Math.round(g), ...cantidadCompra(id, g), ...(a.revisar ? { revisar: true } : {}) });
   }
   for (const s of secciones) s.items.sort((x, y) => x.nombre.localeCompare(y.nombre, 'es'));
   return { secciones: secciones.filter(s => s.items.length) };
 }
 
 // ── Detalle de un plato para las pantallas ──
-export function detallePlato(x, nut = {}, objetivo = null) {
-  const p = preferencias(nut, objetivo);
+// `fuente`: el estado (S) o S.nutricion; `menu`: el menú del que sale el plato (lleva la marca `seg`).
+export function detallePlato(x, fuente = {}, menu = null) {
+  const p = preferencias(fuente, menu);
   const pl = plato(x, p);
   if (!pl) return null;
   return {
-    id: pl.receta.id, nombre: pl.receta.n, tiempo: pl.receta.t, dificultad: pl.receta.dif, pasos: pl.receta.pasos,
+    id: pl.receta.id, nombre: pl.receta.n, tiempo: pl.receta.t, dificultad: pl.receta.dif, pasos: [...pl.receta.pasos],
     ingredientes: pl.i.map(([id, g]) => ({ id, nombre: ALIMENTOS[id].n, gramos: g, basico: ALIMENTOS[id].compra.tipo === 'bas' })),
     cambios: pl.cambios.map(c => ({ de: ALIMENTOS[c.de].n, a: c.a ? ALIMENTOS[c.a].n : null })),
-    macros: pl.macros,
+    notas: [...pl.notas],
+    macros: { ...pl.macros },
   };
 }
 
 // ── Ajustar las raciones a un objetivo nuevo sin cambiar los platos (pantallas: «Ajustar las raciones») ──
 // Mismas recetas en los mismos huecos (también las cambiadas a mano): escala los factores a la energía nueva y afina
-// cada día como al montarlo (C-NUT-MENU-4), pudiendo quitar, subir o añadir complementos; la bebida del desayuno y la
-// fruta de postre se quedan. Devuelve { menu (nuevo, sin tocar el de entrada), fuera: días que no cuadran }.
-export function ajustarRaciones(menu, nut = {}, objetivo = null) {
+// cada día como al montarlo (C-NUT-MENU-4), pudiendo quitar, subir o añadir complementos sin romper las frecuencias
+// de huevo y procesada; la bebida del desayuno y la fruta de postre se quedan. Los avisos se recalculan.
+// `fuente`: el estado (S) o S.nutricion. Devuelve { menu (nuevo, sin tocar el de entrada), fuera: días que no cuadran }.
+export function ajustarRaciones(menu, fuente = {}, objetivo = null) {
   if (!objetivo || !objetivo.ok) throw new Error('Faltan datos para calcular el objetivo del día');
-  const p = preferencias(nut, objetivo);
+  const p = preferencias(fuente, menu, objetivo);
   const compl = complementosVale(p).filter(k => ['energia', 'proteina', 'fruta'].includes(k.tipo));
   const comidas = menu.comidas;
+  const maxProcesada = p.hipertension ? PROCESADA_HIPERTENSION : FRECUENCIA.procesada[1];
   const escala = menu.objetivo && menu.objetivo.kcal > 0 ? objetivo.kcal / menu.objetivo.kcal : 1;
   const fijo = (c, id) => (c === 'desayuno' && id === 'cafe-con-leche') || (c === 'comida' && id === 'fruta-postre');
-  const conHuevo = dd => Object.values(dd).some(cm => cm.platos.some(x => { const pl = plato(x, p); return pl && pl.i.some(([id]) => id === 'huevo'); }) || cm.extras.some(x => x.c === 'huevo-duro'));
-  const dias = menu.dias.map(d => {
-    const dia = clonarDia(d);
+  const clonar = d => Object.fromEntries(comidas.map(c => [c, { platos: ((d[c] || {}).platos || []).map(x => ({ ...x })), extras: ((d[c] || {}).extras || []).map(x => ({ ...x })) }]));
+  const dias = menu.dias.map(clonar);
+  const semana = () => dias.map(d => cuentaDia(d, p));
+  for (let i = 0; i < 7; i++) {
+    const dia = dias[i];
     for (const c of comidas) {
-      if (!dia[c]) dia[c] = { platos: [], extras: [] };
       dia[c].platos.forEach(x => { x.f = acotarFactor(x.f * escala); });
       dia[c].extras.forEach(x => { if (!fijo(c, x.c)) x.añadido = true; });
     }
-    return limpiarMarcas(afinar(dia, comidas, p, objetivo, compl, conHuevo));
-  });
-  const fuera = dias.filter(dd => { const v = desvio(resumenDia(dd, p), objetivo); return Math.abs(v.k) > 0.1 || Math.abs(v.p) > 0.15; }).length;
-  const avisos = (menu.avisos || []).filter(t => !/lejos de tu objetivo/.test(t));
-  if (fuera) avisos.unshift(`Con tus preferencias y alergias, ${fuera === 1 ? 'un día se queda' : fuera + ' días se quedan'} lejos de tu objetivo de energía o de proteína: tómalo como orientación y, si puedes, consúltalo con un dietista-nutricionista.`);
-  const nuevo = { ...menu, objetivo: { kcal: objetivo.kcal, proteina: objetivo.proteina, grasa: objetivo.grasa, hidratos: objetivo.hidratos }, dias };
+    // Huevo y procesada del resto de la semana (los días ya ajustados y los que faltan), para no pasarse.
+    const resto = semana().filter((_, j) => j !== i).reduce((s, x) => ({ huevo: s.huevo + x.huevo, procesada: s.procesada + x.procesada }), { huevo: 0, procesada: 0 });
+    const puede = (dd, id) => {
+      const hoy = cuentaDia(dd, p);
+      if (id === 'huevo-duro') return hoy.huevo === 0 && resto.huevo < FRECUENCIA.huevo[1];
+      if (id === 'pavo-lonchas') return resto.procesada + hoy.procesada < maxProcesada;
+      return true;
+    };
+    dias[i] = limpiarMarcas(afinar(dia, comidas, p, objetivo, compl, puede));
+  }
+  const nuevo = { ...menu, objetivo: { kcal: objetivo.kcal, proteina: objetivo.proteina, grasa: objetivo.grasa, hidratos: objetivo.hidratos }, seg: p.cuidados, dias };
   delete nuevo.avisos;
+  const usadas = new Map();
+  for (const d of dias) for (const cm of Object.values(d)) for (const x of cm.platos) usadas.set(x.r, (usadas.get(x.r) || 0) + 1);
+  const avisos = avisosDe(nuevo, p, objetivo, usadas, candidatas(p));
   if (avisos.length) nuevo.avisos = avisos;
-  return { menu: nuevo, fuera };
+  return { menu: nuevo, fuera: dias.filter(d => !dentro(resumenDia(d, p), objetivo)).length };
 }

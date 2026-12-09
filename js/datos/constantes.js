@@ -48,3 +48,11 @@ export const GUSTOS = {
   nogusta: { nombre: 'No me gusta', icono: '👎' },
   gusta: { nombre: 'Me gusta', icono: '👍' },
 };
+
+// Los 14 alérgenos de declaración obligatoria en la UE (Reglamento 1169/2011, anexo II). Los usan el recetario
+// (js/datos/alimentos.js) y el normalizador de las preferencias (js/areas/nutricion/forma.js).
+export const ALERGENOS = {
+  gluten: 'Gluten', crustaceos: 'Crustáceos', huevo: 'Huevo', pescado: 'Pescado', cacahuete: 'Cacahuete', soja: 'Soja',
+  lacteos: 'Leche y lácteos', 'frutos-cascara': 'Frutos de cáscara', apio: 'Apio', mostaza: 'Mostaza', sesamo: 'Sésamo',
+  sulfitos: 'Sulfitos', altramuces: 'Altramuces', moluscos: 'Moluscos',
+};
