@@ -188,9 +188,10 @@ test('«Otro menú» con la IA: otra vuelta para los dos, la IA elige solo entre
   assert.ok(c.length > 20);
   for (const x of c) assert.ok(R.adaptarReceta(R.receta(x.id), SUS_PREFS), `${x.id} le llegó a la IA y la pareja no puede comerlo`);
   // Lo publicado: la vuelta nueva y la elección de la IA (en códigos), que el otro móvil adopta tal cual.
-  await JM.sincronizar();
-  const mio = (await loMio()).menu;
-  assert.equal(mio.vuelta, 1);
+  // (con la máquina cargada, una sincronización que ya iba en marcha puede llevar aún lo de antes: se repite)
+  let mio = null;
+  for (let i = 0; i < 20 && !(mio && mio.vuelta === '0001' && mio.ia); i++) { await JM.sincronizar(); mio = (await loMio()).menu; if (mio.vuelta !== '0001') await new Promise(r => setTimeout(r, 50)); }
+  assert.equal(mio.vuelta, '0001');
   assert.ok(mio.ia && mio.ia.p.length === 7);
   const desdeElOtro = C.resolverComun(suPublicacion(), mio, SEMANA, NJ.semillaPareja(JM.leerJuntos()));
   assert.equal(desdeElOtro.comun.fuente, 'ia');
@@ -276,6 +277,36 @@ test('B5: lo publicado mira los cambios de la pareja, la clave lleva el recetari
   // …se hace justo después.
   await esperar(() => guardado().res.k !== antes.res.k && guardado().pub.k !== antes.pub.k, { que: 'el cálculo aplazado' });
   a.estado.cambiar(X => { X.nutricion.alergias = []; }, 'nutricion');
+});
+
+test('B-c: la clave de lo guardado cambia con la versión de la app y con los sustitutos (otra versión no reutiliza nada)', async () => {
+  const { SUSTITUTOS } = await import(modulo('js/datos/alimentos.js'));
+  await escribeLaPareja();
+  await JM.sincronizar();
+  await esperar(() => menu().juntos && guardado().res, { max: 8000, que: 'el menú común' });
+  const k1 = NJ.claveRecetario(), res1 = guardado().res.k, pub1 = guardado().pub.k;
+  const meta = a.doc.querySelector('meta[name="pipos-version"]');
+  assert.ok(meta && meta.content);
+  const antes = meta.content;
+  meta.content = antes + '-nueva';
+  const k2 = NJ.claveRecetario();
+  assert.notEqual(k2, k1, 'otra versión de la app, otra clave');
+  // Lo guardado con la clave vieja no se reutiliza: se vuelve a calcular y se guarda con la nueva.
+  NJ.comunDeseado(S(), SEMANA);
+  assert.notEqual(guardado().res.k, res1);
+  assert.notEqual(guardado().pub.k, pub1);
+  // Tocar los sustitutos también la cambia.
+  SUSTITUTOS['alimento-de-prueba'] = [null];
+  NJ.olvidarDatosRecetario();
+  const k3 = NJ.claveRecetario();
+  delete SUSTITUTOS['alimento-de-prueba'];
+  NJ.olvidarDatosRecetario();
+  assert.notEqual(k3, k2);
+  assert.equal(NJ.claveRecetario(), k2);
+  meta.content = antes;
+  assert.equal(NJ.claveRecetario(), k1);
+  NJ.comunDeseado(S(), SEMANA);
+  assert.equal(guardado().pub.k, pub1, 'con la versión de antes, la misma clave');
 });
 
 test('dejar de entrenar juntos: sin línea ni interruptor, y el menú propio', async () => {

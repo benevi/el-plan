@@ -667,7 +667,7 @@ function vistaAjustes(S, c) {
         : '<p class="ayuda">Valora los platos en su receta (me gusta, no me gusta, no lo quiero) y el menú lo tendrá en cuenta.</p>'}</section>
     <section class="tarjeta comida-sec" aria-labelledby="n-menu-t"><h2 id="n-menu-t">Menú de la semana</h2>
       ${menuJuntosPosible(S) ? `${casilla('comida.juntos', 'menu', !menuJuntosApagado(), 'Menú compartido con tu pareja', 'aria-describedby="n-juntos-ayuda"')}
-      <p class="ayuda" id="n-juntos-ayuda">La comida y la cena, los mismos platos para los dos (solo con lo que os vale a los dos), y cada uno con sus raciones. El desayuno y la merienda son de cada uno. Se comparte, cifrado, qué recetas te valen y qué ingredientes cambias: tu pareja podría deducir alguna alergia, tu dieta o si una receta se adapta por embarazo o por tensión. Ningún dato de salud ni cifras.</p>` : ''}
+      <p class="ayuda" id="n-juntos-ayuda">La comida y la cena, los mismos platos para los dos (solo con lo que os vale a los dos), y cada uno con sus raciones. El desayuno y la merienda son de cada uno. Se comparte, cifrado, qué recetas te valen y qué ingredientes cambias: tu pareja podría deducir alguna alergia o intolerancia, tu dieta o si una receta se adapta por embarazo, lactancia o tensión alta. No se envía ningún dato de salud ni cifras.</p>` : ''}
       <p class="ayuda">Cambia todos los platos de esta semana por otros, con las mismas reglas.</p>
       <button type="button" class="boton boton--secundario boton--ancho" data-act="comida.otroMenu">Otro menú para esta semana</button>
       <p class="ayuda">Si la desactivas, Comida deja de preparar menús y Hoy deja de enseñarlos. Lo que has elegido se guarda.</p>

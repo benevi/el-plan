@@ -90,12 +90,12 @@ test('C-NUT-JUNTOS-2: nada de salud ni cifras, cada campo a un largo fijo y form
     assert.deepEqual(Object.keys(p).sort(), ['ad', 'gu', 'h', 'ia', 'ids', 'no', 'semana', 'v', 'vuelta']);
     assert.match(p.ids, /^[0-9a-z]*-*$/);
     assert.doesNotMatch(JSON.stringify(p), /renal|tca|kcal|prote|peso|embaraz|tension|alerg|gluten|lacteo|vegan|vegetar/i);
-    largos.add([p.ids.length, p.ad.length, p.gu.length, p.h.length, JSON.stringify(p.no).length, JSON.stringify(p.ia).length].join(','));
+    largos.add([p.ids.length, p.ad.length, p.gu.length, p.h.length, p.vuelta.length, JSON.stringify(p.no).length, JSON.stringify(p.ia).length].join(','));
   }
   // B3: los rechazos y la elección de la IA, también a un largo fijo: con o sin ellos, el mismo tamaño.
   const pl0 = C.eleccionReglas(C.idsPublicables(prefsDe(PERFILES.hombre)), SEMANA, 1);
   const tam = x => JSON.stringify(C.publicacion({ semana: SEMANA, ids: [], ...x })).length;
-  assert.equal(new Set([tam({}), tam({ no: ['abc'] }), tam({ no: Array(15).fill('zzzzzzzzzzzzz') }), tam({ ia: { base: 'abcdefghijklm', platos: pl0 } }), tam({ no: ['q'], ia: { base: 'b', platos: pl0 } })]).size, 1);
+  assert.equal(new Set([tam({}), tam({ vuelta: 999 }), tam({ no: ['abc'] }), tam({ no: Array(15).fill('zzzzzzzzzzzzz') }), tam({ ia: { base: 'abcdefghijklm', platos: pl0 } }), tam({ no: ['q'], ia: { base: 'b', platos: pl0 } })]).size, 1);
   // Y se leen igual que sin relleno.
   const ida = C.normalizarMenuJuntos(C.publicacion({ semana: SEMANA, ids: [], no: ['abc', 'de'], ia: { base: 'b1', platos: pl0 } }));
   assert.deepEqual(ida.no, ['abc', 'de']);
@@ -114,7 +114,11 @@ test('C-NUT-JUNTOS-2: nada de salud ni cifras, cada campo a un largo fijo y form
   assert.deepEqual(n, { v: 2, semana: SEMANA, ids: RECETAS.some(r => r.id === 'lentejas-estofadas') ? ['lentejas-estofadas'] : [], ad: {}, gu: [], vuelta: 0, no: ['ok1'], h: '' });
   // B5: una vuelta enorme se queda en el tope, no vuelve a 0.
   assert.equal(C.normalizarMenuJuntos({ v: 2, semana: SEMANA, ids: '', ad, vuelta: 5000 }).vuelta, C.MAX_VUELTA);
-  assert.equal(C.publicacion({ semana: SEMANA, ids: [], vuelta: 5000 }).vuelta, C.MAX_VUELTA);
+  assert.equal(C.publicacion({ semana: SEMANA, ids: [], vuelta: 5000 }).vuelta, String(C.MAX_VUELTA));
+  // B-d: la vuelta, a 4 cifras, y se lee igual.
+  assert.equal(C.publicacion({ semana: SEMANA, ids: [], vuelta: 7 }).vuelta, '0007');
+  assert.equal(C.normalizarMenuJuntos(C.publicacion({ semana: SEMANA, ids: [], vuelta: 7 })).vuelta, 7);
+  assert.equal(C.normalizarMenuJuntos({ v: 2, semana: SEMANA, ids: '', ad, vuelta: '12x' }).vuelta, 0);
   // B7: los platos de una elección de la IA con un código desconocido no se aceptan (ni la elección entera).
   const pl = C.eleccionReglas(C.idsPublicables(prefsDe(PERFILES.hombre)), SEMANA, 1);
   const bien = C.empaquetarPlatos(pl);
@@ -249,6 +253,45 @@ test('C-NUT-JUNTOS-5 (M3): con riñón, los límites duros nunca quedan peor con
     }
   }
   assert.ok(aceptados > 0);
+});
+
+test('C-NUT-JUNTOS-5 (M3): la referencia de los límites duros es su menú propio, sin la intersección', () => {
+  // Con riñón y una intersección de solo 14 platos muy proteicos, hasta el menú de reglas con esos platos pasa del
+  // techo de proteína algún día: comparado con su menú propio (que no pasa), es peor y se rechaza.
+  const RTV = { d: { sexo: 'm', peso: 48, altura: 151, edad: 26, dias: 3, objetivos: ['salud'], nivel: 1, renal: true, tca: true }, n: { renal: true, tca: true, dieta: 'vegetariana', comidas: 5 } };
+  const p0 = prefsDe(RTV);
+  const prot = id => { const pl = R.plato({ r: id, f: 1 }, p0); return pl ? pl.macros.p / Math.max(1, pl.macros.kcal) : 0; };
+  const sub = [...C.idsPublicables(p0)].sort((a, b) => prot(b) - prot(a) || (a < b ? -1 : 1)).slice(0, 14);
+  const cx = ctxDe(RTV, sub);
+  const conLosDos = M.montarSemana(cx);
+  assert.ok(C.excesoDuro(conLosDos, cx).p > 0, 'el caso tiene que pasar del techo con la intersección');
+  assert.deepEqual(C.excesoDuro(M.montarSemana(ctxDe(RTV)), ctxDe(RTV)), { dias: 0, k: 0, p: 0 });
+  assert.equal(C.peorEnLimitesDuros(conLosDos, cx), true);
+  // El propio, memorizado por contexto (B-e): el mismo resultado, sin rehacerlo.
+  assert.equal(C.excesoPropio(cx), C.excesoPropio({ ...cx }));
+});
+
+test('C-NUT-JUNTOS-5 (M3): con relación difícil con la comida, un día por debajo del suelo de energía es peor', () => {
+  // TCA: el suelo de energía es el objetivo (C-NUT-SEG-8). Su menú propio no baja de él ningún día. Un día un poco por
+  // debajo (menos que el margen con que se cuentan los días fuera) ya es peor: lo decide el suelo, no la cuenta de días.
+  const x = PERFILES.tca, ctx = ctxDe(x), p = M.prefsDeCtx(ctx);
+  assert.equal(M.limitesDuros(ctx.objetivo).sueloK, 0);
+  const suyo = M.montarSemana(ctx);
+  assert.equal(C.peorEnLimitesDuros(suyo, ctx), false);
+  // Las raciones van de 0,05 en 0,05: se busca bajar un plato de un día lo justo.
+  let m = null;
+  busca: for (let d = 0; d < 7; d++) for (const [c, cm] of Object.entries(suyo.dias[d])) for (let i = 0; i < cm.platos.length; i++) for (let paso = 1; paso <= 12; paso++) {
+    const prueba = structuredClone(suyo);
+    prueba.dias[d][c].platos[i].f = Math.round((cm.platos[i].f - 0.05 * paso) * 100) / 100;
+    const kd = M.desvio(M.resumenDia(prueba.dias[d], p), ctx.objetivo).k;
+    if (kd < -0.005) break;
+    if (kd < -0.001) { m = prueba; break busca; }
+  }
+  assert.ok(m, 'hay un plato que deja el día justo por debajo del suelo');
+  const e = C.excesoDuro(m, ctx);
+  assert.equal(e.dias, 0, 'no cuenta como día fuera');
+  assert.ok(e.k > 0);
+  assert.equal(C.peorEnLimitesDuros(m, ctx), true);
 });
 
 test('C-NUT-JUNTOS-5: si un plato común no pasa el validador de alguien, lo rechaza y nunca se le sirve', () => {

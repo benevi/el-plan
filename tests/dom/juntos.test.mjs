@@ -37,7 +37,7 @@ test('sin emparejar: ni una llamada a /api/juntos y la tarjeta explica qué se c
   a.clic('[data-act="perfil.grupo"][data-v="entreno"]'); await a.tic();
   const t = $('[data-juntos]');
   assert.ok(t);
-  assert.match(t.textContent, /Solo se comparten los días y los lugares y, si usáis Comida, qué recetas le valen a cada uno para la comida y la cena y qué ingredientes cambia \(de ahí se podría deducir alguna alergia, la dieta o si algo se adapta por embarazo o por tensión\), todo cifrado; ningún dato de salud, pesos ni sesiones/);
+  assert.match(t.textContent, /Solo se comparten los días y los lugares y, si usáis Comida, qué recetas le valen a cada uno para la comida y la cena y qué ingredientes cambia \(de ahí se podría deducir alguna alergia o intolerancia, la dieta o si una receta se adapta por embarazo, lactancia o tensión alta\), todo cifrado; ningún dato de salud, pesos ni sesiones/);
   assert.ok(t.querySelector('[data-act="perfil.juntosCrear"]') && t.querySelector('#p-juntos-codigo'));
   assert.equal(llamadas.length, 0);
 });

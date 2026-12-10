@@ -14,7 +14,6 @@ import { emparejado, leerJuntos, sincronizar, anexoJuntos, escucharJuntos } from
 import { huella } from '../../reglas/juntos.js';
 import { RECETAS } from '../../datos/recetas.js';
 import { ALIMENTOS, SUSTITUTOS } from '../../datos/alimentos.js';
-import { versionApp } from '../../nucleo/version.js';
 import { preferencias } from './motor.js';
 import { contextoMenu } from './ia.js';
 import {
@@ -25,7 +24,7 @@ import {
 export const CLAVE_MENU_JUNTOS = 'pipos4-juntos-menu';
 // Lo que Perfil › Entrenar juntos dice que se comparte además (C-JUNTOS-10); vive aquí porque habla de comida.
 // Con lo que se puede deducir de ello (C-NUT-JUNTOS-2; texto pendiente del visto bueno de Víctor).
-export const QUE_COMPARTE_MENU = ' y, si usáis Comida, qué recetas le valen a cada uno para la comida y la cena y qué ingredientes cambia (de ahí se podría deducir alguna alergia, la dieta o si algo se adapta por embarazo o por tensión)';
+export const QUE_COMPARTE_MENU = ' y, si usáis Comida, qué recetas le valen a cada uno para la comida y la cena y qué ingredientes cambia (de ahí se podría deducir alguna alergia o intolerancia, la dieta o si una receta se adapta por embarazo, lactancia o tensión alta)';
 const leer = () => { try { const x = JSON.parse(globalThis.localStorage.getItem(CLAVE_MENU_JUNTOS) || 'null'); return x && typeof x === 'object' && x.v === 1 ? x : { v: 1 }; } catch { return { v: 1 }; } };
 const escribir = x => { try { globalThis.localStorage.setItem(CLAVE_MENU_JUNTOS, JSON.stringify({ ...x, v: 1 })); } catch { /* sin espacio */ } };
 const oyentes = new Set();
@@ -49,10 +48,13 @@ export function apagarMenuJuntos(apagado) { tocar(x => { if (apagado) x.apagado 
 // Lo que publicó la pareja (normalizado), si es de este emparejamiento.
 function suyoDe(x = leer(), J = leerJuntos()) { return x.par === parDe(J) && x.suyo ? normalizarMenuJuntos(x.suyo.doc) : null; }
 // El recetario con que se calculó algo guardado: otra versión de la app no reutiliza cálculos viejos.
-let huellaRecetario = '';
-// B1: con la versión de la app (cambia con cualquier archivo, también el motor) y los alimentos y sus sustitutos.
-const recetario = () => huellaRecetario || (huellaRecetario = huella([VERSION_MENU_JUNTOS, versionApp() || '', RECETAS.map(r => [r.id, r.c, r.i]), ALIMENTOS, SUSTITUTOS]));
+// B1: con la versión de la app (la meta pipos-version: cambia con cualquier archivo, también el motor) y las recetas,
+// los alimentos y sus sustitutos. Lo pesado (los datos) se calcula una vez; la versión se lee cada vez.
+let huellaDatos = '';
+const versionPagina = () => { const m = globalThis.document && globalThis.document.querySelector('meta[name="pipos-version"]'); return (m && m.content) || ''; };
+const recetario = () => huella([VERSION_MENU_JUNTOS, versionPagina(), huellaDatos || (huellaDatos = huella([RECETAS.map(r => [r.id, r.c, r.i]), ALIMENTOS, SUSTITUTOS]))]);
 export const claveRecetario = () => recetario(); // para las pruebas
+export const olvidarDatosRecetario = () => { huellaDatos = ''; }; // para las pruebas (los datos no cambian en marcha)
 
 // ── Lo que publica este móvil (C-NUT-JUNTOS-2) ──
 // Solo sus candidatas de comida y cena que le valen también en la versión para los dos (en códigos), sus cambios de

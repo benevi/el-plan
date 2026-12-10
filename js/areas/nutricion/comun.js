@@ -170,6 +170,12 @@ export function idsPublicables(p, adPareja = null) {
 // { v: 2, semana, ids: 'códigos', ad: 'pares de códigos', gu: 'códigos', vuelta, no: [huellas rechazadas], h: huella
 //   del menú común que sirve, ia?: { base, p: [7 × 'códigos|códigos'] } }. null si no vale (o es de otra versión).
 export const MAX_VUELTA = 1000;
+// La vuelta va con 4 cifras (B-d: largo fijo): '0007'. Se lee con parseInt (un número suelto también vale).
+const LARGO_VUELTA = 4;
+function leerVuelta(t) {
+  const n = typeof t === 'string' && /^\d{1,4}$/.test(t) ? parseInt(t, 10) : Number.isInteger(t) ? t : 0;
+  return n >= 0 ? Math.min(n, MAX_VUELTA) : 0;
+}
 export function normalizarMenuJuntos(x) {
   if (!x || typeof x !== 'object' || Array.isArray(x) || x.v !== VERSION_MENU_JUNTOS || typeof x.semana !== 'string' || !SEMANA.test(x.semana)) return null;
   const ad = desempaquetarAd(x.ad);
@@ -177,7 +183,7 @@ export function normalizarMenuJuntos(x) {
   const h = sinRelleno(x.h);
   const out = {
     v: VERSION_MENU_JUNTOS, semana: x.semana, ids: desempaquetar(x.ids), ad, gu: desempaquetar(x.gu, MAX_GU),
-    vuelta: Number.isInteger(x.vuelta) && x.vuelta >= 0 ? Math.min(x.vuelta, MAX_VUELTA) : 0,
+    vuelta: leerVuelta(x.vuelta),
     no: [...new Set((Array.isArray(x.no) ? x.no : []).map(sinRelleno).filter(h => typeof h === 'string' && /^[0-9a-z]{1,16}$/.test(h)))].slice(0, MAX_NO),
     h: typeof h === 'string' && /^[0-9a-z]{1,16}$/.test(h) ? h : '',
   };
@@ -196,7 +202,7 @@ const rellenarNo = no => { const l = no.slice(-MAX_NO).map(h => rellenar(h, LARG
 export function publicacion({ semana, ids, ad = {}, gu = [], vuelta = 0, no = [], h = '', ia = null }) {
   return {
     v: VERSION_MENU_JUNTOS, semana, ids: rellenar(empaquetar(ids), LARGO_IDS), ad: rellenar(empaquetarAd(ad), LARGO_AD),
-    gu: rellenar(empaquetar(gu).slice(0, LARGO_GU), LARGO_GU), vuelta: Math.min(vuelta, MAX_VUELTA), no: rellenarNo(no), h: rellenar(h || '', LARGO_H),
+    gu: rellenar(empaquetar(gu).slice(0, LARGO_GU), LARGO_GU), vuelta: String(Math.min(Math.max(0, vuelta | 0), MAX_VUELTA)).padStart(LARGO_VUELTA, '0'), no: rellenarNo(no), h: rellenar(h || '', LARGO_H),
     ia: ia ? { base: rellenar(ia.base, LARGO_H), p: empaquetarPlatos(ia.platos).map(d => rellenar(d, LARGO_DIA)) } : { base: rellenar('', LARGO_H), p: Array(7).fill(rellenar('', LARGO_DIA)) },
   };
 }
@@ -411,11 +417,21 @@ export function excesoDuro(menu, ctx, p = prefsDeCtx(ctx)) {
   }
   return out;
 }
+// B-e: el exceso del menú propio, memorizado por contexto (no se rehace en cada intento con otros platos comunes).
+const memoPropio = new Map();
+export function excesoPropio(ctx) {
+  const { comunes: _c, adJuntos: _a, ...propio } = ctx;
+  const k = JSON.stringify(propio);
+  if (memoPropio.has(k)) return memoPropio.get(k);
+  const v = excesoDuro(montarSemana(propio), propio);
+  if (memoPropio.size > 20) memoPropio.clear();
+  memoPropio.set(k, v);
+  return v;
+}
 export function peorEnLimitesDuros(menu, ctx) {
   const { sueloK, techoP } = limitesDuros(ctx.objetivo);
   if (sueloK === -Infinity && techoP === Infinity) return false;
-  const { comunes: _c, adJuntos: _a, ...propio } = ctx;
-  const a = excesoDuro(menu, ctx), b = excesoDuro(montarSemana(propio), propio);
+  const a = excesoDuro(menu, ctx), b = excesoPropio(ctx);
   return a.dias > b.dias || a.k > b.k + H || a.p > b.p + H;
 }
 // Los platos de comida y cena de un menú (para publicar la elección de la IA).
