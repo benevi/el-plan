@@ -102,6 +102,25 @@ test('check-in de un día común con barra libre: «Hoy voy con mi pareja», mar
   a.clic('.hoja [data-cerrar-hoja]'); await a.tic();
 });
 
+test('el móvil de la pareja cambia: aviso discreto en Hoy y en Perfil, «Entendido» lo cierra y no vuelve', async () => {
+  const yo = await JM.credenciales(JM.leerJuntos());
+  for (const k of [...blob.blobs.keys()]) if (k.includes(`juntos/${yo.pareja}/`) && !k.endsWith(`${yo.quien}.json`)) blob.blobs.delete(k);
+  const cred = await JM.credenciales({ k: await JM.derivar(codigo), id: JM.idNuevo() });
+  const suya = { v: 1, semana: '2026-W50', dias: [1, 3, 5, 6], lugares: { 1: ['gym', 'piscina'], 3: ['gym', 'piscina'], 5: ['gym', 'piscina'], 6: ['gym'] }, piscina: 1, fijos: {}, quien: cred.quien };
+  await porLaFuncion('/api/juntos', { method: 'POST', headers: { 'content-type': 'application/json', 'x-app-code': 'secreto' }, body: JSON.stringify({ accion: 'escribir', pareja: cred.pareja, quien: cred.quien, d: await JM.cifrar(cred.clave, suya, JM.aadDe(cred.pareja, cred.quien)) }) });
+  assert.equal((await JM.sincronizar()).estado, 'ok');
+  await a.ir('perfil'); await a.tic();
+  assert.match($('[data-juntos] [data-juntos-cambio]').textContent, /El móvil de tu pareja ha cambiado; si no ha sido ella o él, crea un código nuevo\./);
+  await a.ir('hoy'); await a.tic();
+  assert.ok($('[data-juntos-cambio]'));
+  a.clic('[data-act="entrenador.juntosCambioVisto"]'); await a.tic();
+  assert.equal($('[data-juntos-cambio]'), null);
+  await JM.sincronizar();
+  await a.ir('hoy'); await a.tic();
+  assert.equal($('[data-juntos-cambio]'), null, 'no vuelve por el mismo cambio');
+  assert.ok(!a.pantallaRota());
+});
+
 test('dejar de entrenar juntos: pide confirmación, borra lo suyo del servidor y quita las marcas', async () => {
   await a.ir('perfil'); await a.tic();
   a.clic('[data-act="perfil.juntosSalir"]'); await a.tic();

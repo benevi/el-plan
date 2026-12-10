@@ -33,6 +33,7 @@ ponerRed(true, async (url, init) => {
 
 // Un móvil: su pipos4 y su localStorage (donde vive 'pipos4-juntos').
 function movil(dueño, perfil) {
+  est.guardarYa(); // lo pendiente del móvil de antes, a su almacén
   const pipos = new AlmacenMemoria(), local = new AlmacenMemoria();
   est.usarAlmacen(pipos); const S = est.cargar();
   S.dueño = dueño; S.ajustes.codigo = 'secreto';
@@ -221,9 +222,10 @@ test('BAJA 7: el freno del servidor (429) se dice como tal', async () => {
 });
 
 test('BAJA 4: el mismo dueño en los dos móviles no choca: cada móvil tiene su identificador', async () => {
-  const a = new AlmacenMemoria(), b = new AlmacenMemoria();
-  globalThis.localStorage = a; await JM.emparejar(CODIGO);
-  globalThis.localStorage = b; await JM.emparejar(CODIGO);
+  // Dos móviles (cada uno con su pipos4 y su localStorage) del mismo dueño.
+  const ma = movil('victor', {}); usar(ma); await JM.emparejar(CODIGO);
+  const mb = movil('victor', {}); usar(mb); await JM.emparejar(CODIGO);
+  const a = ma.local, b = mb.local;
   const ca = await JM.credenciales(JSON.parse(a.getItem('pipos4-juntos'))), cb = await JM.credenciales(JSON.parse(b.getItem('pipos4-juntos')));
   assert.equal(ca.pareja, cb.pareja);
   assert.notEqual(ca.quien, cb.quien);
@@ -317,4 +319,80 @@ test('BAJA 2: un borrado que acaba tarde no quita de pendientes otro apuntado mi
   assert.equal(JM.leerJuntos().borrar && JM.leerJuntos().borrar.id, otro, 'el del segundo sigue pendiente');
   assert.equal(await JM.reintentarBorrado(), true);
   assert.equal(JM.leerJuntos().borrar, undefined);
+});
+
+// ── Detalles (3.ª revisión) ──
+const NORM = await import(modulo('js/nucleo/normalizar.js'));
+
+test('detalles 3: el identificador del móvil va en pipos4 y lo conserva el normalizador (las copias antiguas, sin él, siguen valiendo)', () => {
+  const m = movil('victor', {}); usar(m);
+  const base = JSON.parse(JSON.stringify(est.estado()));
+  const con = NORM.normalizarEstado({ ...base, ajustes: { ...base.ajustes, idJuntos: 'a1'.repeat(16) } }).estado;
+  assert.equal(con.ajustes.idJuntos, 'a1'.repeat(16));
+  const sin = NORM.normalizarEstado({ ...base, ajustes: { vibrar: true, sonido: true } }).estado;
+  assert.equal('idJuntos' in sin.ajustes, false, 'una copia antigua no lo trae y no pasa nada');
+  for (const malo of ['ABC', 'g'.repeat(32), 5, null]) assert.equal('idJuntos' in NORM.normalizarEstado({ ...base, ajustes: { ...base.ajustes, idJuntos: malo } }).estado.ajustes, false);
+});
+
+test('detalles 3: restaurar una copia en un móvil reinstalado recupera su hueco; reinstalar sin copia sigue con el 409', async () => {
+  const COD = 'PQRS2345KMNP';
+  const a = movil('victor', {}); usar(a);
+  assert.ok(await JM.emparejar(COD));
+  await JM.sincronizar();
+  const idA = JM.leerJuntos().id;
+  assert.equal(est.estado().ajustes.idJuntos, idA, 'emparejar lo apunta en pipos4');
+  const b = movil('virginia', {}); usar(b);
+  assert.ok(await JM.emparejar(COD));
+  assert.equal((await JM.sincronizar()).estado, 'ok');
+  // La copia de su móvil, normalizada como al restaurarla, en un móvil reinstalado (sin 'pipos4-juntos').
+  usar(a);
+  const restaurado = NORM.normalizarEstado(JSON.parse(JSON.stringify(est.estado()))).estado;
+  const a2 = movil('victor', {}); usar(a2);
+  est.cambiar(S => { S.ajustes = { ...restaurado.ajustes, codigo: 'secreto' }; });
+  assert.equal(JM.emparejado(), false);
+  assert.ok(await JM.emparejar(COD));
+  assert.equal(JM.leerJuntos().id, idA, 'vuelve con su identificador');
+  assert.equal((await JM.sincronizar()).estado, 'ok', JM.avisoJuntos());
+  assert.ok(await enServidor(COD, idA));
+  // Sin copia: otro identificador, los dos huecos en uso → 409 con qué hacer.
+  const a3 = movil('victor', {}); usar(a3);
+  assert.ok(await JM.emparejar(COD));
+  assert.notEqual(JM.leerJuntos().id, idA);
+  assert.equal((await JM.sincronizar()).estado, 'error');
+  assert.match(JM.avisoJuntos(), /crea un código nuevo y ponlo en los dos/);
+});
+
+test('detalles 3: emparejados antes de este cambio: la primera sincronización apunta el identificador en pipos4', async () => {
+  const m = movil('virginia', {}); usar(m);
+  assert.ok(await JM.emparejar('QRSZ2345KMNP'));
+  const id = JM.leerJuntos().id;
+  est.cambiar(S => { delete S.ajustes.idJuntos; });
+  await JM.sincronizar();
+  assert.equal(est.estado().ajustes.idJuntos, id);
+});
+
+test('detalles 4: si el móvil de la pareja cambia después de verlo, se avisa una vez, se cierra y no vuelve por el mismo cambio', async () => {
+  const COD = 'VWXY2345KMNP';
+  const v = movil('victor', {}); usar(v);
+  assert.ok(await JM.emparejar(COD));
+  const c1 = await escribirComo(COD, '1'.repeat(32), DISP);
+  assert.equal((await JM.sincronizar()).estado, 'ok');
+  assert.equal(JM.avisoCambioPareja(), '', 'la primera vez que la ve no es un cambio');
+  await JM.sincronizar();
+  assert.equal(JM.avisoCambioPareja(), '');
+  // Otro móvil en el hueco de la pareja (reinstalado, u otra persona con el código).
+  blob.blobs.delete([...blob.blobs.keys()].find(k => k.endsWith(`${c1.pareja}/${c1.quien}.json`)));
+  await escribirComo(COD, '2'.repeat(32), DISP);
+  assert.equal((await JM.sincronizar()).estado, 'ok');
+  assert.equal(JM.avisoCambioPareja(), 'El móvil de tu pareja ha cambiado; si no ha sido ella o él, crea un código nuevo.');
+  JM.cerrarCambioPareja();
+  assert.equal(JM.avisoCambioPareja(), '');
+  await JM.sincronizar();
+  assert.equal(JM.avisoCambioPareja(), '', 'no se repite por el mismo cambio');
+  // Y otro cambio más sí se avisa.
+  const q2 = (await JM.credenciales({ k: await JM.derivar(COD), id: '2'.repeat(32) })).quien;
+  blob.blobs.delete([...blob.blobs.keys()].find(k => k.endsWith(`${c1.pareja}/${q2}.json`)));
+  await escribirComo(COD, '3'.repeat(32), DISP);
+  await JM.sincronizar();
+  assert.match(JM.avisoCambioPareja(), /ha cambiado/);
 });

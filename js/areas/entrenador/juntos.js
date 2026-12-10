@@ -131,6 +131,7 @@ let enCurso = null, releida = false;
 const enNavegador = () => typeof window !== 'undefined' && typeof document !== 'undefined';
 export function sincronizar(op = {}) {
   if (!emparejado()) { reintentarBorrado(); return Promise.resolve(null); }
+  apuntarId(leerJuntos().id); // emparejados antes de que el identificador fuera en pipos4
   if (enCurso) return enCurso;
   enCurso = hacerSincronizar(op).finally(() => { enCurso = null; });
   return enCurso.then(r => {
@@ -186,6 +187,9 @@ async function hacerSincronizar({ ajustar = true } = {}) {
     // Que sea de verdad el otro móvil: su huella dentro del cifrado es la de su hueco, y no es la mía.
     if (!suya || suya.quien !== doc.q || doc.q === quien) throw new Ilegible();
     const comun = semanaComun(mia, suya, semana);
+    // El móvil de la pareja ha cambiado (otro identificador en su hueco) después de haberlo visto: se avisa una
+    // vez por cambio, hasta que se cierra (C-JUNTOS-9).
+    tocar(x => { if (x.vistoPareja && x.qPareja && x.qPareja !== doc.q) x.cambioPareja = doc.q; x.qPareja = doc.q; });
     tocar(x => { x.vistoPareja = true; x.salio = false; x.viejo = false; x.error = ''; x.ultima = { semana, comun, fecha: new Date().toISOString() }; });
     const cambio = ajustar ? ajustarPlanJuntos(comun) : '';
     const otraVez = huella({ ...miDisponibilidad(estado(), leerJuntos(), semana), quien }) !== hMia && !cambio;
@@ -286,9 +290,21 @@ export async function emparejar(codigo) {
   // Con un «dejarlo» pendiente, este móvil entra con un identificador nuevo: el borrado (que puede estar en vuelo)
   // es del documento viejo y nunca borra el que se escriba ahora, aunque sea el mismo código. El borrado sigue
   // pendiente y se hace antes de escribir (si no, el hueco viejo ocuparía el sitio de este móvil).
-  const id = !J.borrar && /^[0-9a-f]{32}$/.test(J.id || '') ? J.id : idNuevo();
+  // El identificador del móvil va en pipos4 (S.ajustes.idJuntos) y viaja con las copias: al restaurar una copia
+  // (reinstalar, móvil nuevo) y volver a emparejar, el móvil recupera su hueco del servidor (C-JUNTOS-2).
+  const deCopia = idValido((estado().ajustes || {}).idJuntos), local = idValido(J.id);
+  const candidato = deCopia || local;
+  const id = candidato && !(J.borrar && J.borrar.id === candidato) ? candidato : idNuevo();
   guardarJuntos({ v: 1, codigo: c, k, id, desde: new Date().toISOString(), ...(J.borrar ? { borrar: J.borrar } : {}) });
+  apuntarId(id);
   return true;
+}
+const idValido = v => (typeof v === 'string' && /^[0-9a-f]{32}$/.test(v) ? v : '');
+// Guarda en pipos4 el identificador con el que está emparejado este móvil (solo si cambia).
+function apuntarId(id) {
+  const S = estado();
+  if (!idValido(id) || !S.ajustes || S.ajustes.idJuntos === id) return;
+  cambiar(S2 => { S2.ajustes.idJuntos = id; }, 'ajustes');
 }
 // Borra el propio documento del servidor y olvida el código; quita las marcas del plan. Si el borrado no llega
 // (sin red), queda pendiente y se reintenta al abrir la app y con red (sin él, la pareja seguiría alineada con
@@ -324,6 +340,10 @@ export function apuntarPedida(dias, lugares) {
 
 // ── Avisos para la tarjeta de la semana (una línea, nunca bloquea) ──
 const mayus = t => t.charAt(0).toUpperCase() + t.slice(1);
+// «El móvil de tu pareja ha cambiado»: aparte de avisoJuntos porque se cierra (y no vuelve por el mismo cambio).
+export const AVISO_CAMBIO = 'El móvil de tu pareja ha cambiado; si no ha sido ella o él, crea un código nuevo.';
+export const avisoCambioPareja = () => (emparejado() && leerJuntos().cambioPareja ? AVISO_CAMBIO : '');
+export function cerrarCambioPareja() { tocar(x => { delete x.cambioPareja; }); }
 export function avisoJuntos() {
   if (!emparejado()) return '';
   const J = leerJuntos(), c = comunActual(J);
