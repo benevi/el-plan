@@ -1,8 +1,9 @@
 // El menú para los dos en pantalla (jsdom, la app real, versión completa) con la función real api/juntos.js detrás
 // del fetch y el otro móvil simulado escribiendo su documento cifrado (docs/nutricion.md, C-NUT-JUNTOS-*):
 // sin emparejar no se ve nada; emparejados, la comida y la cena comunes con su marca y la línea discreta; lo que se
-// publica (sin salud ni cifras); desactivarlo y volverlo a activar; un rechazo de la pareja (cada uno con su menú) y
-// dejar de entrenar juntos.
+// publica (sin salud ni cifras); «las mismas para los dos» solo cuando el otro móvil sirve lo mismo; la versión para
+// los dos y la variante de gusto en la receta; desactivarlo y volverlo a activar; otra vuelta; un rechazo de la pareja
+// (cada uno con su menú); otra versión de la app y dejar de entrenar juntos.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { estadoBase, fijarFecha, modulo } from '../ayuda/comun.mjs';
@@ -67,8 +68,11 @@ const principales = m => m.dias.map(d => `${d.comida.platos.map(x => x.r)}|${d.c
 // La pareja (otro móvil): sin huevo ni marisco, escribe su documento cifrado con el mismo código.
 const SUS_PREFS = M.preferencias({ comidas: 4, alergias: ['huevo', 'crustaceos', 'moluscos'] }, {});
 let cred = null;
-async function escribeLaPareja(extra = {}) {
-  const menuSuyo = C.publicacion({ semana: SEMANA, ids: C.idsPublicables(SUS_PREFS), ...extra });
+// Lo que publicaría el otro móvil, ya visto lo de este (filtra sus candidatas con los cambios de este; C-NUT-JUNTOS-10).
+const misPrefs = () => M.preferencias({ ...S(), nutricion: { ...S().nutricion, menu: null } });
+const suPublicacion = (extra = {}) => C.publicacion({ semana: SEMANA, ids: C.idsPublicables(SUS_PREFS, C.adaptacionesDe(misPrefs())), ad: C.adaptacionesDe(SUS_PREFS), gu: C.variantesDe(SUS_PREFS), ...extra });
+async function escribeLaPareja(extra = {}, crudo = null) {
+  const menuSuyo = crudo || suPublicacion(extra);
   const doc = { v: 1, semana: SEMANA, dias: [1, 3, 5], lugares: { 1: ['gym'], 3: ['gym'], 5: ['gym'] }, piscina: 0, fijos: {}, quien: cred.quien, menu: menuSuyo };
   await porLaFuncion('/api/juntos', { method: 'POST', headers: { 'content-type': 'application/json', 'x-app-code': 'secreto' }, body: JSON.stringify({ accion: 'escribir', pareja: cred.pareja, quien: cred.quien, d: await JM.cifrar(cred.clave, doc, JM.aadDe(cred.pareja, cred.quien)) }) });
   return menuSuyo;
@@ -98,19 +102,43 @@ test('emparejados: la comida y la cena, las mismas que calcula el otro móvil, c
   const r = await JM.sincronizar();
   assert.equal(r.estado, 'ok');
   await esperar(() => menu().juntos, { max: 8000, que: 'el menú común' });
+  // M3: el cálculo queda guardado (no se repite en cada arranque) y la línea de Hoy no espera a nada.
+  const guardado = JSON.parse(a.w.localStorage.getItem(NJ.CLAVE_MENU_JUNTOS));
+  assert.ok(guardado.res && guardado.res.k && guardado.res.r.estado === 'ok' && guardado.pub && guardado.pub.k);
+  assert.equal(NJ.comunDeseado(S(), SEMANA, { rapido: true }).comun.huella, menu().juntos.h);
   await a.ir('comida'); await a.tic();
+  // M2: mientras el otro móvil no diga que sirve el mismo menú común, no se dice que son «las mismas».
+  assert.match($('.comida-juntos').textContent, /actualizando con el móvil de tu pareja/);
+  await escribeLaPareja({ h: 'otrocualquiera' });
+  await JM.sincronizar(); await a.tic();
+  assert.match($('.comida-juntos').textContent, /actualizando con el móvil de tu pareja/);
+  await escribeLaPareja({ h: menu().juntos.h });
+  await JM.sincronizar();
+  // Llega lo de la pareja: la línea se repinta sola.
+  await esperar(() => /las mismas para los dos, cada uno con sus raciones/.test(($('.comida-juntos') || {}).textContent || ''), { que: 'la línea de «las mismas»' });
   assert.match($('.comida-juntos').textContent, /Menú compartido con tu pareja: la comida y la cena son las mismas para los dos, cada uno con sus raciones/);
   assert.equal($$('.comida-comun').length, 2, 'la comida y la cena del día, marcadas');
   assert.match($$('.comida-comun')[0].closest('section').textContent, /Comida/);
   // Lo que ha publicado este móvil: solo sus candidatas (en códigos) y la semana; nada de salud ni cifras.
   const mio = await loMio();
-  assert.deepEqual(Object.keys(mio.menu).sort(), ['ids', 'no', 'semana', 'v', 'vuelta']);
+  assert.deepEqual(Object.keys(mio.menu).sort(), ['ad', 'gu', 'h', 'ids', 'no', 'semana', 'v', 'vuelta']);
+  assert.equal(C.normalizarMenuJuntos(mio.menu).h, menu().juntos.h, 'publica la huella del menú común que sirve');
   assert.doesNotMatch(JSON.stringify(mio), /kcal|prote|peso|altura|sexo|objetivo|salud/);
   // El otro móvil llega a los mismos platos comunes con lo que tiene (simetría), y no hay nada que no pueda comer.
   const desdeElOtro = C.resolverComun(suyo, mio.menu, SEMANA, NJ.semillaPareja(JM.leerJuntos()));
   assert.equal(desdeElOtro.estado, 'ok');
   assert.deepEqual(principales(menu()), desdeElOtro.comun.platos.map(d => `${d.comida}|${d.cena}`));
   for (const d of desdeElOtro.comun.platos) for (const id of [...d.comida, ...d.cena]) assert.ok(R.adaptarReceta(R.receta(id), SUS_PREFS), `${id} no vale para la pareja`);
+  // M4: si la pareja toma un plato común con otra variante de gusto, la receta lo dice (sin decir cuál ni por qué).
+  const comunHoy = menu().dias[2].comida.platos[0].r;
+  await escribeLaPareja({ h: menu().juntos.h, gu: [comunHoy] });
+  await JM.sincronizar(); await a.tic();
+  a.clic('[data-act="comida.receta"][data-s="2.comida.0"]'); await a.tic();
+  assert.match($('.hoja').textContent, /Tu pareja lo toma con otra variante/);
+  a.clic('[data-cerrar-hoja]'); await a.tic();
+  a.clic('[data-act="comida.receta"][data-s="2.desayuno.0"]'); await a.tic();
+  assert.doesNotMatch($('.hoja').textContent, /otra variante/, 'no en lo que no es común');
+  a.clic('[data-cerrar-hoja]'); await a.tic();
   // Cambiar un plato común a mano: se avisa de que el cambio es solo para este móvil y la marca se quita.
   a.clic('[data-act="comida.receta"][data-s="2.cena.0"]'); await a.tic();
   a.clic('[data-act="comida.alternativas"]'); await a.tic();
@@ -161,30 +189,51 @@ test('«Otro menú» con la IA: otra vuelta para los dos, la IA elige solo entre
   const mio = (await loMio()).menu;
   assert.equal(mio.vuelta, 1);
   assert.ok(mio.ia && mio.ia.p.length === 7);
-  const suyo = C.publicacion({ semana: SEMANA, ids: C.idsPublicables(SUS_PREFS) });
-  const desdeElOtro = C.resolverComun(suyo, mio, SEMANA, NJ.semillaPareja(JM.leerJuntos()));
+  const desdeElOtro = C.resolverComun(suPublicacion(), mio, SEMANA, NJ.semillaPareja(JM.leerJuntos()));
   assert.equal(desdeElOtro.comun.fuente, 'ia');
   assert.deepEqual(principales(menu()), desdeElOtro.comun.platos.map(d => `${d.comida}|${d.cena}`));
-  await a.ir('comida'); await a.tic();
-  assert.match($('.comida-juntos').textContent, /las mismas para los dos, elegidas por la IA/);
+  await escribeLaPareja({ vuelta: 1, h: menu().juntos.h });
+  await JM.sincronizar();
+  await a.ir('comida');
+  await esperar(() => /las mismas para los dos, elegidas por la IA/.test(($('.comida-juntos') || {}).textContent || ''), { que: 'la línea de la IA' });
   iaEncendida = false;
 });
 
-test('si la pareja rechaza los platos comunes (su validador no los acepta), pasan los de reglas; y si tampoco, cada uno el suyo', async () => {
-  const hIA = menu().juntos.h;
-  await escribeLaPareja({ vuelta: 1, no: [hIA] });
+test('«Otro menú» sube la vuelta por encima de la de la pareja (manda la mayor)', async () => {
+  await escribeLaPareja({ vuelta: 5 });
   await JM.sincronizar();
-  await esperar(() => menu().juntos && menu().juntos.h !== hIA && !menu().juntos.ia, { max: 8000, que: 'los platos comunes de reglas' });
-  const hReglas = menu().juntos.h;
-  await escribeLaPareja({ vuelta: 1, no: [hIA, hReglas] });
+  NJ.otraVuelta(SEMANA);
+  assert.equal(JSON.parse(a.w.localStorage.getItem(NJ.CLAVE_MENU_JUNTOS)).mio.vuelta, 6);
+  await escribeLaPareja({ vuelta: 6 });
   await JM.sincronizar();
-  await esperar(() => !menu().juntos, { max: 8000, que: 'el menú propio tras el rechazo' });
+  await esperar(() => menu().juntos && !menu().juntos.ia, { max: 8000, que: 'el menú común de la vuelta 6' });
+});
+
+test('si la pareja rechaza los platos comunes (su validador no los acepta), pasan los de reglas con otras semillas; y si tampoco, cada uno el suyo', async () => {
+  const no = [];
+  for (let i = 0; i < C.OTRAS_SEMILLAS + 3 && menu().juntos; i++) {
+    const h = menu().juntos.h;
+    no.push(h);
+    await escribeLaPareja({ vuelta: 6, no: [...no] });
+    await JM.sincronizar();
+    await esperar(() => !menu().juntos || menu().juntos.h !== h, { max: 8000, que: 'otros platos comunes o el menú propio' });
+  }
+  assert.ok(no.length >= 2, 'tras el primer rechazo hubo otra semana común');
+  await esperar(() => !menu().juntos, { max: 8000, que: 'el menú propio tras los rechazos' });
   await a.ir('comida'); await a.tic();
-  assert.match($('.comida-juntos').textContent, /no hay un menú común que encaje con los dos|no hay bastantes platos/);
+  assert.match($('.comida-juntos').textContent, /no hay un menú común que encaje con los dos/);
   assert.equal($$('.comida-comun').length, 0);
   // El menú propio sigue respetando lo suyo y Hoy enseña la comida del día.
   await a.ir('hoy'); await a.tic();
   assert.match(a.vista().textContent, /de hoy/);
+});
+
+test('si el otro móvil tiene otra versión del menú para los dos: se dice, y cada uno su menú', async () => {
+  await escribeLaPareja({}, { v: 1, semana: SEMANA, ids: '', vuelta: 0, no: [] });
+  await JM.sincronizar();
+  await esperar(() => !menu().juntos, { max: 8000, que: 'el menú propio' });
+  await a.ir('comida'); await a.tic();
+  assert.match($('.comida-juntos').textContent, /tenéis versiones distintas de la app; actualizad las dos/);
 });
 
 test('dejar de entrenar juntos: sin línea ni interruptor, y el menú propio', async () => {

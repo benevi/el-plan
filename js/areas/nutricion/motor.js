@@ -78,17 +78,34 @@ const conHuevoLista = lista => lista.some(([id]) => id === 'huevo');
 const conProcesada = lista => lista.some(([id]) => (ALIMENTOS[id] || {}).gr === 'procesada');
 
 // Preferencias del motor. `fuente`: el estado (S) o S.nutricion; `contexto`: un objetivo (cuidados) o un menú (seg).
+// C-NUT-JUNTOS-10: la versión para los dos de los platos comunes (recetario.adaptarReceta). De un menú guardado
+// (`juntos.a`, para sus platos comunes `juntos.f`) o del contexto con que se monta uno (`adJuntos: { s, r }`).
+function juntosDe(x) {
+  let s = null, r = null;
+  if (x.adJuntos && typeof x.adJuntos === 'object') ({ s, r } = x.adJuntos);
+  else if (x.juntos && typeof x.juntos === 'object' && x.juntos.a && typeof x.juntos.a === 'object' && Array.isArray(x.juntos.f)) {
+    s = x.juntos.a;
+    r = x.juntos.f.flatMap(t => String(t).split(/[|,]/)).filter(Boolean);
+  }
+  if (!s || !Array.isArray(r) || !Object.keys(s).length) return null;
+  const limpio = Object.fromEntries(Object.keys(s).sort().map(k => [k, typeof s[k] === 'string' ? s[k] : '']));
+  const ids = [...new Set(r)].sort();
+  return Object.freeze({ s: Object.freeze(limpio), r: new Set(ids), k: hash(JSON.stringify([limpio, ids])) });
+}
 export function preferencias(fuente = {}, ...contextos) {
   const esEstado = fuente && typeof fuente === 'object' && ('perfil' in fuente || 'medidas' in fuente);
   const nut = (esEstado ? fuente.nutricion : fuente) || {};
   const cuidados = new Set(esEstado ? cuidadosDe(fuente) : []);
   if (nut.lactancia === true && !esEstado) cuidados.add('embarazo'); // con el estado, cuidadosDe ya lo mira (y el sexo)
   if (nut.renal === true) cuidados.add('renal');
+  let juntos = null;
   for (const x of [nut.menu, ...contextos]) {
     if (!x || typeof x !== 'object') continue;
     for (const c of [...(Array.isArray(x.cuidados) ? x.cuidados : []), ...(Array.isArray(x.seg) ? x.seg : [])]) cuidados.add(c);
+    juntos = juntosDe(x) || juntos;
   }
   return Object.freeze({
+    ...(juntos ? { juntos } : {}),
     ...prefsNormales({ ...nut, embarazo: cuidados.has('embarazo'), hipertension: cuidados.has('hipertension'), renal: cuidados.has('renal') }),
     gustos: nut.gustos && typeof nut.gustos === 'object' ? nut.gustos : {},
     comidas: [3, 4, 5].includes(nut.comidas) ? nut.comidas : 4,
@@ -425,7 +442,7 @@ function cuentaDia(d, p) {
 export function prefsDeCtx(ctx) {
   const { menu: _viejo, ...nutSinMenu } = ctx.nutricion || {};
   if (ctx.objetivo && Array.isArray(ctx.objetivo.cuidados)) delete nutSinMenu.lactancia;
-  return preferencias(nutSinMenu, ctx.objetivo);
+  return preferencias(nutSinMenu, ctx.objetivo, ctx.adJuntos ? { adJuntos: ctx.adJuntos } : null);
 }
 export function montarSemana(ctx) {
   const obj = ctx.objetivo;

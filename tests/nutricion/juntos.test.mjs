@@ -27,12 +27,30 @@ const PERFILES = {
   vegetariana: { d: { sexo: 'm', peso: 61, altura: 167, edad: 36, dias: 3, objetivos: ['salud'], nivel: 1 }, n: { dieta: 'vegetariana' } },
   veganaSinGluten: { d: { sexo: 'm', peso: 61, altura: 167, edad: 36, dias: 3, objetivos: ['salud'], nivel: 1 }, n: { dieta: 'vegana', alergias: ['gluten'] } },
 };
-function ctxDe(x, comunes = null) {
+// r: la resolución (sus `comunes` y su versión para los dos `s`), como hace ia.contextoMenu.
+function ctxDe(x, r = null) {
   const objetivo = E.objetivosDiarios({ falta: [], ...x.d });
-  return { objetivo, nutricion: { comidas: 4, dieta: 'omnivora', alergias: [], evitar: [], gustos: {}, ...x.n }, semana: SEMANA, semilla: 0, anteriores: [], ...(comunes ? { comunes } : {}) };
+  const comunes = Array.isArray(r) ? r : r && r.comunes;
+  const s = r && !Array.isArray(r) ? r.s : null;
+  return {
+    objetivo, nutricion: { comidas: 4, dieta: 'omnivora', alergias: [], evitar: [], gustos: {}, ...x.n }, semana: SEMANA, semilla: 0, anteriores: [],
+    ...(comunes ? { comunes } : {}), ...(comunes && s && Object.keys(s).length ? { adJuntos: { s, r: comunes } } : {}),
+  };
 }
 const prefsDe = x => M.prefsDeCtx(ctxDe(x));
-const pub = (x, extra = {}) => C.publicacion({ semana: SEMANA, ids: C.idsPublicables(prefsDe(x)), ...extra });
+// Lo que publica x sin haber visto aún a la pareja (sin filtrar por sus cambios).
+const pub = (x, extra = {}) => { const p = prefsDe(x); return C.publicacion({ semana: SEMANA, ids: C.idsPublicables(p), ad: C.adaptacionesDe(p), gu: C.variantesDe(p), ...extra }); };
+// Lo que publican x e y después de verse (cada uno filtra sus candidatas con los cambios del otro).
+function par(x, y, extraX = {}, extraY = {}) {
+  const px = prefsDe(x), py = prefsDe(y);
+  const adx = C.adaptacionesDe(px), ady = C.adaptacionesDe(py);
+  return [
+    C.publicacion({ semana: SEMANA, ids: C.idsPublicables(px, ady), ad: adx, gu: C.variantesDe(px), ...extraX }),
+    C.publicacion({ semana: SEMANA, ids: C.idsPublicables(py, adx), ad: ady, gu: C.variantesDe(py), ...extraY }),
+  ];
+}
+const resolver = (x, y, extraX, extraY, semilla = SEMILLA) => { const [a, b] = par(x, y, extraX, extraY); return C.resolverComun(a, b, SEMANA, semilla); };
+const menuDe = (x, r, propuesta = null, op = {}) => C.menuDeComun(ctxDe(x, r), r.comun, propuesta, { s: r.s, ...op });
 const principales = m => m.dias.map(d => [d.comida.platos.map(y => y.r), d.cena.platos.map(y => y.r)]);
 // Lo que el validador de cada uno garantiza: todo es candidato suyo (alergias, dieta, cuidados) y sin repetir.
 function deSuCandidatas(menu, x) {
@@ -44,45 +62,71 @@ function deSuCandidatas(menu, x) {
   }
 }
 
+const ALIMENTOS = (await import(modulo('js/datos/alimentos.js'))).ALIMENTOS;
+const conGluten = lista => lista.some(([id]) => ALIMENTOS[id] && ALIMENTOS[id].al.includes('gluten'));
+const seg = p => ({ ...p, evitar: [] });
+
 test('C-NUT-JUNTOS-2: códigos cortos sin choques, ida y vuelta, y lo publicado cabe en el documento cifrado', () => {
   const cods = RECETAS.map(r => C.codigoReceta(r.id));
   assert.equal(new Set(cods).size, cods.length, 'dos recetas con el mismo código');
+  const ca = Object.keys(ALIMENTOS).map(C.codigoAlimento);
+  assert.equal(new Set(ca).size, ca.length, 'dos alimentos con el mismo código');
   const ids = C.idsPublicables(prefsDe(PERFILES.hombre));
   assert.deepEqual(C.desempaquetar(C.empaquetar(ids)), [...ids].sort());
-  // Lo más grande posible: todas las recetas, 12 rechazos y una elección de la IA. El documento lleva además la
-  // disponibilidad (unos 400 caracteres) y se cifra en base64url (× 4/3, más 28 bytes de iv y etiqueta).
+  const ad = C.adaptacionesDe(prefsDe(PERFILES.veganaSinGluten));
+  assert.deepEqual(C.desempaquetarAd(C.empaquetarAd(ad)), ad);
+  // Lo más grande posible: todas las recetas, el máximo de cambios, 12 rechazos y una elección de la IA. El documento
+  // lleva además la disponibilidad (unos 400 caracteres) y se cifra en base64url (× 4/3, más 28 bytes de iv y etiqueta).
   const platos = C.eleccionReglas(ids, SEMANA, 1);
-  const grande = C.publicacion({ semana: SEMANA, ids: RECETAS.map(r => r.id), vuelta: 999, no: Array(12).fill('zzzzzzz'), ia: { base: 'abcdefg', platos } });
+  const grande = C.publicacion({ semana: SEMANA, ids: RECETAS.map(r => r.id), ad, gu: ids, vuelta: 999, no: Array(12).fill('zzzzzzzzzzzzz'), h: 'zzzzzzzzzzzzz', ia: { base: 'abcdefghijklm', platos } });
   const cifrado = Math.ceil((JSON.stringify(grande).length + 450 + 28) * 4 / 3);
   assert.ok(cifrado < LIMITE_DOC, `${cifrado} caracteres`);
 });
 
-test('C-NUT-JUNTOS-2: solo candidatas, semana, vuelta, rechazos y la elección de la IA; nada de salud ni cifras', () => {
-  for (const x of [PERFILES.renal, PERFILES.tca]) {
-    const p = pub(x, { vuelta: 1, no: ['abc'] });
-    assert.deepEqual(Object.keys(p).sort(), ['ids', 'no', 'semana', 'v', 'vuelta']);
-    assert.match(p.ids, /^[0-9a-z]+$/);
-    assert.doesNotMatch(JSON.stringify(p), /renal|tca|kcal|prote|peso|embaraz|tension|alerg/i);
+test('C-NUT-JUNTOS-2: nada de salud ni cifras, cada campo a un largo fijo y forma estricta al leer', () => {
+  const largos = new Set();
+  for (const x of Object.values(PERFILES)) {
+    const p = pub(x, { vuelta: 1, no: ['abc'], h: 'h1' });
+    assert.deepEqual(Object.keys(p).sort(), ['ad', 'gu', 'h', 'ids', 'no', 'semana', 'v', 'vuelta']);
+    assert.match(p.ids, /^[0-9a-z]*-*$/);
+    assert.doesNotMatch(JSON.stringify(p), /renal|tca|kcal|prote|peso|embaraz|tension|alerg|gluten|lacteo|vegan|vegetar/i);
+    largos.add([p.ids.length, p.ad.length, p.gu.length, p.h.length].join(','));
   }
+  // B4: el servidor solo ve el tamaño del cifrado: el mismo para todos los perfiles.
+  assert.equal(largos.size, 1, [...largos].join(' | '));
   // Lo que llega de la pareja es un dato no fiable: forma estricta.
+  const ad = C.empaquetarAd({});
+  assert.equal(C.normalizarMenuJuntos({ v: 3, semana: SEMANA, ids: '', ad }), null);
+  assert.equal(C.normalizarMenuJuntos({ v: 2, semana: 'ayer', ids: '', ad }), null);
+  assert.equal(C.normalizarMenuJuntos({ v: 2, semana: SEMANA, ids: '', ad: 'zzzzzzzzzz' }), null, 'un cambio de ingrediente que no se entiende invalida todo');
   assert.equal(C.normalizarMenuJuntos({ v: 2, semana: SEMANA, ids: '' }), null);
-  assert.equal(C.normalizarMenuJuntos({ v: 1, semana: 'ayer', ids: '' }), null);
-  const n = C.normalizarMenuJuntos({ v: 1, semana: SEMANA, ids: C.empaquetar(['lentejas-estofadas']) + 'zzzzz', vuelta: -3, no: ['<x>', 'ok1'], ia: { base: 'b', p: ['basura'] }, salud: { renal: true } });
-  assert.deepEqual(n, { v: 1, semana: SEMANA, ids: RECETAS.some(r => r.id === 'lentejas-estofadas') ? ['lentejas-estofadas'] : [], vuelta: 0, no: ['ok1'] });
+  assert.ok(C.otraVersion({ v: 1, semana: SEMANA }) && !C.otraVersion({ v: 2 }) && !C.otraVersion(null));
+  const n = C.normalizarMenuJuntos({ v: 2, semana: SEMANA, ids: C.empaquetar(['lentejas-estofadas']) + 'zzzzz---', ad: ad + '----', vuelta: -3, no: ['<x>', 'ok1'], h: 'h<>', ia: { base: 'b', p: ['basura'] }, salud: { renal: true } });
+  assert.deepEqual(n, { v: 2, semana: SEMANA, ids: RECETAS.some(r => r.id === 'lentejas-estofadas') ? ['lentejas-estofadas'] : [], ad: {}, gu: [], vuelta: 0, no: ['ok1'], h: '' });
+  // B5: una vuelta enorme se queda en el tope, no vuelve a 0.
+  assert.equal(C.normalizarMenuJuntos({ v: 2, semana: SEMANA, ids: '', ad, vuelta: 5000 }).vuelta, C.MAX_VUELTA);
+  assert.equal(C.publicacion({ semana: SEMANA, ids: [], vuelta: 5000 }).vuelta, C.MAX_VUELTA);
+  // B7: los platos de una elección de la IA con un código desconocido no se aceptan (ni la elección entera).
+  const pl = C.eleccionReglas(C.idsPublicables(prefsDe(PERFILES.hombre)), SEMANA, 1);
+  const bien = C.empaquetarPlatos(pl);
+  assert.deepEqual(C.desempaquetarPlatos(bien), pl);
+  const mal = [...bien]; mal[3] = 'zzzzz|' + mal[3].split('|')[1];
+  assert.equal(C.desempaquetarPlatos(mal), null);
+  assert.equal(C.normalizarMenuJuntos({ v: 2, semana: SEMANA, ids: '', ad, ia: { base: 'abc', p: mal } }).ia, undefined);
 });
 
 test('C-NUT-JUNTOS-3: la resolución es simétrica y determinista (f(a, b) = f(b, a), y lo mismo cada vez)', () => {
   const nombres = Object.keys(PERFILES);
   for (const i of nombres) for (const j of nombres) {
     if (i > j) continue;
-    const a = pub(PERFILES[i]), b = pub(PERFILES[j]);
+    const [a, b] = par(PERFILES[i], PERFILES[j]);
     const r1 = C.resolverComun(a, b, SEMANA, SEMILLA), r2 = C.resolverComun(b, a, SEMANA, SEMILLA);
     assert.deepEqual(r1, r2, `${i} y ${j}`);
     assert.deepEqual(C.resolverComun(a, b, SEMANA, SEMILLA), r1);
   }
   // Otra semilla de pareja u otra vuelta: otros platos.
-  const a = pub(PERFILES.hombre), b = pub(PERFILES.mujer);
-  const x = C.resolverComun(a, b, SEMANA, SEMILLA), y = C.resolverComun(a, b, SEMANA, SEMILLA + 1), z = C.resolverComun(pub(PERFILES.hombre, { vuelta: 1 }), b, SEMANA, SEMILLA);
+  const A = PERFILES.hombre, B = PERFILES.mujer;
+  const x = resolver(A, B), y = resolver(A, B, {}, {}, SEMILLA + 1), z = resolver(A, B, { vuelta: 1 });
   assert.notDeepEqual(x.comun.platos, y.comun.platos);
   assert.notDeepEqual(x.comun.platos, z.comun.platos);
   assert.notEqual(x.comun.huella, z.comun.huella);
@@ -90,7 +134,7 @@ test('C-NUT-JUNTOS-3: la resolución es simétrica y determinista (f(a, b) = f(b
 
 test('C-NUT-JUNTOS-3: alergias cruzadas: los platos comunes valen a los dos y cumplen las frecuencias de AESAN', () => {
   const A = PERFILES.sinPescado, B = PERFILES.sinHuevo;
-  const r = C.resolverComun(pub(A), pub(B), SEMANA, SEMILLA);
+  const r = resolver(A, B);
   assert.equal(r.estado, 'ok');
   const ids = r.comun.platos.flatMap(d => [...d.comida, ...d.cena]);
   assert.equal(new Set(ids).size, 14 + r.comun.platos.filter(d => d.comida.length > 1).length + r.comun.platos.filter(d => d.cena.length > 1).length, 'sin repetir');
@@ -98,7 +142,7 @@ test('C-NUT-JUNTOS-3: alergias cruzadas: los platos comunes valen a los dos y cu
     const p = prefsDe(x);
     for (const id of ids) assert.ok(R.adaptarReceta(R.receta(id), p), `${id} no vale para una de las dos personas`);
   }
-  assert.ok(C.cumpleComun(r.comun.platos, r.comunes));
+  assert.ok(C.cumpleComun(r.comun.platos, r.comunes, r.s));
   // Sin pescado en la intersección no se exige pescado; las legumbres, siempre (al menos 4).
   const pN = M.preferencias({ comidas: 3 }, C.NEUTRO);
   const esq = { dias: r.comun.platos.map(d => ({ comida: { platos: d.comida.map(id => ({ r: id, f: 1 })), extras: [] }, cena: { platos: d.cena.map(id => ({ r: id, f: 1 })), extras: [] } })) };
@@ -108,8 +152,8 @@ test('C-NUT-JUNTOS-3: alergias cruzadas: los platos comunes valen a los dos y cu
 
 test('C-NUT-JUNTOS-5: los mismos platos en comida y cena, cada uno con sus raciones y su desayuno', () => {
   const A = PERFILES.hombre, B = PERFILES.mujer;
-  const r = C.resolverComun(pub(A), pub(B), SEMANA, SEMILLA);
-  const ma = C.menuDeComun(ctxDe(A, r.comunes), r.comun), mb = C.menuDeComun(ctxDe(B, r.comunes), r.comun);
+  const r = resolver(A, B);
+  const ma = menuDe(A, r), mb = menuDe(B, r);
   assert.ok(ma.ok && mb.ok);
   assert.deepEqual(principales(ma.menu), principales(mb.menu));
   assert.deepEqual(principales(ma.menu), r.comun.platos.map(d => [d.comida, d.cena]));
@@ -138,9 +182,9 @@ test('C-NUT-JUNTOS-5: los mismos platos en comida y cena, cada uno con sus racio
 
 test('C-NUT-JUNTOS-5: el riñón en uno y la relación difícil con la comida en el otro: suelos, techos y sin cifras intactos', () => {
   const A = PERFILES.renal, B = PERFILES.tca;
-  const r = C.resolverComun(pub(A), pub(B), SEMANA, SEMILLA);
+  const r = resolver(A, B);
   assert.equal(r.estado, 'ok');
-  const ma = C.menuDeComun(ctxDe(A, r.comunes), r.comun), mb = C.menuDeComun(ctxDe(B, r.comunes), r.comun, null, { sinCifras: true });
+  const ma = menuDe(A, r), mb = menuDe(B, r, null, { sinCifras: true });
   assert.ok(ma.ok && mb.ok);
   assert.deepEqual(principales(ma.menu), principales(mb.menu));
   // Riñón (C-NUT-SEG-8): nunca más días que su menú propio por debajo del suelo de energía o por encima del techo de
@@ -169,57 +213,120 @@ test('C-NUT-JUNTOS-5: si un plato común no pasa el validador de alguien, lo rec
   assert.equal(v.comun, false);
 });
 
-test('C-NUT-JUNTOS-3: un rechazo de cualquiera de los dos descarta esos platos para los dos', () => {
+test('C-NUT-JUNTOS-5 (B7): los arreglos de frecuencias solo tocan el desayuno y la merienda, nunca los platos comunes', () => {
+  // Semana común con huevo en la comida o la cena del lunes; la «IA» pide huevo en todos los desayunos: sobran huevos
+  // y el validador tiene que arreglarlo cambiando desayunos (el primero que encuentra sería la comida del lunes).
+  const A = PERFILES.hombre;
+  const ids = C.idsPublicables(prefsDe(A));
+  const pN = M.preferencias({ comidas: 3 }, C.NEUTRO);
+  const huevo = new Set(M.candidatas(pN).comida.concat(M.candidatas(pN).cena).filter(x => x.huevo).map(x => x.rec.id));
+  let platos = null;
+  for (let s = 1; s < 400 && !platos; s++) { const pl = C.eleccionReglas(ids, SEMANA, s); if (pl && [...pl[0].comida, ...pl[0].cena].some(id => huevo.has(id))) platos = pl; }
+  assert.ok(platos, 'una semana común con huevo el lunes');
+  const ctx = ctxDe(A, ids);
+  const cand = M.candidatas(M.prefsDeCtx(ctx));
+  const conHuevo = cand.desayuno.filter(x => x.huevo && x.rec.pl === 'unico').map(x => x.rec.id);
+  assert.ok(conHuevo.length >= 2);
+  const reglas = M.montarSemana(ctx);
+  const dias = platos.map((d, i) => ({
+    dia: i + 1,
+    comidas: Object.entries(reglas.dias[i]).map(([c, cm]) => ({ comida: c, platos: c === 'desayuno' ? [conHuevo[i % conHuevo.length]] : c === 'comida' ? d.comida : c === 'cena' ? d.cena : cm.platos.map(x => x.r) })),
+  }));
+  const v = P.menuConPropuesta(ctx, { dias }, { fijos: ['comida', 'cena'] });
+  assert.equal(v.fuente, 'ia', v.motivo);
+  assert.deepEqual(principales(v.menu), platos.map(d => [d.comida, d.cena]));
+  assert.ok(v.menu.ia.ajustados > 0, 'el validador tuvo que arreglar desayunos');
+  // Y por la vía de menuDeComun: los platos comunes salen tal cual o se rechazan.
+  const m = C.menuDeComun(ctx, { platos, huella: 'x', fuente: 'reglas' }, { dias });
+  if (m.ok) assert.deepEqual(principales(m.menu), platos.map(d => [d.comida, d.cena]));
+});
+
+test('C-NUT-JUNTOS-3 (B2): un rechazo prueba la semilla siguiente; si se rechazan todas, «rechazado» para los dos', () => {
   const A = PERFILES.hombre, B = PERFILES.mujer;
-  const r = C.resolverComun(pub(A), pub(B), SEMANA, SEMILLA);
-  const con = C.resolverComun(pub(A, { no: [r.comun.huella] }), pub(B), SEMANA, SEMILLA);
-  assert.equal(con.estado, 'rechazado');
-  assert.deepEqual(C.resolverComun(pub(B), pub(A, { no: [r.comun.huella] }), SEMANA, SEMILLA), con);
+  const r = resolver(A, B);
+  const otra = resolver(A, B, { no: [r.comun.huella] });
+  assert.equal(otra.estado, 'ok');
+  assert.equal(otra.comun.fuente, 'reglas');
+  assert.notEqual(otra.comun.huella, r.comun.huella);
+  const [a, b] = par(A, B, { no: [r.comun.huella] });
+  assert.deepEqual(C.resolverComun(b, a, SEMANA, SEMILLA), otra);
+  // Rechazadas todas las que se prueban: «rechazado» (cada uno, su menú).
+  const no = [];
+  let x = r;
+  for (let i = 0; i <= C.OTRAS_SEMILLAS && x.estado === 'ok'; i++) { no.push(x.comun.huella); x = resolver(A, B, { no: [...no] }); }
+  assert.equal(x.estado, 'rechazado');
+  // El rechazo de cualquiera de los dos vale para los dos.
+  assert.deepEqual(resolver(A, B, {}, { no: [...no] }), x);
 });
 
 test('C-NUT-JUNTOS-4: la elección de la IA de un móvil (para la misma base) manda; con dos, la de huella menor', () => {
   const A = PERFILES.hombre, B = PERFILES.mujer;
-  const r = C.resolverComun(pub(A), pub(B), SEMANA, SEMILLA);
+  const r = resolver(A, B);
   // Dos «elecciones de la IA»: las de reglas con otras semillas (cumplen las reglas comunes).
-  const ia1 = C.eleccionReglas(r.comunes, SEMANA, 7), ia2 = C.eleccionReglas(r.comunes, SEMANA, 8);
-  const a = pub(A, { ia: { base: r.base, platos: ia1 } }), b = pub(B, { ia: { base: r.base, platos: ia2 } });
-  const x = C.resolverComun(a, pub(B), SEMANA, SEMILLA);
+  const ia1 = C.eleccionReglas(r.comunes, SEMANA, 7, r.s), ia2 = C.eleccionReglas(r.comunes, SEMANA, 8, r.s);
+  const x = resolver(A, B, { ia: { base: r.base, platos: ia1 } });
   assert.equal(x.comun.fuente, 'ia');
   assert.deepEqual(x.comun.platos, ia1);
-  const y = C.resolverComun(a, b, SEMANA, SEMILLA), z = C.resolverComun(b, a, SEMANA, SEMILLA);
+  const y = resolver(A, B, { ia: { base: r.base, platos: ia1 } }, { ia: { base: r.base, platos: ia2 } });
+  const z = resolver(B, A, { ia: { base: r.base, platos: ia2 } }, { ia: { base: r.base, platos: ia1 } });
   assert.deepEqual(y, z);
   const menor = [ia1, ia2].map(pl => ({ pl, h: C.huellaPlatos(r.base, pl) })).sort((u, v) => (u.h < v.h ? -1 : 1))[0];
   assert.deepEqual(y.comun.platos, menor.pl);
   // Para otra base (otra vuelta, otras candidatas) no vale: las reglas.
-  const vieja = pub(A, { ia: { base: 'otra', platos: ia1 } });
-  assert.equal(C.resolverComun(vieja, pub(B), SEMANA, SEMILLA).comun.fuente, 'reglas');
+  assert.equal(resolver(A, B, { ia: { base: 'otra', platos: ia1 } }).comun.fuente, 'reglas');
   // Con un plato que la otra persona no puede comer, tampoco (no está en la intersección).
   const C2 = PERFILES.sinPescado;
-  const rr = C.resolverComun(pub(A), pub(C2), SEMANA, SEMILLA);
+  const rr = resolver(A, C2);
   const deA = C.resolverComun(pub(A), pub(A), SEMANA, SEMILLA).comun.platos; // con pescado
-  assert.equal(C.resolverComun(pub(A, { ia: { base: rr.base, platos: deA } }), pub(C2), SEMANA, SEMILLA).comun.fuente, 'reglas');
+  assert.equal(resolver(A, C2, { ia: { base: rr.base, platos: deA } }).comun.fuente, 'reglas');
   // Y el móvil que propone pasa lo de su IA por su validador con la comida y la cena fijas, con su propia propuesta
   // para el desayuno y la merienda (la del otro móvil, sin ella).
-  const ctx = ctxDe(A, r.comunes);
+  const ctx = ctxDe(A, r);
   const suIA = M.montarSemana({ ...ctx, semilla: 9 });
-  const propuesta = { resumen: 'Semana de cuchara.', dias: suIA.dias.map((d, i) => ({ dia: i + 1, nota: 'Hoy, cuchara.', comidas: Object.entries(d).map(([c, cm]) => ({ comida: c, platos: cm.platos.map(q => q.r) })) })) };
-  const m = C.menuDeComun(ctx, x.comun, propuesta);
+  const conIA1 = suIA.dias.map((d, i) => ({ ...d, comida: { platos: ia1[i].comida.map(id => ({ r: id })) }, cena: { platos: ia1[i].cena.map(id => ({ r: id })) } }));
+  const propuesta = { resumen: 'Semana de cuchara.', dias: conIA1.map((d, i) => ({ dia: i + 1, nota: 'Hoy, cuchara.', comidas: Object.entries(d).map(([c, cm]) => ({ comida: c, platos: cm.platos.map(q => q.r) })) })) };
+  const m = menuDe(A, x, propuesta);
   assert.ok(m.ok);
   assert.equal(m.menu.fuente, 'ia');
   assert.equal(m.menu.juntos.ia, true);
   assert.deepEqual(principales(m.menu), ia1.map(d => [d.comida, d.cena]));
+  // Sus platos son los que eligió: la nota de cada día y el resumen se quedan.
+  assert.equal(m.menu.ia.resumen, 'Semana de cuchara.');
+  assert.deepEqual(m.menu.ia.dias, Array(7).fill('Hoy, cuchara.'));
 });
 
-test('C-NUT-JUNTOS-7: respaldo: sin la pareja, con pocos platos en común o una semana anterior', () => {
+test('C-NUT-JUNTOS-4 (M1): la nota y el resumen de la IA no se quedan si la comida y la cena finales son otras', () => {
+  const A = PERFILES.hombre, B = PERFILES.mujer;
+  const r = resolver(A, B);
+  const ctx = ctxDe(A, r);
+  const suIA = M.montarSemana({ ...ctx, semilla: 9 }); // su IA eligió otras comidas y cenas (p. ej. las de la pareja llegaron antes)
+  // El martes, la comida y la cena de la propuesta coinciden con las comunes; el resto de días, no.
+  const dias = suIA.dias.map((d, i) => ({
+    dia: i + 1, nota: `Hoy la comida es ${d.comida.platos[0].r}.`,
+    comidas: Object.entries(d).map(([c, cm]) => ({ comida: c, platos: i === 1 && c === 'comida' ? r.comun.platos[1].comida : i === 1 && c === 'cena' ? r.comun.platos[1].cena : cm.platos.map(q => q.r) })),
+  }));
+  assert.notDeepEqual(suIA.dias.map(d => d.comida.platos.map(x => x.r)), r.comun.platos.map(d => d.comida));
+  const m = menuDe(A, r, { resumen: 'Lentejas el lunes.', dias });
+  assert.ok(m.ok);
+  assert.equal(m.menu.fuente, 'ia');
+  assert.equal(m.menu.ia.resumen, undefined, 'el resumen hablaría de otros platos');
+  const notas = m.menu.ia.dias || [];
+  assert.equal(notas[1], dias[1].nota, 'el día que coincide conserva su nota');
+  for (let i = 0; i < 7; i++) if (i !== 1) assert.ok(!notas[i], `día ${i + 1}: sin nota`);
+});
+
+test('C-NUT-JUNTOS-7 (B2): respaldo: sin la pareja, con pocos platos en común, sin semana que cuadre o de una semana anterior', () => {
   assert.equal(C.resolverComun(pub(PERFILES.hombre), null, SEMANA, SEMILLA).estado, 'esperando');
   assert.equal(C.resolverComun(null, pub(PERFILES.hombre), SEMANA, SEMILLA).estado, 'esperando');
-  // Vegana sin gluten con alguien sin gluten ni lácteos: no hay platos para 14 comidas y cenas sin repetir.
-  const sinGlutenNiLeche = { d: PERFILES.mujer.d, n: { alergias: ['gluten', 'leche'] } };
-  assert.equal(C.resolverComun(pub(PERFILES.veganaSinGluten), pub(sinGlutenNiLeche), SEMANA, SEMILLA).estado, 'pocos');
-  const casiNada = C.publicacion({ semana: SEMANA, ids: C.idsPublicables(prefsDe(PERFILES.hombre)).slice(0, 10) });
-  assert.equal(C.resolverComun(casiNada, pub(PERFILES.mujer), SEMANA, SEMILLA).estado, 'pocos');
+  // B7: con 13 en común, «pocos» (no se intenta); con 14, se intenta (y con estos no cuadra: «nocuadra»).
+  const ids = C.idsPublicables(prefsDe(PERFILES.hombre));
+  const conN = n => C.resolverComun(C.publicacion({ semana: SEMANA, ids: ids.slice(0, n) }), pub(PERFILES.mujer), SEMANA, SEMILLA);
+  assert.equal(conN(13).estado, 'pocos');
+  assert.equal(conN(13).comunes.length, 13);
+  assert.equal(conN(14).estado, 'nocuadra');
+  assert.equal(conN(10).estado, 'pocos');
   // La pareja aún no ha abierto la app esta semana: sus candidatas de la anterior valen (supuestas), sin su vuelta.
-  const pasada = C.publicacion({ semana: '2026-W49', ids: C.idsPublicables(prefsDe(PERFILES.mujer)), vuelta: 5 });
+  const pasada = C.publicacion({ semana: '2026-W49', ids: C.idsPublicables(prefsDe(PERFILES.mujer)), vuelta: 5, h: 'deantes' });
   const r = C.resolverComun(pub(PERFILES.hombre), pasada, SEMANA, SEMILLA);
   assert.equal(r.estado, 'ok');
   assert.equal(r.supuesta, true);
@@ -227,17 +334,160 @@ test('C-NUT-JUNTOS-7: respaldo: sin la pareja, con pocos platos en común o una 
 });
 
 test('C-NUT-JUNTOS-3: vegetariana con quien come de todo: los platos comunes salen con el reparto vegetariano', () => {
-  const r = C.resolverComun(pub(PERFILES.vegetariana), pub(PERFILES.hombre), SEMANA, SEMILLA);
+  const r = resolver(PERFILES.vegetariana, PERFILES.hombre);
   assert.equal(r.estado, 'ok');
-  const ma = C.menuDeComun(ctxDe(PERFILES.hombre, r.comunes), r.comun), mb = C.menuDeComun(ctxDe(PERFILES.vegetariana, r.comunes), r.comun);
+  const ma = menuDe(PERFILES.hombre, r), mb = menuDe(PERFILES.vegetariana, r);
   assert.ok(ma.ok && mb.ok);
   deSuCandidatas(mb.menu, PERFILES.vegetariana);
 });
 
+test('C-NUT-JUNTOS-10 (M4): con celiaquía en uno, los dos ven la versión sin gluten de los platos comunes', async () => {
+  const A = { d: PERFILES.mujer.d, n: { alergias: ['gluten'] } }, B = PERFILES.hombre;
+  const r = resolver(A, B);
+  assert.equal(r.estado, 'ok');
+  assert.ok(Object.keys(r.s).length, 'hay cambios para los dos');
+  // Algún plato común con gluten en la receta original (pasta, pan…): para los dos sale sin gluten.
+  const ids = r.comun.platos.flatMap(d => [...d.comida, ...d.cena]);
+  const adaptados = ids.filter(id => conGluten(R.receta(id).i));
+  const ma = menuDe(A, r), mb = menuDe(B, r);
+  assert.ok(ma.ok && mb.ok);
+  assert.ok(mb.menu.juntos.a && Object.keys(mb.menu.juntos.a).length);
+  for (const [x, m] of [[A, ma.menu], [B, mb.menu]]) {
+    // Las pantallas usan preferencias(estado, menu): la versión para los dos sale del menú guardado.
+    const ctx = ctxDe(x), p = M.preferencias({ ...ctx.nutricion, menu: m }, ctx.objetivo);
+    for (const d of m.dias) for (const c of ['comida', 'cena']) for (const y of d[c].platos) {
+      const pl = R.plato(y, p);
+      assert.ok(pl, `${y.r} sin versión`);
+      assert.ok(!conGluten(pl.i), `${y.r} con gluten para ${x === A ? 'quien es celíaca' : 'su pareja'}`);
+    }
+  }
+  // Los mismos ingredientes para los dos en cada plato común (se cocina una vez); solo cambian las cantidades.
+  const ingr = (x, m) => { const ctx = ctxDe(x), p = M.preferencias({ ...ctx.nutricion, menu: m }, ctx.objetivo); return m.dias.flatMap(d => ['comida', 'cena'].flatMap(c => d[c].platos.map(y => R.plato(y, p).i.map(([id]) => id).join(',')))); };
+  assert.deepEqual(ingr(A, ma.menu), ingr(B, mb.menu));
+  // Un plato de la intersección con gluten en la receta: al montar, también para él sale sin gluten, y el cambio va
+  // marcado como de los dos (la receta dice «Versión para los dos», sin el motivo).
+  const conG = adaptados[0] || r.comunes.find(id => conGluten(R.receta(id).i));
+  assert.ok(conG);
+  const plB = R.plato({ r: conG, f: 1 }, M.prefsDeCtx(ctxDe(B, r)));
+  assert.ok(!conGluten(plB.i) && plB.cambios.length && plB.cambios.every(x => x.pareja));
+  // Se guarda con el menú (C-NUT-JUNTOS-8): el normalizador lo conserva y quita lo que no tiene forma.
+  const F = await import(modulo('js/areas/nutricion/forma.js'));
+  const guardado = F.normalizarMenu(structuredClone(mb.menu));
+  assert.deepEqual(guardado.juntos.a, mb.menu.juntos.a);
+  const raro = structuredClone(mb.menu); raro.juntos.a = { 'pasta': '<script>', 'x y': 'pasta', ok: '' };
+  assert.deepEqual(F.normalizarMenu(raro).juntos.a, { ok: '' });
+  // Su menú propio (sin el común) no cambia por la pareja.
+  const propio = M.montarSemana(ctxDe(B));
+  const pB = M.prefsDeCtx(ctxDe(B));
+  assert.ok(propio.dias.some(d => ['comida', 'cena'].some(c => d[c].platos.some(y => conGluten(R.plato(y, pB).i)))));
+});
+
+test('C-NUT-JUNTOS-10 (M4): un cambio de seguridad que no vale al otro, o dos cambios distintos del mismo alimento: ese plato no es común', () => {
+  const lacteos = { d: PERFILES.mujer.d, n: { alergias: ['lacteos'] } };
+  const soja = { d: PERFILES.hombre.d, n: { alergias: ['soja'] } };
+  const pL = prefsDe(lacteos), pS = prefsDe(soja);
+  const adL = C.adaptacionesDe(pL), adS = C.adaptacionesDe(pS);
+  assert.equal(adL['leche-semi'], 'bebida-soja');
+  // Quien tiene alergia a la soja quita de lo suyo los platos con leche (en la versión común llevarían bebida de soja).
+  const conLeche = C.idsPublicables(pS).filter(id => R.receta(id).i.some(([x]) => x === 'leche-semi'));
+  assert.ok(conLeche.length);
+  const suyos = new Set(C.idsPublicables(pS, adL));
+  for (const id of conLeche) assert.ok(!suyos.has(id), id);
+  // Y lo que queda en común es seguro para los dos en su versión común.
+  const r = resolver(lacteos, soja);
+  const mez = C.mezclarAd(adL, adS);
+  for (const id of r.comunes) {
+    const i = C.versionComun(R.receta(id), mez);
+    for (const p of [pL, pS]) assert.ok(i.every(([x]) => R.vale(x, seg(p))), `${id}`);
+  }
+  // Dos cambios distintos del mismo alimento (leche sin lactosa frente a bebida de soja): choque, fuera para los dos.
+  const sinLactosaSoja = { d: PERFILES.hombre.d, n: { sinLactosa: true, alergias: ['soja'] } };
+  const pX = prefsDe(sinLactosaSoja), adX = C.adaptacionesDe(pX);
+  assert.equal(adX['leche-semi'], 'leche-sin-lactosa');
+  const m2 = C.mezclarAd(adL, adX);
+  assert.ok(m2.choque.has('leche-semi'));
+  assert.deepEqual(C.mezclarAd(adX, adL), m2);
+  const r2 = resolver(lacteos, sinLactosaSoja);
+  assert.ok(r2.comunes.every(id => !R.receta(id).i.some(([x]) => x === 'leche-semi')));
+});
+
+test('C-NUT-JUNTOS-10 (M4): una variante de gusto («No lo quiero») es de cada uno, y a la pareja solo le llega que la hay', () => {
+  const A = { d: PERFILES.mujer.d, n: { evitar: ['curry'] } }, B = PERFILES.hombre;
+  const pA = prefsDe(A);
+  assert.equal(C.adaptacionesDe(pA).curry, undefined, 'no es un cambio para los dos');
+  const gu = C.variantesDe(pA);
+  assert.ok(gu.length && gu.every(id => R.receta(id).i.some(([x]) => x === 'curry')));
+  const [a] = par(A, B);
+  assert.deepEqual(C.normalizarMenuJuntos(a).gu, [...gu].sort());
+  assert.doesNotMatch(JSON.stringify(a), /curry|curcuma/);
+  // Con un plato común con curry: ella lo ve con cúrcuma, él con curry.
+  const r = resolver(A, B);
+  const conCurry = r.comunes.find(id => gu.includes(id));
+  assert.ok(conCurry);
+  {
+    const ctxA = ctxDe(A, r), ctxB = ctxDe(B, r);
+    const iA = R.plato({ r: conCurry, f: 1 }, M.prefsDeCtx(ctxA)).i.map(([x]) => x), iB = R.plato({ r: conCurry, f: 1 }, M.prefsDeCtx(ctxB)).i.map(([x]) => x);
+    assert.ok(iA.includes('curcuma') && !iA.includes('curry'));
+    assert.ok(iB.includes('curry'));
+  }
+});
+
+test('C-NUT-JUNTOS-3 (B7): el tope de un plato con huevo al día y el de procesada en la semana', () => {
+  const ids = C.idsPublicables(prefsDe(PERFILES.hombre));
+  const r = C.resolverComun(C.publicacion({ semana: SEMANA, ids }), C.publicacion({ semana: SEMANA, ids }), SEMANA, SEMILLA);
+  assert.equal(r.estado, 'ok');
+  assert.equal(C.motivoNoComun(r.comun.platos, ids), '');
+  const pN = M.preferencias({ comidas: 3 }, C.NEUTRO);
+  const info = new Map([...M.candidatas(pN).comida, ...M.candidatas(pN).cena].map(x => [x.rec.id, x]));
+  // Dos platos con huevo el mismo día: se cambian de sitio las cenas de dos días (mismas frecuencias, sin repetir).
+  const huevo = d => [...d.comida, ...d.cena].filter(id => info.get(id).huevo).length;
+  let probado = false;
+  for (let i = 0; i < 7 && !probado; i++) for (let j = 0; j < 7 && !probado; j++) {
+    if (i === j) continue;
+    const pl = structuredClone(r.comun.platos);
+    [pl[i].cena, pl[j].cena] = [pl[j].cena, pl[i].cena];
+    if (huevo(pl[i]) > 1 || huevo(pl[j]) > 1) {
+      const m = C.motivoNoComun(pl, ids);
+      if (m === 'huevo-dia') probado = true;
+    }
+  }
+  // Si esta semana no tiene dos con huevo que juntar, se busca otra.
+  for (let s = 1; s < 300 && !probado; s++) {
+    const base = C.eleccionReglas(ids, SEMANA, s);
+    if (!base) continue;
+    for (let i = 0; i < 7 && !probado; i++) for (let j = 0; j < 7 && !probado; j++) {
+      if (i === j) continue;
+      const pl = structuredClone(base);
+      [pl[i].cena, pl[j].cena] = [pl[j].cena, pl[i].cena];
+      if ((huevo(pl[i]) > 1 || huevo(pl[j]) > 1) && C.motivoNoComun(pl, ids) === 'huevo-dia') probado = true;
+    }
+  }
+  assert.ok(probado, 'un día con dos platos con huevo se rechaza por eso');
+  // Procesada: cambiar un plato único sin procesada por otro único con procesada de los mismos grupos, sin repetir.
+  let proc = false;
+  for (let s = 1; s < 300 && !proc; s++) {
+    const base = C.eleccionReglas(ids, SEMANA, s);
+    if (!base) continue;
+    const usados = new Set(base.flatMap(d => [...d.comida, ...d.cena]));
+    const procesadas = [...info.values()].filter(x => x.procesada && x.rec.pl === 'unico' && ids.includes(x.rec.id) && !usados.has(x.rec.id));
+    for (let d = 0; d < 7 && !proc; d++) for (const c of ['comida', 'cena']) {
+      if (proc || base[d][c].length !== 1 || info.get(base[d][c][0]).procesada) continue;
+      const x0 = info.get(base[d][c][0]);
+      for (const y of procesadas) {
+        if (!y.rec.c.includes(c) || y.grupos.join() !== x0.grupos.join() || !!y.huevo !== !!x0.huevo) continue;
+        const pl = structuredClone(base); pl[d][c] = [y.rec.id];
+        const n = pl.flatMap(dd => [...dd.comida, ...dd.cena]).filter(id => info.get(id).procesada).length;
+        if (n > 1 && C.motivoNoComun(pl, ids) === 'procesada') { proc = true; break; }
+      }
+    }
+  }
+  assert.ok(proc, 'dos platos con procesada en la semana se rechazan por eso');
+});
+
 test('C-NUT-JUNTOS-3: tiempo: resolver y montar el menú de cada uno, rápido', () => {
   const t0 = performance.now();
-  const r = C.resolverComun(pub(PERFILES.sinHuevo), pub(PERFILES.tca, { vuelta: 3 }), SEMANA, SEMILLA + 99);
-  C.menuDeComun(ctxDe(PERFILES.sinHuevo, r.comunes), r.comun);
+  const r = resolver(PERFILES.sinHuevo, PERFILES.tca, {}, { vuelta: 3 }, SEMILLA + 99);
+  menuDe(PERFILES.sinHuevo, r);
   const ms = performance.now() - t0;
   assert.ok(ms < 1500, `${Math.round(ms)} ms`);
 });

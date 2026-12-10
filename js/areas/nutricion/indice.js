@@ -43,7 +43,7 @@ import { RECETAS, COMPLEMENTOS } from '../../datos/recetas.js';
 import { menuSemana, iaMenuPosible, huellaMenu, revalidar } from './ia.js';
 import { firmaDia } from './propuesta.js';
 import { cumpleComun, platosPrincipales, esComun } from './comun.js';
-import { comunDeseado, desajusteJuntos, menuComunPara, proponer, otraVuelta, lineaJuntos, menuJuntosPosible, menuJuntosApagado, apagarMenuJuntos, escucharMenuJuntos } from './juntos.js';
+import { comunDeseado, desajusteJuntos, menuComunPara, proponer, otraVuelta, lineaJuntos, menuJuntosPosible, menuJuntosApagado, apagarMenuJuntos, escucharMenuJuntos, varianteDePareja } from './juntos.js';
 import { enLinea, esTopeIA } from '../../nucleo/api.js';
 
 const svg = d => `<svg class="icono" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">${d}</svg>`;
@@ -137,13 +137,14 @@ function fueraDeLimites(m, obj) {
 // todos sus huecos y, si no hay otro parecido, se quedan a propósito (se avisa); los menús nuevos ya no los eligen
 // (candidatas) y una respuesta de la IA que llegue tarde se vuelve a validar con ellos (huellaMenu). No son un
 // límite de seguridad como las alergias, que sí rehacen (plato() devuelve null).
-function estadoMenu(S, c = contexto(S)) {
+function estadoMenu(S, c = contexto(S), { rapido = false } = {}) {
   const m = c.n.menu;
   if (!m || m.semana !== semanaActual()) return 'nuevo';
   if (rehacerPendiente || m.comidas.length !== c.n.comidas || saludCambiada(m, c.obj, S)) return 'rehacer';
   // El menú para los dos (C-NUT-JUNTOS): la comida y la cena comunes han cambiado, o ya no hay (o ahora sí hay) menú
-  // común. Se rehace con las reglas, al momento.
-  if (desajusteJuntos(S, m)) return 'rehacer';
+  // común. Se rehace con las reglas, al momento. En la línea de Hoy (`rapido`, en el arranque) solo si ya está
+  // calculado: si no, se calcula enseguida y el menú se rehace entonces (C-NUT-JUNTOS-7).
+  if (desajusteJuntos(S, m, { rapido })) return 'rehacer';
   if (m.dias.some(d => Object.values(d).some(cm => cm.platos.some(x => !plato(x, c.p)) || cm.extras.some(x => !extra(x, c.p))))) return 'rehacer';
   if (fueraDeLimites(m, c.obj)) return 'ajustar';
   return 'ok';
@@ -252,7 +253,7 @@ async function prepararConIA({ semilla, listo = '' } = {}) {
     return;
   }
   // Si no, la IA elige la comida y la cena solo entre los platos que valen a los dos.
-  const comun = dj && (dj.estado === 'ok' || dj.estado === 'rechazado') ? { comunes: dj.comunes, base: dj.base } : null;
+  const comun = dj && ['ok', 'rechazado', 'nocuadra'].includes(dj.estado) ? { comunes: dj.comunes, s: dj.s, base: dj.base } : null;
   const ctrl = new AbortController();
   const yo = espera = { ctrl, descartar: false, dias: 0 };
   cambiar(X => { if (X.nutricion) rodarSemana(X.nutricion, semana); }, 'nutricion'); // y pinta la espera
@@ -263,19 +264,19 @@ async function prepararConIA({ semilla, listo = '' } = {}) {
     const el = $('#n-espera-fase'); if (el) el.textContent = textoEspera();
   };
   let r = null;
-  try { r = await menuSemana(estado(), { semana, semilla: sem, signal: ctrl.signal, alProgreso, comunes: comun && comun.comunes }); } catch (e) { r = null; }
+  try { r = await menuSemana(estado(), { semana, semilla: sem, signal: ctrl.signal, alProgreso, comunes: comun && comun.comunes, ad: comun && comun.s }); } catch (e) { r = null; }
   if (espera === yo) espera = null;
   if (saliendo) return;
   if (yo.descartar || !nutricionActiva(estado()) || semanaActual() !== semana) { if (enComida()) pintar(); return; }
   // Si mientras tanto cambió lo que decide el menú por otro camino (Perfil › Salud, una copia importada, otra
   // pestaña), lo que llegó se vuelve a validar con los datos de ahora; nunca se guarda tal cual.
-  if (r && r.ok && r.huella !== huellaMenu(estado(), semana)) r = revalidar(estado(), { semana, semilla: sem, comunes: comun && comun.comunes }, r);
+  if (r && r.ok && r.huella !== huellaMenu(estado(), semana)) r = revalidar(estado(), { semana, semilla: sem, comunes: comun && comun.comunes, ad: comun && comun.s }, r);
   if (!r || !r.ok) { rehacerMenu({ semilla: sem }); return; }
   // Menú para los dos: la comida y la cena que ha elegido la IA (ya validadas aquí) se publican para la pareja, y el
   // menú de esta persona sale de los platos comunes que tocan ahora (los suyos, o los de la pareja si llegaron antes).
   if (comun) {
     const pl = platosPrincipales(r.menu);
-    if (r.menu.fuente === 'ia' && cumpleComun(pl, comun.comunes)) proponer(comun.base, pl, semana);
+    if (r.menu.fuente === 'ia' && cumpleComun(pl, comun.comunes, comun.s)) proponer(comun.base, pl, semana);
     let hecho = false;
     cambiar(X => {
       X.nutricion.semilla = sem;
@@ -285,6 +286,9 @@ async function prepararConIA({ semilla, listo = '' } = {}) {
       hecho = true;
     }, 'nutricion');
     if (hecho) { if (listo) aviso(listo); return; }
+    // No hay menú común que valga: el suyo, con lo que propuso la IA pero sin limitarse a los platos de los dos.
+    r = revalidar(estado(), { semana, semilla: sem }, r);
+    if (!r || !r.ok) { rehacerMenu({ semilla: sem }); return; }
   }
   cambiar(X => { X.nutricion.semilla = sem; X.nutricion.menu = { ...r.menu, motivos: [...segDe(r.objetivo)] }; }, 'nutricion');
   if (listo) aviso(listo);
@@ -518,14 +522,22 @@ export function fichaHtml(S, s) {
   const r = pl.receta, et = etiquetas(pl.i), g = nut(S).gustos[r.id];
   const insignias = Object.keys(ETIQUETAS).filter(k => et[k]).map(k => `<span class="insignia">${h(ETIQUETAS[k])}</span>`).join('');
   const ale = et.alergenos.map(a => ALERGENOS[a] ? minus(ALERGENOS[a]) : '').filter(Boolean);
-  const cambios = pl.cambios.map(x => (x.a ? `${minus(ALIMENTOS[x.a].n)} en vez de ${minus(ALIMENTOS[x.de].n)}` : `sin ${minus(ALIMENTOS[x.de].n)}`));
+  const texto = x => (x.a ? `${minus(ALIMENTOS[x.a].n)} en vez de ${minus(ALIMENTOS[x.de].n)}` : `sin ${minus(ALIMENTOS[x.de].n)}`);
+  const cambios = pl.cambios.filter(x => !x.pareja).map(texto);
+  // El menú para los dos (C-NUT-JUNTOS-10): la versión que vale a los dos (sin decir por qué) y, si alguno lo toma con
+  // una variante de gusto, un aviso neutro.
+  const comun = esComun(nut(S).menu, sl.d, sl.c);
+  const deLosDos = pl.cambios.filter(x => x.pareja).map(texto);
+  const variante = comun && (cambios.length || varianteDePareja(r.id));
   const dia = `${sl.c === 'desayuno' ? 'el' : 'la'} ${minus(NOMBRE_COMIDA[sl.c])} del ${minus(DIAS[sl.d + 1])}`;
   return `<h2>${h(r.n)}</h2>
     <div class="ficha ficha-receta">
       <p class="ficha-datos">${+r.t} min, ${h(DIFICULTAD[r.dif] || '')}. Para ${h(dia)}${r.cocina ? `. Cocina ${h(r.cocina)}` : ''}.</p>
       ${insignias ? `<div class="insignias">${insignias}</div>` : ''}
       <p class="ficha-alergenos"><b>Alérgenos:</b> ${ale.length ? h(listaY(ale)) : 'ninguno de los 14 de la UE'}.</p>
+      ${deLosDos.length ? `<p class="ficha-cambios ficha-cambios-juntos"><b>Versión para los dos:</b> ${h(listaY(deLosDos))}.</p>` : ''}
       ${cambios.length ? `<p class="ficha-cambios"><b>Adaptada a ti:</b> ${h(listaY(cambios))}.</p>` : ''}
+      ${variante ? `<p class="comida-nota ficha-nota ficha-variante">${ICONOS.info}<span>Tu pareja lo toma con otra variante.</span></p>` : ''}
       ${pl.notas.map(t => `<p class="comida-nota ficha-nota">${ICONOS.info}<span>${h(t)}</span></p>`).join('')}
       ${c.cifras ? `<p class="ficha-macros">Tu ración: <span class="cifra">${kcal(pl.macros.kcal)} · ${gramos(pl.macros.p)} de proteína · ${gramos(pl.macros.h)} de hidratos · ${gramos(pl.macros.g)} de grasa</span></p>` : ''}
       <h3>Ingredientes <small>para tu ración</small></h3>
@@ -655,7 +667,7 @@ function vistaAjustes(S, c) {
         : '<p class="ayuda">Valora los platos en su receta (me gusta, no me gusta, no lo quiero) y el menú lo tendrá en cuenta.</p>'}</section>
     <section class="tarjeta comida-sec" aria-labelledby="n-menu-t"><h2 id="n-menu-t">Menú de la semana</h2>
       ${menuJuntosPosible(S) ? `${casilla('comida.juntos', 'menu', !menuJuntosApagado(), 'Menú compartido con tu pareja', 'aria-describedby="n-juntos-ayuda"')}
-      <p class="ayuda" id="n-juntos-ayuda">La comida y la cena, los mismos platos para los dos (solo con lo que os vale a los dos), y cada uno con sus raciones. El desayuno y la merienda son de cada uno.</p>` : ''}
+      <p class="ayuda" id="n-juntos-ayuda">La comida y la cena, los mismos platos para los dos (solo con lo que os vale a los dos), y cada uno con sus raciones. El desayuno y la merienda son de cada uno. Se comparte, cifrado, qué recetas te valen y qué ingredientes necesitas cambiar: tu pareja podría deducir alguna alergia o tu dieta. Nada de salud ni cifras.</p>` : ''}
       <p class="ayuda">Cambia todos los platos de esta semana por otros, con las mismas reglas.</p>
       <button type="button" class="boton boton--secundario boton--ancho" data-act="comida.otroMenu">Otro menú para esta semana</button>
       <p class="ayuda">Si la desactivas, Comida deja de preparar menús y Hoy deja de enseñarlos. Lo que has elegido se guarda.</p>
@@ -724,7 +736,7 @@ export function lineaHoy(S, ahora = new Date()) {
   if (!nutricionActiva(S)) return '';
   const c = contexto(S);
   if (!c.obj.ok) return '';
-  const m = c.n.menu, e = estadoMenu(S, c);
+  const m = c.n.menu, e = estadoMenu(S, c, { rapido: true });
   // 'ajustar': los platos valen; las raciones se ajustan al entrar en Comida.
   if (e !== 'ok' && e !== 'ajustar') {
     return `<a class="linea-comida" href="#comida">${ICONOS_COMIDA.comida}<span class="crece"><b>Comida</b><span>Prepara tu menú de esta semana</span></span>${ICONOS.sig}</a>`;
@@ -959,7 +971,8 @@ acciones({
 });
 
 // Lo de la pareja ha cambiado (sus platos, su vuelta, dejar de estar emparejados o desactivar el menú compartido): si
-// el menú guardado ya no es el que toca, se rehace al momento con las reglas, también fuera de Comida (Hoy lo enseña).
+// el menú guardado ya no es el que toca, se rehace al momento con las reglas, también fuera de Comida (Hoy lo enseña);
+// si no, en Comida se repinta la línea.
 let tJuntos = null;
 escucharMenuJuntos(() => {
   clearTimeout(tJuntos);
@@ -968,9 +981,11 @@ escucharMenuJuntos(() => {
     const S = estado();
     if (!nutricionActiva(S) || espera || rehacerPendiente || pendiente) return;
     const m = nut(S).menu;
-    if (!m || m.semana !== semanaActual() || !desajusteJuntos(S, m)) return;
+    if (!m || m.semana !== semanaActual()) return;
     const enAjustes = rutaActual().ruta === 'comida' && (rutaActual().params || [])[0] === 'ajustes';
-    rehacerMenu({ motivo: enAjustes ? 'nutricion-silencio' : 'nutricion' });
+    if (desajusteJuntos(S, m)) { rehacerMenu({ motivo: enAjustes ? 'nutricion-silencio' : 'nutricion' }); return; }
+    // El menú no cambia, pero la línea sí puede (p. ej. el móvil de la pareja ya sirve el mismo menú común).
+    if (enComida() && !enAjustes && !$('.hoja')) pintar();
   }, 30);
 });
 

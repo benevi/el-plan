@@ -20,37 +20,59 @@
 //   (C-NUT-JUNTOS-5). Nunca se sirve a nadie algo que su validador rechace.
 
 import { RECETAS } from '../../datos/recetas.js';
+import { ALIMENTOS, SUSTITUTOS } from '../../datos/alimentos.js';
 import { candidatas, restringir, preferencias, montarSemana, clase, FRECUENCIA, PROCESADA_HIPERTENSION } from './motor.js';
+import { adaptar, vale } from './recetario.js';
 import { menuConPropuesta } from './propuesta.js';
 import { huella } from '../../reglas/juntos.js';
 
-export const VERSION_MENU_JUNTOS = 1;
+// 2: con la versión para los dos (C-NUT-JUNTOS-10). Un documento de otra versión no se mezcla: «tenéis versiones
+// distintas de la app» (la 1 no publicaba sus cambios de ingrediente y cocinar una vez podría no ser seguro).
+export const VERSION_MENU_JUNTOS = 2;
 const SEMANA = /^\d{4}-W\d{2}$/;
 const PRINCIPALES = ['comida', 'cena'];
 
-// ── Códigos cortos de receta ──
+// ── Códigos cortos de receta y de alimento ──
 // 5 símbolos en base 36 (FNV-1a del id): el documento cifrado tiene un tope de 4096 caracteres y los ids enteros de
-// las 134 recetas de comida y cena no caben. Un código que este móvil no conoce (otra versión del recetario) se ignora:
-// esa receta no entra en la intersección. Una prueba vigila que no haya dos recetas con el mismo código.
+// las 134 recetas de comida y cena no caben. Un código de receta que este móvil no conoce (otra versión del
+// recetario) se ignora: esa receta no entra en la intersección. Un código de alimento que no conoce invalida el
+// documento (no se puede saber qué cambio de seguridad era). Una prueba vigila que no haya dos con el mismo código.
 export const LARGO_COD = 5;
 export function codigoReceta(id) {
   let h = 2166136261;
   for (let i = 0; i < id.length; i++) { h ^= id.charCodeAt(i); h = Math.imul(h, 16777619); }
   return ((h >>> 0) % 60466176).toString(36).padStart(LARGO_COD, '0');
 }
+export const codigoAlimento = codigoReceta;
 const POR_CODIGO = new Map(RECETAS.map(r => [codigoReceta(r.id), r.id]));
+const ALIM_POR_CODIGO = new Map(Object.keys(ALIMENTOS).map(id => [codigoAlimento(id), id]));
+const QUITAR = '_____'; // «se quita» en un cambio de ingrediente
 const COD = /^[0-9a-z]+$/;
+// Relleno (C-NUT-JUNTOS-2): cada campo va a un largo fijo, así el servidor (que solo ve el tamaño del texto cifrado)
+// no sabe cuántas recetas valen a cada uno ni cuántos cambios hay.
+const PRINCIPALES_TODAS = RECETAS.filter(r => r.c.some(c => PRINCIPALES.includes(c))).length;
+export const LARGO_IDS = PRINCIPALES_TODAS * LARGO_COD;
+export const MAX_AD = Object.keys(SUSTITUTOS).length;
+export const LARGO_AD = MAX_AD * 2 * LARGO_COD;
+export const MAX_GU = 30;
+export const LARGO_GU = MAX_GU * LARGO_COD;
+const LARGO_H = 16;
+const rellenar = (t, n) => t + '-'.repeat(Math.max(0, n - t.length));
+const sinRelleno = t => (typeof t === 'string' ? t.replace(/-+$/, '') : t);
+
 export const empaquetar = ids => [...new Set(ids)].map(codigoReceta).sort().join('');
 export function desempaquetar(t, max = 400) {
-  if (typeof t !== 'string' || t.length % LARGO_COD || t.length > max * LARGO_COD || !COD.test(t)) return [];
+  t = sinRelleno(t);
+  if (typeof t !== 'string' || t.length % LARGO_COD || t.length > max * LARGO_COD || (t && !COD.test(t))) return [];
   const out = new Set();
   for (let i = 0; i < t.length; i += LARGO_COD) { const id = POR_CODIGO.get(t.slice(i, i + LARGO_COD)); if (id) out.add(id); }
   return [...out].sort();
 }
 // Platos de comida y cena de la semana: 7 × { comida: [ids], cena: [ids] } ↔ 7 textos «códigos de la comida|de la cena».
+// Aquí un código desconocido invalida todo (son platos que hay que servir tal cual).
 const codigos = ids => ids.map(codigoReceta).join('');
 export const empaquetarPlatos = platos => platos.map(d => `${codigos(d.comida || [])}|${codigos(d.cena || [])}`);
-function desempaquetarPlatos(l) {
+export function desempaquetarPlatos(l) {
   if (!Array.isArray(l) || l.length !== 7) return null;
   const leer = t => { if (typeof t !== 'string' || !t || t.length > 3 * LARGO_COD || t.length % LARGO_COD || !COD.test(t)) return null; const ids = []; for (let i = 0; i < t.length; i += LARGO_COD) { const id = POR_CODIGO.get(t.slice(i, i + LARGO_COD)); if (!id) return null; ids.push(id); } return ids; };
   const out = [];
@@ -63,23 +85,93 @@ function desempaquetarPlatos(l) {
   }
   return out;
 }
+// Cambios de ingrediente { alimento: sustituto | '' (se quita) } ↔ pares de códigos. null si hay algo que no se entiende.
+export function empaquetarAd(ad) {
+  return Object.keys(ad).map(de => codigoAlimento(de) + (ad[de] ? codigoAlimento(ad[de]) : QUITAR)).sort().join('');
+}
+export function desempaquetarAd(t) {
+  t = sinRelleno(t);
+  if (typeof t !== 'string' || t.length % (2 * LARGO_COD) || t.length > LARGO_AD || (t && !/^[0-9a-z_]+$/.test(t))) return null;
+  const out = {};
+  for (let i = 0; i < t.length; i += 2 * LARGO_COD) {
+    const de = ALIM_POR_CODIGO.get(t.slice(i, i + LARGO_COD)), ca = t.slice(i + LARGO_COD, i + 2 * LARGO_COD);
+    const a = ca === QUITAR ? '' : ALIM_POR_CODIGO.get(ca);
+    if (!de || a === undefined || Object.prototype.hasOwnProperty.call(out, de)) return null;
+    out[de] = a;
+  }
+  return out;
+}
 
 // ── Lo que publica un móvil (C-NUT-JUNTOS-2) ──
 // Sus candidatas de comida y cena: las mismas que el motor le dejaría usar (alergias, dieta, sin lactosa o gluten, «no
 // lo quiero», platos rechazados, embarazo, tensión alta y riñón). `p`: preferencias del motor (preferencias(S)).
-export function idsPublicables(p) {
+const seguridad = p => ({ ...p, evitar: [] }); // lo que no es de gusto: todo menos «No lo quiero»
+function principalesDe(p) {
   const cand = candidatas(p);
-  return [...new Set(PRINCIPALES.flatMap(c => cand[c].map(x => x.rec.id)))].sort();
+  const m = new Map();
+  for (const c of PRINCIPALES) for (const x of cand[c]) m.set(x.rec.id, x.rec);
+  return [...m.values()].sort((a, b) => (a.id < b.id ? -1 : 1));
+}
+// C-NUT-JUNTOS-10: sus cambios de ingrediente que NO son de gusto (alergias, sin gluten o lactosa, dieta, embarazo,
+// tensión alta, riñón) en sus recetas de comida y cena. El mismo alimento se cambia siempre por lo mismo (recetario.adaptar).
+export function adaptacionesDe(p) {
+  const ps = seguridad(p), ad = {};
+  for (const rec of principalesDe(p)) { const x = adaptar(rec.i, ps); if (x) for (const c of x.cambios) ad[c.de] = c.a || ''; }
+  return ad;
+}
+// Las recetas en que tiene además un cambio de gusto («No lo quiero»): a la pareja solo le llega que es otra variante.
+export function variantesDe(p) {
+  const ps = seguridad(p);
+  return principalesDe(p).filter(rec => { const a = adaptar(rec.i, p), b = adaptar(rec.i, ps); return a && b && a.cambios.length !== b.cambios.length; }).map(r => r.id);
+}
+// Los cambios de los dos, mezclados (simétrico): si los dos cambian un alimento por cosas distintas, las recetas con
+// ese alimento no pueden ser comunes (`choque`).
+export function mezclarAd(a = {}, b = {}) {
+  const s = {}, choque = new Set();
+  for (const de of [...new Set([...Object.keys(a), ...Object.keys(b)])].sort()) {
+    const x = Object.prototype.hasOwnProperty.call(a, de) ? a[de] : undefined;
+    const y = Object.prototype.hasOwnProperty.call(b, de) ? b[de] : undefined;
+    if (x !== undefined && y !== undefined && x !== y) { choque.add(de); continue; }
+    s[de] = x !== undefined ? x : y;
+  }
+  return { s, choque };
+}
+// La versión para los dos de una receta (los cambios mezclados aplicados) o null si choca.
+export function versionComun(rec, { s, choque }) {
+  const i = [];
+  for (const [id, g] of rec.i) {
+    if (choque.has(id)) return null;
+    if (!Object.prototype.hasOwnProperty.call(s, id)) { i.push([id, g]); continue; }
+    if (s[id]) i.push([s[id], g]);
+  }
+  return i;
+}
+// Sus candidatas de comida y cena que siguen valiéndole en la versión para los dos (`adPareja`: los cambios que publicó
+// la pareja). Así, un plato cuyo cambio de seguridad no vale al otro (p. ej. la versión sin gluten lleva algo a lo que
+// es alérgico) no entra en la intersección.
+export function idsPublicables(p, adPareja = null) {
+  const recs = principalesDe(p);
+  if (!adPareja) return recs.map(r => r.id);
+  const mez = mezclarAd(adaptacionesDe(p), adPareja), ps = seguridad(p);
+  return recs.filter(rec => {
+    const i = versionComun(rec, mez);
+    return !!i && i.every(([id]) => vale(id, ps)) && !!adaptar(i, p);
+  }).map(r => r.id);
 }
 // Lo que llega del otro móvil es un dato no fiable: forma estricta, sin claves desconocidas.
-// { v: 1, semana, ids: 'códigos', vuelta, no: [huellas rechazadas], ia?: { base, p: [7 × 'códigos|códigos'] } }
+// { v: 2, semana, ids: 'códigos', ad: 'pares de códigos', gu: 'códigos', vuelta, no: [huellas rechazadas], h: huella
+//   del menú común que sirve, ia?: { base, p: [7 × 'códigos|códigos'] } }. null si no vale (o es de otra versión).
+export const MAX_VUELTA = 1000;
 export function normalizarMenuJuntos(x) {
   if (!x || typeof x !== 'object' || Array.isArray(x) || x.v !== VERSION_MENU_JUNTOS || typeof x.semana !== 'string' || !SEMANA.test(x.semana)) return null;
-  const ids = desempaquetar(x.ids);
+  const ad = desempaquetarAd(x.ad);
+  if (!ad) return null;
+  const h = sinRelleno(x.h);
   const out = {
-    v: VERSION_MENU_JUNTOS, semana: x.semana, ids,
-    vuelta: Number.isInteger(x.vuelta) && x.vuelta >= 0 && x.vuelta <= 1000 ? x.vuelta : 0,
+    v: VERSION_MENU_JUNTOS, semana: x.semana, ids: desempaquetar(x.ids), ad, gu: desempaquetar(x.gu, MAX_GU),
+    vuelta: Number.isInteger(x.vuelta) && x.vuelta >= 0 ? Math.min(x.vuelta, MAX_VUELTA) : 0,
     no: [...new Set((Array.isArray(x.no) ? x.no : []).filter(h => typeof h === 'string' && /^[0-9a-z]{1,16}$/.test(h)))].slice(0, 12),
+    h: typeof h === 'string' && /^[0-9a-z]{1,16}$/.test(h) ? h : '',
   };
   if (x.ia && typeof x.ia === 'object' && typeof x.ia.base === 'string' && /^[0-9a-z]{1,16}$/.test(x.ia.base)) {
     const platos = desempaquetarPlatos(x.ia.p);
@@ -87,9 +179,15 @@ export function normalizarMenuJuntos(x) {
   }
   return out;
 }
-// La forma que se publica (lo contrario de normalizarMenuJuntos).
-export function publicacion({ semana, ids, vuelta = 0, no = [], ia = null }) {
-  return { v: VERSION_MENU_JUNTOS, semana, ids: empaquetar(ids), vuelta, no: no.slice(-12), ...(ia ? { ia: { base: ia.base, p: empaquetarPlatos(ia.platos) } } : {}) };
+// ¿Es un documento de menú de otra versión de la app? (para decirlo en vez de «esperando»)
+export const otraVersion = x => !!x && typeof x === 'object' && Number.isInteger(x.v) && x.v !== VERSION_MENU_JUNTOS;
+// La forma que se publica (lo contrario de normalizarMenuJuntos), con cada campo a su largo fijo.
+export function publicacion({ semana, ids, ad = {}, gu = [], vuelta = 0, no = [], h = '', ia = null }) {
+  return {
+    v: VERSION_MENU_JUNTOS, semana, ids: rellenar(empaquetar(ids), LARGO_IDS), ad: rellenar(empaquetarAd(ad), LARGO_AD),
+    gu: rellenar(empaquetar(gu).slice(0, LARGO_GU), LARGO_GU), vuelta: Math.min(vuelta, MAX_VUELTA), no: no.slice(-12), h: rellenar(h || '', LARGO_H),
+    ...(ia ? { ia: { base: ia.base, p: empaquetarPlatos(ia.platos) } } : {}),
+  };
 }
 
 // ── Los platos comunes (C-NUT-JUNTOS-3) ──
@@ -101,40 +199,48 @@ const PREFS_NEUTRAS = preferencias({ comidas: 3 }, NEUTRO);
 const esPescado = g => g.includes('pescado-blanco') || g.includes('pescado-azul') || g.includes('marisco');
 const esCarne = g => g.includes('ave') || g.includes('carne-roja');
 const catPrincipal = xs => { const s = xs.find(x => x.rec.pl !== 'primero') || xs[0]; return s ? s.cat : null; };
+// El contexto del motor con la versión para los dos de los platos comunes (C-NUT-JUNTOS-10).
+const conAd = (comunes, s) => (s && Object.keys(s).length ? { adJuntos: { s, r: comunes } } : {});
 
-let candNeutras = null;
-function infoNeutra(comunes) {
-  if (!candNeutras) candNeutras = candidatas(PREFS_NEUTRAS);
-  const cand = restringir(candNeutras, comunes);
-  return Object.fromEntries(PRINCIPALES.map(c => [c, new Map(cand[c].map(x => [x.rec.id, x]))]));
+const memoInfo = new Map();
+function infoNeutra(comunes, s = null) {
+  const k = JSON.stringify([comunes, s || {}]);
+  if (memoInfo.has(k)) return memoInfo.get(k);
+  const p = s && Object.keys(s).length ? preferencias({ comidas: 3 }, NEUTRO, conAd(comunes, s)) : PREFS_NEUTRAS;
+  const cand = restringir(candidatas(p), comunes);
+  const out = Object.fromEntries(PRINCIPALES.map(c => [c, new Map(cand[c].map(x => [x.rec.id, x]))]));
+  if (memoInfo.size > 8) memoInfo.clear();
+  memoInfo.set(k, out);
+  return out;
 }
 
 // ¿Valen estos platos comunes para la semana de los dos? Solo ids de la intersección y de su comida; plato único o
 // primero y segundo; sin repetir en la semana; como mucho un plato con huevo al día; comida y cena sin la misma clase
 // ni familia; y las frecuencias de C-NUT-FREC-1 con los máximos más estrictos (procesada ≤ 1). El pescado y el azul
-// solo se exigen si la intersección los tiene.
-export function cumpleComun(platos, comunes) {
-  if (!Array.isArray(platos) || platos.length !== 7) return false;
-  const info = infoNeutra(comunes);
+// solo se exigen si la intersección los tiene. Se mira la versión para los dos (`s`). Devuelve '' si valen o el
+// primer motivo por el que no.
+export function motivoNoComun(platos, comunes, s = null) {
+  if (!Array.isArray(platos) || platos.length !== 7) return 'forma';
+  const info = infoNeutra(comunes, s);
   const usadas = new Set();
   const f = { legumbre: 0, pescado: 0, azul: 0, carne: 0, carneRoja: 0, procesada: 0, huevo: 0 };
   for (const d of platos) {
     const xsDe = {};
     for (const c of PRINCIPALES) {
       const ids = d && d[c];
-      if (!Array.isArray(ids) || !ids.length || ids.length > 2) return false;
+      if (!Array.isArray(ids) || !ids.length || ids.length > 2) return 'forma';
       const xs = ids.map(id => info[c].get(id));
-      if (xs.some(x => !x)) return false;
-      if (xs.length === 1 ? xs[0].rec.pl !== 'unico' : !(xs[0].rec.pl === 'primero' && xs[1].rec.pl === 'segundo')) return false;
-      for (const x of xs) { if (usadas.has(x.rec.id)) return false; usadas.add(x.rec.id); }
+      if (xs.some(x => !x)) return 'no-comun';
+      if (xs.length === 1 ? xs[0].rec.pl !== 'unico' : !(xs[0].rec.pl === 'primero' && xs[1].rec.pl === 'segundo')) return 'forma';
+      for (const x of xs) { if (usadas.has(x.rec.id)) return 'repetido'; usadas.add(x.rec.id); }
       xsDe[c] = xs;
     }
     const todos = [...xsDe.comida, ...xsDe.cena];
-    if (todos.filter(x => x.huevo).length > 1) return false;
+    if (todos.filter(x => x.huevo).length > 1) return 'huevo-dia';
     const a = catPrincipal(xsDe.comida), b = catPrincipal(xsDe.cena);
-    if (a && b && clase(a) === clase(b)) return false;
+    if (a && b && clase(a) === clase(b)) return 'clase';
     const fams = new Set(xsDe.comida.map(x => x.fam).filter(Boolean));
-    if (xsDe.cena.some(x => x.fam && fams.has(x.fam))) return false;
+    if (xsDe.cena.some(x => x.fam && fams.has(x.fam))) return 'familia';
     for (const x of todos) {
       const g = x.grupos;
       if (g.includes('legumbre')) f.legumbre++;
@@ -147,34 +253,38 @@ export function cumpleComun(platos, comunes) {
     }
   }
   const hay = k => PRINCIPALES.some(c => [...info[c].values()].some(x => x.grupos.includes(k)));
-  if (f.legumbre < FRECUENCIA.legumbre[0]) return false;
-  if ((hay('pescado-blanco') || hay('pescado-azul') || hay('marisco')) && f.pescado < FRECUENCIA.pescado[0]) return false;
-  if (hay('pescado-azul') && f.azul < FRECUENCIA.azul[0]) return false;
-  return f.pescado <= FRECUENCIA.pescado[1] && f.azul <= FRECUENCIA.azul[1] && f.carne <= FRECUENCIA.carne[1]
-    && f.carneRoja <= FRECUENCIA.carneRoja[1] && f.procesada <= PROCESADA_HIPERTENSION && f.huevo <= FRECUENCIA.huevo[1];
+  if (f.legumbre < FRECUENCIA.legumbre[0]) return 'legumbre';
+  if ((hay('pescado-blanco') || hay('pescado-azul') || hay('marisco')) && f.pescado < FRECUENCIA.pescado[0]) return 'pescado';
+  if (hay('pescado-azul') && f.azul < FRECUENCIA.azul[0]) return 'azul';
+  if (f.pescado > FRECUENCIA.pescado[1] || f.azul > FRECUENCIA.azul[1]) return 'pescado-max';
+  if (f.carne > FRECUENCIA.carne[1] || f.carneRoja > FRECUENCIA.carneRoja[1]) return 'carne';
+  if (f.procesada > PROCESADA_HIPERTENSION) return 'procesada';
+  if (f.huevo > FRECUENCIA.huevo[1]) return 'huevo';
+  return '';
 }
+export const cumpleComun = (platos, comunes, s = null) => !motivoNoComun(platos, comunes, s);
 
 // La elección por reglas: el motor de siempre con el objetivo neutro, 3 comidas y solo la intersección en comida y
 // cena. El reparto de la semana (C-NUT-FREC-2) es el de la dieta que admite la intersección: se prueba con todo, luego
 // vegetariana y luego vegana (sin carne ni pescado en la intersección, el de «con todo» lo llenaría de legumbre), y se
 // queda la primera que cumple. Con menos platos que de costumbre el motor no siempre llega a todo a la primera (avisa,
 // C-NUT-MENU-6): se prueban hasta INTENTOS semillas derivadas, siempre en el mismo orden. Determinista (misma
-// intersección, semana y semilla → mismos platos). null si no se puede.
+// intersección, versión, semana y semilla → mismos platos). null si no se puede.
 export const INTENTOS = 10;
 const memoReglas = new Map();
-export function eleccionReglas(comunes, semana, semilla) {
-  const k = `${semana}|${semilla}|${comunes.join(',')}`;
+export function eleccionReglas(comunes, semana, semilla, s = null) {
+  const k = `${semana}|${semilla}|${comunes.join(',')}|${JSON.stringify(s || {})}`;
   if (memoReglas.has(k)) return memoReglas.get(k);
   let platos = null;
-  const info = infoNeutra(comunes);
+  const info = infoNeutra(comunes, s);
   const conCarneOPescado = PRINCIPALES.some(c => [...info[c].values()].some(x => esCarne(x.grupos) || esPescado(x.grupos)));
   const dietas = conCarneOPescado ? ['omnivora', 'vegetariana', 'vegana'] : ['vegetariana', 'vegana'];
   fuera: for (const dieta of dietas) {
     for (let i = 0; i < INTENTOS; i++) {
       try {
-        const m = montarSemana({ objetivo: NEUTRO, nutricion: { comidas: 3, dieta }, semana, semilla: (semilla + i * 7919) % 1e9, anteriores: [], comunes });
+        const m = montarSemana({ objetivo: NEUTRO, nutricion: { comidas: 3, dieta }, semana, semilla: (semilla + i * 7919) % 1e9, anteriores: [], comunes, ...conAd(comunes, s) });
         const x = m.dias.map(d => ({ comida: d.comida.platos.map(y => y.r), cena: d.cena.platos.map(y => y.r) }));
-        if (cumpleComun(x, comunes)) { platos = x; break fuera; }
+        if (cumpleComun(x, comunes, s)) { platos = x; break fuera; }
       } catch { break; /* con esta dieta no hay platos: la siguiente */ }
     }
   }
@@ -183,31 +293,40 @@ export function eleccionReglas(comunes, semana, semilla) {
   return platos;
 }
 
-// Huella de una base (la intersección, la semana y la vuelta) y de unos platos comunes sobre ella.
-export const huellaBase = (semana, vuelta, comunes) => huella(['menu', semana, vuelta, comunes]);
+// Huella de una base (la intersección con su versión para los dos, la semana y la vuelta) y de unos platos sobre ella.
+export const huellaBase = (semana, vuelta, comunes, s = {}) => huella(['menu', semana, vuelta, comunes, s]);
 export const huellaPlatos = (base, platos) => huella([base, platos.map(d => [d.comida, d.cena])]);
 
 // Lo de un móvil que vale para esta semana: de esta semana, todo; de otra (aún no ha abierto Comida esta semana, o
-// va con otra hora), solo sus candidatas, como supuestas (sin vuelta, rechazos ni elección de la IA).
+// va con otra hora), sus candidatas y sus cambios, como supuestas (sin vuelta, rechazos, menú servido ni elección de la IA).
 function deLaSemana(x, semana) {
   const n = normalizarMenuJuntos(x);
   if (!n) return null;
-  return n.semana === semana ? { ...n, supuesta: false } : { ...n, vuelta: 0, no: [], ia: undefined, supuesta: true };
+  return n.semana === semana ? { ...n, supuesta: false } : { ...n, vuelta: 0, no: [], h: '', ia: undefined, supuesta: true };
 }
 
 // ── La resolución (simétrica: f(a, b) = f(b, a)) ──
 // a, b: lo publicado por cada móvil (en la forma de publicacion()). semilla: la de la pareja (sale del código).
-// Devuelve { estado: 'ok', comun: { huella, platos, fuente: 'ia' | 'reglas' }, comunes, base, vuelta, supuesta }
-// o { estado: 'esperando' | 'pocos' | 'rechazado', … } (cada uno con su menú).
+// Devuelve { estado: 'ok', comun: { huella, platos, fuente: 'ia' | 'reglas' }, comunes, s, base, vuelta, supuesta }
+// o { estado: 'esperando' | 'pocos' | 'nocuadra' | 'rechazado', … } (cada uno con su menú). 'pocos': menos de
+// MIN_COMUNES platos en común; 'nocuadra': los hay, pero no sale una semana que cumpla C-NUT-JUNTOS-3; 'rechazado':
+// salía, pero el validador de alguno la rechazó (también las siguientes semillas que se prueban).
 export const MIN_COMUNES = 14;
+export const OTRAS_SEMILLAS = 3;
 export function resolverComun(a, b, semana, semilla = 0) {
   const A = deLaSemana(a, semana), B = deLaSemana(b, semana);
   if (!A || !B) return { estado: 'esperando' };
   const enB = new Set(B.ids);
-  const comunes = A.ids.filter(id => enB.has(id));
+  const mez = mezclarAd(A.ad, B.ad);
+  const porId = new Map(RECETAS.map(r => [r.id, r]));
+  // La intersección, sin las recetas cuya versión para los dos choca (cada móvil quita además las que no le valen).
+  const comunes = A.ids.filter(id => enB.has(id) && porId.has(id) && versionComun(porId.get(id), mez));
+  // Los cambios que tocan a algún plato común (el resto no hace falta para nada).
+  const enComunes = new Set(comunes.flatMap(id => porId.get(id).i.map(([x]) => x)));
+  const s = Object.fromEntries(Object.entries(mez.s).filter(([de]) => enComunes.has(de)));
   const vuelta = Math.max(A.vuelta, B.vuelta);
-  const base = huellaBase(semana, vuelta, comunes);
-  const fuera = { comunes, base, vuelta, supuesta: A.supuesta || B.supuesta };
+  const base = huellaBase(semana, vuelta, comunes, s);
+  const fuera = { comunes, s, base, vuelta, supuesta: A.supuesta || B.supuesta };
   if (comunes.length < MIN_COMUNES) return { estado: 'pocos', ...fuera };
   const no = new Set([...A.no, ...B.no]);
   // Primero lo que eligió una IA para esta misma base (si hay dos, la de huella menor); después, las reglas.
@@ -217,31 +336,52 @@ export function resolverComun(a, b, semana, semilla = 0) {
   const probar = op => {
     if (!op || !op.platos) return null;
     if (no.has(op.huella)) { rechazado = true; return null; }
-    return cumpleComun(op.platos, comunes) ? op : null;
+    return cumpleComun(op.platos, comunes, s) ? op : null;
   };
   for (const op of deIA) { const ok = probar(op); if (ok) return { estado: 'ok', comun: ok, ...fuera }; }
-  const platos = eleccionReglas(comunes, semana, (semilla + vuelta) % 1e9);
-  const ok = probar(platos && { platos, fuente: 'reglas', huella: huellaPlatos(base, platos) });
-  if (ok) return { estado: 'ok', comun: ok, ...fuera };
-  return { estado: rechazado ? 'rechazado' : 'pocos', ...fuera };
+  // Las reglas, y si alguien rechazó esa semana, la de la semilla siguiente (hasta OTRAS_SEMILLAS más).
+  for (let j = 0; j <= OTRAS_SEMILLAS; j++) {
+    const platos = eleccionReglas(comunes, semana, (semilla + vuelta + j * 104729) % 1e9, s);
+    if (!platos) break;
+    const ok = probar({ platos, fuente: 'reglas', huella: huellaPlatos(base, platos) });
+    if (ok) return { estado: 'ok', comun: ok, ...fuera };
+    if (!rechazado) break;
+  }
+  return { estado: rechazado ? 'rechazado' : 'nocuadra', ...fuera };
 }
 
 // ── El menú de cada uno con los platos comunes (C-NUT-JUNTOS-5) ──
-// ctx: el de montarSemana para ESTA persona (con `comunes`). comun: el de resolverComun. propuesta: lo que propuso su
-// IA para el resto de comidas (o null: las reglas). Pasa por su validador con la comida y la cena fijas y pone sus
-// raciones (racionarSemana). Devuelve { ok: true, menu } o { ok: false, motivo } (esta persona rechaza esos platos).
-export function menuDeComun(ctx, comun, propuesta = null, { sinCifras = false } = {}) {
+// ctx: el de montarSemana para ESTA persona (con `comunes` y `adJuntos`). comun: el de resolverComun. propuesta: lo
+// que propuso su IA para el resto de comidas (o null: las reglas). Pasa por su validador con la comida y la cena fijas
+// y pone sus raciones (racionarSemana). Devuelve { ok: true, menu } o { ok: false, motivo } (esta persona rechaza esos
+// platos). La nota de un día de la IA solo se queda si la comida y la cena de ese día son las que ella eligió (si no,
+// hablaría de otros platos); el resumen, solo si lo son todas.
+const mismos = (a, b) => Array.isArray(a) && Array.isArray(b) && a.length === b.length && [...a].sort().join(',') === [...b].sort().join(',');
+export function menuDeComun(ctx, comun, propuesta = null, { sinCifras = false, s = null } = {}) {
   const deIA = propuesta && Array.isArray(propuesta.dias) ? propuesta.dias : [];
+  let todosIguales = true;
   const dias = comun.platos.map((d, i) => {
     const suyo = deIA.find(x => x && x.dia === i + 1);
-    const resto = (suyo && Array.isArray(suyo.comidas) ? suyo.comidas : []).filter(x => x && !PRINCIPALES.includes(x.comida));
-    return { dia: i + 1, nota: suyo ? suyo.nota : '', comidas: [...resto, { comida: 'comida', platos: d.comida }, { comida: 'cena', platos: d.cena }] };
+    const comidas = suyo && Array.isArray(suyo.comidas) ? suyo.comidas : [];
+    const resto = comidas.filter(x => x && !PRINCIPALES.includes(x.comida));
+    const deEl = c => { const x = comidas.find(y => y && y.comida === c); return x ? x.platos : null; };
+    const igual = mismos(deEl('comida'), d.comida) && mismos(deEl('cena'), d.cena);
+    if (!igual) todosIguales = false;
+    return { dia: i + 1, nota: suyo && igual ? suyo.nota : '', comidas: [...resto, { comida: 'comida', platos: d.comida }, { comida: 'cena', platos: d.cena }] };
   });
-  const v = menuConPropuesta(ctx, { resumen: propuesta ? propuesta.resumen : '', dias }, { sinCifras, fijos: PRINCIPALES });
+  const v = menuConPropuesta(ctx, { resumen: propuesta && todosIguales ? propuesta.resumen : '', dias }, { sinCifras, fijos: PRINCIPALES });
   if (v.fuente !== 'ia') return { ok: false, motivo: v.motivo };
   const menu = v.menu;
   if (!propuesta) { delete menu.fuente; delete menu.ia; }
-  menu.juntos = { h: comun.huella, f: comun.platos.map(d => `${d.comida.join(',')}|${d.cena.join(',')}`), ...(comun.fuente === 'ia' ? { ia: true } : {}) };
+  // La versión para los dos se guarda con el menú (solo los cambios de sus platos comunes): así la ven igual las
+  // pantallas, la lista de la compra y las raciones (motor.preferencias).
+  const enF = new Set(comun.platos.flatMap(d => [...d.comida, ...d.cena]));
+  const usados = new Set(RECETAS.filter(r => enF.has(r.id)).flatMap(r => r.i.map(([x]) => x)));
+  const a = Object.fromEntries(Object.entries(s || {}).filter(([de]) => usados.has(de)));
+  menu.juntos = {
+    h: comun.huella, f: comun.platos.map(d => `${d.comida.join(',')}|${d.cena.join(',')}`),
+    ...(comun.fuente === 'ia' ? { ia: true } : {}), ...(Object.keys(a).length ? { a } : {}),
+  };
   return { ok: true, menu };
 }
 // Los platos de comida y cena de un menú (para publicar la elección de la IA).
