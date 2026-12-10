@@ -13,7 +13,7 @@ import { nivelesZona, ex, ZONAS } from '../../reglas/catalogo.js';
 import { LUGARES, DIAS } from '../../datos/constantes.js';
 import { porQueEjercicio, porQueRehab, resumenDia, nombreCoherente, lista, minutosSesion, nombreZona, bandasHoy, contextoDia, reglaCardio, minutosCalentamiento, minutosVuelta, minus, permitidoEn, valePrincipal, tareasDelDia, sincronizarDosis } from './dia.js';
 import { planReglas, planDeLaSemana, diaElegido, estadoDias, planDeHoy, fijosValidos, diasPrevios, sinChoques } from './plan.js';
-import { fijosJuntos, paraDiaJuntos } from './juntos.js';
+import { fijosJuntos, paraDiaJuntos, sesionHoyAbierta } from './juntos.js';
 import { ajustarAlCheckin, motivoIA } from './checkin.js';
 import { validarSesion, esUltimoRecurso, topeMinutos, lugarJuntos } from './validar.js';
 import { alarmaPendiente, preguntaAlarma, respondidasNo, normalizarTexto, T2 } from './alarma.js';
@@ -333,6 +333,12 @@ export async function crearSesionHoy(ci, op = {}) {
 // semana: { dias: [1..7], minutos, lugares }, conIA. signal y alProgreso como en crearSesionHoy: cancelar
 // la espera deja el plan de las reglas al momento. Si la IA falla, el plan lleva `iaFallo` { motivo, semana }
 // para la nota fija y «Reintentar con IA». Si el plan cambia mientras se espera, la respuesta se descarta.
+// Un día del plan con lo de una sesión (la de hoy ya abierta, al rehacer la semana sin plan para hoy).
+const diaDeSesion = (s, ds) => ({
+  diaSemana: ds, nombre: s.nombre, foco: s.foco || '', lugar: s.lugar, minutos: s.minutos || null, tipo: s.tipo || null,
+  explicacion: (s.explicacion || []).slice(), calentamiento: (s.calentamiento || []).slice(), vuelta: (s.vuelta || []).slice(),
+  ejercicios: (s.ejercicios || []).map(x => ({ id: x.id, rol: x.rol, series: x.series, reps: x.reps, descanso: x.descanso, nota: x.nota || '', ...(x.kg != null ? { kg: x.kg } : {}), ...(x.superserie ? { superserie: true } : {}) })),
+});
 export async function crearPlanSemana(semana, { conIA = true, signal, alProgreso } = {}) {
   const S = estado();
   const creadoAntes = (S.plan && S.plan.creado) || '';
@@ -342,11 +348,18 @@ export async function crearPlanSemana(semana, { conIA = true, signal, alProgreso
   const hoy = diaSemana();
   const est = estadoDias(S);
   const hechas = est.filter(d => d.estado === 'hecho');
+  // Con la sesión de hoy ya preparada o empezada, hoy no se rehace (como en el reajuste de entrenar juntos,
+  // C-JUNTOS-6): se conserva su día del plan y la sesión cuenta como día previo.
+  const abierta = sesionHoyAbierta(S);
   // A mitad de semana solo se planifican los días que quedan; lo hecho se conserva.
-  const dias = semana.dias.filter(d => d >= hoy && !hechas.some(h => h.diaSemana === d));
-  const conservar = hechas.map(d => planDeLaSemana(S).dias.find(x => x.diaSemana === d.diaSemana));
-  // Lo hecho cuenta para el reparto, C-REP-1 y el techo semanal de lo que queda (C-REP-2, C-VOL-2).
-  const previos = diasPrevios(S, est);
+  const dias = semana.dias.filter(d => d >= hoy && !hechas.some(h => h.diaSemana === d) && !(abierta && d === hoy));
+  const pAntes = planDeLaSemana(S);
+  const conservar = hechas.map(d => pAntes && pAntes.dias.find(x => x.diaSemana === d.diaSemana)).filter(Boolean);
+  // Hoy, con la sesión abierta: su día del plan si lo había; si no y se pide hoy, un día hecho con esa sesión.
+  const hoyPlan = abierta && ((pAntes && pAntes.dias.find(x => x.diaSemana === hoy)) || (semana.dias.includes(hoy) ? diaDeSesion(abierta, hoy) : null));
+  if (hoyPlan) conservar.push(hoyPlan);
+  // Lo hecho y la sesión abierta cuentan para el reparto, C-REP-1 y el techo semanal de lo que queda (C-REP-2, C-VOL-2).
+  const previos = diasPrevios(S, est, abierta ? [{ diaSemana: hoy, lugar: abierta.lugar, ejercicios: abierta.ejercicios }] : []);
   // Días comunes con la pareja (C-JUNTOS-4): fijos en día y lugar; solo los de esta petición y en lugares suyos.
   const fijos = Object.fromEntries(Object.entries(fijosValidos(S, { ...fijosJuntos(dias), ...(semana.fijos || {}) }, dias)).filter(([, l]) => lugares.includes(l)));
   const conFijos = { ...semana, dias, lugares, fijos };
@@ -388,6 +401,7 @@ export async function crearPlanSemana(semana, { conIA = true, signal, alProgreso
 
 function normalizarPlan(S, p, lugares, dias, minutos, maxSuaves = 0, fijos = {}, previos = []) {
   const vistos = new Set();
+  const cambiosDe = {}; // los «Ajustado por la app» de cada día de la IA, para sumar los de C-REP-1 (C-IA-3)
   let suaves = 0;
   const out = (p.dias || []).map((d, i) => {
     const ds = Math.max(1, Math.min(7, +d.diaSemana || 1));
@@ -421,6 +435,7 @@ function normalizarPlan(S, p, lugares, dias, minutos, maxSuaves = 0, fijos = {},
     if (suave) suaves++;
     vistos.add(ds);
     const dd = c.sesion;
+    cambiosDe[ds] = c.cambios;
     if (c.cambios.length || jn.cambio) dd.explicacion = [...dd.explicacion, ...(jn.cambio ? [jn.cambio] : []), ...ajustadoEnUno(c.cambios)];
     return { diaSemana: ds, lugar, minutos: min, tipo: suave ? 'suave' : null, nombre: dd.nombre, foco: dd.foco, explicacion: dd.explicacion, calentamiento: dd.calentamiento, ejercicios: dd.ejercicios, vuelta: dd.vuelta, ...(fijos[ds] ? { juntos: true } : {}) };
   }).filter(Boolean);
@@ -430,7 +445,16 @@ function normalizarPlan(S, p, lugares, dias, minutos, maxSuaves = 0, fijos = {},
   rehechos.forEach(d => out.push({ ...d, explicacion: [...d.explicacion.slice(0, 1), 'Día completado por la app.', ...d.explicacion.slice(1)] }));
   out.sort((a, b) => a.diaSemana - b.diaSemana);
   // C-REP-1 también con lo ya hecho esta semana: el día de la IA que va detrás no repite el músculo cargado.
-  sinChoques(out, previos);
+  // Lo que recorta en un día de la IA se dice en su «Ajustado por la app» (C-IA-3), junto a lo que ya hubiera.
+  sinChoques(out, previos).forEach(({ diaSemana: ds, texto }) => {
+    const d = out.find(x => x.diaSemana === ds);
+    if (!d || !cambiosDe[ds]) return; // un día de la app ya dice que lo ha hecho la app
+    const antes = ajustadoEnUno(cambiosDe[ds])[0];
+    cambiosDe[ds] = [...cambiosDe[ds], texto];
+    const linea = ajustadoEnUno(cambiosDe[ds])[0];
+    const i = antes ? d.explicacion.indexOf(antes) : -1;
+    d.explicacion = i >= 0 ? d.explicacion.map((t, k) => (k === i ? linea : t)) : [...d.explicacion, linea];
+  });
   out.forEach(sincronizarDosis);
   return {
     semana: semanaISO(), creado: new Date().toISOString(), fuente: 'ia',

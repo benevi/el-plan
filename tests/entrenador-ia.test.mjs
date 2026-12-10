@@ -2,7 +2,7 @@
 // (de t1_ia.mjs y t5_plan.mjs de la auditoría). fetch se sustituye; nunca se llama al servidor real.
 import { test, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { fijarFecha } from './ayuda/comun.mjs';
+import { fijarFecha, modulo } from './ayuda/comun.mjs';
 import { nuevoS, ent, est, cat, ponerRed, hecha } from './ayuda/node.mjs';
 
 fijarFecha('2026-11-18T10:00'); // miércoles
@@ -376,4 +376,27 @@ test('C-JUNTOS-8: la barra libre de la IA en un día común lleva la dosis acomp
   const barra = d => d.ejercicios.find(x => x.id === 'press-banca-barra');
   assert.match(barra(d3).nota, /^Pide a tu compañero/);
   assert.ok(!barra(d5) || /^Sin ayudante/.test(barra(d5).nota));
+});
+
+test('C-IA-3 y C-REP-1: si la app recorta un día de la IA porque choca con lo ya hecho, lo dice en su «Ajustado por la app»', async () => {
+  const S = nuevoS({ objetivos: ['musculo'], nivel: 2, lugares: ['gym'] });
+  S.plan = ent.planReglas(S, { dias: [2, 3, 5], minutos: 60, lugares: ['gym'] });
+  // El martes (ayer) hecho con mucho pecho.
+  hecha(S, 1, [{ id: 'press-pecho-maquina', sets: [[30, 10], [30, 10], [30, 10], [30, 10]] }, { id: 'aperturas-maquina', sets: [[20, 12], [20, 12], [20, 12]] }]);
+  est.cambiar(() => {});
+  assert.equal(ent.estadoDias(est.estado()).find(d => d.diaSemana === 2).estado, 'hecho');
+  const pecho = [E('press-banca-mancuernas', 'principal', { series: 4 }), E('press-inclinado-maquina', 'principal', { series: 3 }), E('remo-sentado-polea'), E('prensa-piernas'), E('bici-estatica', 'cardio', { series: 1, reps: '10 min', descanso: 0 })];
+  respuesta = { plan: { resumen: 'r', criterios: 'c', progresion: 'p', dias: [dia(3, 'gym', pecho), dia(5, 'gym', [E('prensa-piernas'), E('jalon-pecho'), E('curl-femoral-tumbado'), E('bici-estatica', 'cardio', { series: 1, reps: '10 min', descanso: 0 })])] } };
+  await ent.crearPlanSemana({ dias: [2, 3, 5], minutos: 60, lugares: ['gym'] });
+  const p = est.estado().plan;
+  assert.equal(p.fuente, 'ia');
+  const mie = p.dias.find(d => d.diaSemana === 3);
+  const martes = est.estado().sesiones[Object.keys(est.estado().sesiones)[0]];
+  const { choquesSeguidos } = await import(modulo('js/areas/entrenador/plan.js'));
+  assert.deepEqual(choquesSeguidos([{ diaSemana: 2, ejercicios: martes.ejercicios }, mie]), [], 'sin choque con lo hecho');
+  const aj = mie.explicacion.filter(t => /^Ajustado por la app:/.test(t));
+  assert.equal(aj.length, 1, mie.explicacion.join(' | '));
+  assert.match(aj[0], /menos series de pecho para no cargarlo dos días seguidos \(también va el martes\)/);
+  const vie = p.dias.find(d => d.diaSemana === 5);
+  assert.ok(!vie.explicacion.some(t => /dos días seguidos/.test(t)), 'el día que no se toca no dice nada');
 });

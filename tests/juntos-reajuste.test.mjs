@@ -280,3 +280,50 @@ test('BAJA 3: si la app rehace días de una semana de la IA, deja de decir «ent
   JM.ajustarPlanJuntos(null);
   assert.equal(est.estado().plan.fuente, 'ia');
 });
+
+// ── Detalles (3.ª revisión) · Rehacer la semana a mano con la sesión de hoy abierta ──
+// La semana de verdad: los días del plan, con hoy cambiado por la sesión abierta (lo que se va a entrenar).
+function semanaReal(S) {
+  const ab = JM.sesionHoyAbierta(S);
+  const hoy = new Date().getDay() || 7;
+  return { ...S.plan, dias: S.plan.dias.map(d => (ab && d.diaSemana === hoy ? { ...d, ejercicios: ab.ejercicios } : d)) };
+}
+
+test('detalles 1: rehacer la semana a mano con la sesión de hoy abierta no rehace hoy y la cuenta (lunes, salud nivel 1, días 1-4)', async () => {
+  try {
+    await montar({ objetivos: ['salud'], nivel: 1, lugares: ['gym'] }, [1, 2, 3, 4], ['gym']);
+    const lunes = est.estado().plan.dias[0];
+    hacer(1, { abierta: true });
+    await ent.crearPlanSemana({ dias: [1, 2, 3, 4], minutos: 60, lugares: ['gym'] }, { conIA: false });
+    const p = est.estado().plan;
+    assert.deepEqual(p.dias[0], lunes, 'hoy, con su sesión preparada, no se rehace');
+    comprobar(est.estado(), semanaReal(est.estado()), 'lunes abierto');
+  } finally { fijarFecha('2026-12-07T09:00'); }
+});
+
+test('detalles 1: barrido rehaciendo a mano con hoy abierto (0 a 2 días hechos, otros días y lugares): 0 choques y 0 excesos', async () => {
+  const perfiles = [];
+  for (const nivel of [1, 2, 3]) for (const objetivos of [['salud'], ['musculo'], ['musculo', 'salud'], ['fuerza'], ['perder', 'salud'], ['resistencia']]) perfiles.push({ nivel, objetivos });
+  const semanas = [[1, 2, 3], [1, 2, 3, 4], [1, 2, 4, 5], [1, 2, 3, 4, 5], [1, 2, 3, 4, 5, 6], [1, 3, 4, 5]];
+  let n = 0;
+  try {
+    for (const pf of perfiles) for (const dias of semanas) for (const lugares of [['gym', 'piscina'], ['gym']]) for (const nHechos of [0, 1, 2]) {
+      const hoy = dias[nHechos];
+      // Lo que pide al rehacer: lo mismo, un día más al final, o solo el gimnasio.
+      for (const pide of [{ dias, lugares }, { dias: [...new Set([...dias, 6])].sort(), lugares }, { dias, lugares: ['gym'] }]) {
+        fijarFecha('2026-12-07T09:00');
+        await montar({ ...pf, lugares }, dias, lugares);
+        dias.slice(0, nHechos).forEach(d => hacer(d));
+        fijarFecha(`${fechaDe(hoy)}T09:00`);
+        hacer(hoy, { abierta: true });
+        const deHoy = est.estado().plan.dias.find(d => d.diaSemana === hoy);
+        await ent.crearPlanSemana({ ...pide, minutos: 60 }, { conIA: false });
+        const S = est.estado();
+        assert.deepEqual(S.plan.dias.find(d => d.diaSemana === hoy), deHoy, 'hoy no se rehace');
+        comprobar(S, semanaReal(S), `${pf.nivel} ${pf.objetivos} ${dias} ${lugares} hechos ${nHechos} pide ${pide.dias} ${pide.lugares}`);
+        n++;
+      }
+    }
+  } finally { fijarFecha('2026-12-07T09:00'); }
+  assert.ok(n >= 600, `${n} casos`);
+});

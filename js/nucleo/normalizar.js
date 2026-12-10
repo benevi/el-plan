@@ -406,6 +406,8 @@ export function normalizarEstado(x) {
   const a = esObjeto(x.ajustes) ? x.ajustes : {};
   const ajustes = { codigo: '', vibrar: bool(a.vibrar, true), sonido: bool(a.sonido, true) };
   const modo = enLista(a.modoSesion, ['foco', 'lista']); if (modo) ajustes.modoSesion = modo;
+  // Identificador de este móvil para entrenar juntos (opcional; viaja con las copias para recuperar su hueco).
+  if (typeof a.idJuntos === 'string' && /^[0-9a-f]{32}$/.test(a.idJuntos)) ajustes.idJuntos = a.idJuntos;
   const estado = {
     version: VERSION_DATOS,
     dueño: x.dueño,

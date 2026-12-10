@@ -379,13 +379,19 @@ export function diasPrevios(S, est, extra = []) {
 // Copia mínima (sin tocar el original) de un día previo: solo lo que cuenta para el reparto, el volumen y C-REP-1.
 const copiaPrevio = d => ({ diaSemana: +d.diaSemana, lugar: d.lugar, tipo: d.tipo || null, ejercicios: (d.ejercicios || []).filter(x => x && ex(x.id)).map(x => ({ id: x.id, rol: x.rol, series: +x.series || 0 })) });
 // C-REP-1 entre los días nuevos y con los previos: recorta el día nuevo del par (nunca uno previo).
+// Devuelve lo recortado, para decirlo (C-IA-3): [{ diaSemana, texto }], uno por día y músculo.
 export function sinChoques(nuevos, previos = []) {
   const esNuevo = n => nuevos.some(d => d.diaSemana === n);
+  const hecho = [];
   for (let g = 0; g < 30; g++) {
     const ch = choquesSeguidos([...previos, ...nuevos]).find(c => c.dias.some(esNuevo)); if (!ch) break;
     const d = nuevos.find(x => x.diaSemana === ch.dias[1]) || nuevos.find(x => x.diaSemana === ch.dias[0]);
     recortarDia(d, ch.m, 3);
+    const otro = ch.dias.find(n => n !== d.diaSemana);
+    const texto = `menos series de ${minus(MUSCULOS[ch.m] || ch.m)} para no cargarlo dos días seguidos (también va el ${minus(DIAS[otro])})`;
+    if (!hecho.some(x => x.diaSemana === d.diaSemana && x.texto === texto)) hecho.push({ diaSemana: d.diaSemana, texto });
   }
+  return hecho;
 }
 
 // semana: { dias [1..7], minutos, lugares, fijos? { diaSemana: lugar } (días comunes con la pareja, C-JUNTOS-4) }

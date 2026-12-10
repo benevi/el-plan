@@ -15,6 +15,8 @@ import { contextoMenu } from './ia.js';
 import { idsPublicables, publicacion, resolverComun, menuDeComun, normalizarMenuJuntos } from './comun.js';
 
 export const CLAVE_MENU_JUNTOS = 'pipos4-juntos-menu';
+// Lo que Perfil › Entrenar juntos dice que se comparte además (C-JUNTOS-10); vive aquí porque habla de comida.
+export const QUE_COMPARTE_MENU = ' y, si usáis Comida, qué recetas le valen a cada uno para la comida y la cena';
 const leer = () => { try { const x = JSON.parse(globalThis.localStorage.getItem(CLAVE_MENU_JUNTOS) || 'null'); return x && typeof x === 'object' && x.v === 1 ? x : { v: 1 }; } catch { return { v: 1 }; } };
 const oyentes = new Set();
 export function escucharMenuJuntos(f) { oyentes.add(f); return () => oyentes.delete(f); }
