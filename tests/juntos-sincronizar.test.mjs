@@ -89,9 +89,14 @@ test('emparejar los dos: los días que coinciden van el mismo día y en el mismo
 test('en el servidor solo hay texto cifrado: ni días, ni lugares, ni nombres', () => {
   assert.equal(blob.blobs.size, 2);
   for (const [k, v] of blob.blobs) {
-    assert.ok(!/victor|virginia|ABCD/i.test(k));
+    // La clave es un hash en hexadecimal (minúsculas): el código en mayúsculas no puede salir por azar.
+    assert.ok(!/victor|virginia/i.test(k) && !k.includes('ABCD'));
     const t = v.bytes.toString('utf8');
-    assert.ok(!/gym|piscina|dias|victor|virginia|epilepsia/i.test(JSON.parse(t).d) && /^\{"d":"[A-Za-z0-9_-]+","t":\d+\}$/.test(t));
+    assert.match(t, /^\{"d":"[A-Za-z0-9_-]+","t":\d+\}$/);
+    // Se busca el texto claro en los bytes, no en el base64: en base64 aleatorio «gym» o «dias» salen por azar
+    // (en torno a 1 de cada 60 ejecuciones). Con comillas y mayúsculas exactas, por azar es despreciable.
+    const bytes = Buffer.from(JSON.parse(t).d, 'base64url').toString('utf8');
+    for (const claro of ['"gym"', 'piscina', '"dias"', 'Víctor', 'Virginia', 'epilepsia']) assert.ok(!bytes.includes(claro), `sin «${claro}» en claro`);
   }
 });
 
