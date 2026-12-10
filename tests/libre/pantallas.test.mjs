@@ -270,7 +270,7 @@ test('la app no ha llamado nunca a /api (ni a ningún sitio)', async () => {
   w.localStorage.setItem('pipos4-juntos', JSON.stringify({ v: 1, codigo: 'ABCD2345EFGH' }));
   assert.equal(jm.emparejado(), false);
   assert.equal(await jm.sincronizar(), null);
-  assert.equal(jm.emparejar('ABCD2345EFGH'), false);
+  assert.equal(await jm.emparejar('ABCD2345EFGH'), false);
   await a.ir('juntos/ABCD2345EFGH');
   assert.equal($('[data-act="perfil.juntosEnlace"]'), null);
   w.localStorage.removeItem('pipos4-juntos');

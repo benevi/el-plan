@@ -62,9 +62,9 @@ test('crear un código: se enseña con su enlace y queda esperando a la pareja',
 
 test('la pareja se une (otro móvil, simulado en el servidor): la semana sale con «Juntos · …» en Hoy y en la semana', async () => {
   // El otro móvil escribe su disponibilidad cifrada con el mismo código (lo que haría su app).
-  const cred = await JM.credenciales(codigo, 'virginia');
+  const cred = await JM.credenciales({ k: await JM.derivar(codigo), id: JM.idNuevo() });
   const suya = { v: 1, semana: '2026-W50', dias: [1, 3, 5, 6], lugares: { 1: ['gym', 'piscina'], 3: ['gym', 'piscina'], 5: ['gym', 'piscina'], 6: ['gym'] }, piscina: 1, fijos: {}, quien: cred.quien };
-  await porLaFuncion('/api/juntos', { method: 'POST', headers: { 'content-type': 'application/json', 'x-app-code': 'secreto' }, body: JSON.stringify({ accion: 'escribir', pareja: cred.pareja, quien: cred.quien, d: await JM.cifrar(cred.clave, suya) }) });
+  await porLaFuncion('/api/juntos', { method: 'POST', headers: { 'content-type': 'application/json', 'x-app-code': 'secreto' }, body: JSON.stringify({ accion: 'escribir', pareja: cred.pareja, quien: cred.quien, d: await JM.cifrar(cred.clave, suya, JM.aadDe(cred.pareja, cred.quien)) }) });
   const r = await JM.sincronizar();
   assert.equal(r.estado, 'ok');
   await ent.crearPlanSemana({ dias: [1, 3, 5], minutos: 60, lugares: ['gym', 'piscina'] }, { conIA: false });
@@ -87,6 +87,19 @@ test('el enlace #juntos/<código> pregunta antes; con el mismo código dice que 
   assert.ok($('[data-act="perfil.juntosEnlace"]'));
   assert.match(a.vista().textContent, /Ya entrenas juntos con otro código/);
   assert.ok(!a.pantallaRota());
+});
+
+test('check-in de un día común con barra libre: «Hoy voy con mi pareja», marcado; al quitarlo cambia la dosis', async () => {
+  a.estado.cambiar(S => { S.plan.dias[0].ejercicios.unshift({ id: 'press-banca-barra', rol: 'principal', series: 3, reps: '8-12', descanso: 120, kg: 40, nota: '', motivo: '' }); });
+  await a.ir('hoy'); await a.tic();
+  a.clic('[data-act="entrenador.prepararHoy"]'); await a.tic();
+  const chip = () => a.doc.querySelector('.hoja [data-cambio="entrenador.ciPareja"]');
+  assert.ok(chip(), 'sale el chip');
+  assert.equal(chip().checked, true);
+  chip().checked = false;
+  chip().dispatchEvent(new a.w.Event('change', { bubbles: true })); await a.tic();
+  assert.equal(chip().checked, false);
+  a.clic('.hoja [data-cerrar-hoja]'); await a.tic();
 });
 
 test('dejar de entrenar juntos: pide confirmación, borra lo suyo del servidor y quita las marcas', async () => {

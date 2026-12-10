@@ -21,7 +21,7 @@ import {
   motivoCheckinCompleto, resumenUnToque, dolorReciente,
 } from './entrenador.js';
 import { esLibre } from '../../modo.js';
-import { emparejado, apuntarPedida, sincronizar, sincronizarAntesDePlan, avisoJuntos } from './juntos.js';
+import { emparejado, apuntarPedida, sincronizar, sincronizarAntesDePlan, avisoJuntos, preguntarPareja } from './juntos.js';
 
 export { planDeLaSemana, planDeHoy, estadoDias };
 
@@ -96,6 +96,7 @@ function hojaCheckin({ arriba = false } = {}) {
       ${mias.map(m => (miaVetada(S, m) ? chip(false, m.nombre, `disabled aria-disabled="true" aria-describedby="ci-mia-no-${h(m.id)}"`) : chip(mia && mia.id === m.id, m.nombre, `data-act="entrenador.ciMia" data-v="${h(m.id)}"`))).join('')}</div>
       ${mias.filter(m => miaVetada(S, m)).map(m => `<p class="ayuda" id="ci-mia-no-${h(m.id)}" data-mia-no>${h(motivoMiaVetada(m))}</p>`).join('')}
       ${mia && dia ? `<div class="chips">${casilla('entrenador.ciOcupar', ci.ocuparDia, `Cuenta como el día «${h(dia.nombre)}» del plan`)}</div>` : ''}</div>` : ''}
+    ${mia ? '' : chipPareja(dia)}
     <div class="grupo"><p class="grupo-et" id="ci-g-lugar">Dónde</p>${segmento('ci-g-lugar', lugaresCi(S, mia).map(l => [l, LUGARES[l]]), ci.lugar, v => `data-act="entrenador.ci" data-k="lugar" data-v="${h(v)}"`)}${avisoSinPiscina(S)}</div>
     <div class="grupo"><p class="grupo-et" id="ci-g-min">Tiempo <small>minutos</small></p>${segmento('ci-g-min', opcionesMin(ci.minutos).map(m => [m, String(m)]), ci.minutos, v => `data-act="entrenador.ci" data-k="minutos" data-v="${+v}" aria-label="${+v} minutos"`)}</div>
     <div class="grupo"><p class="grupo-et" id="ci-g-energia">Energía: <b>${ENERGIA[ci.energia]}</b></p>${segmento('ci-g-energia', [1, 2, 3, 4, 5].map(n => [n, String(n)]), ci.energia, v => `data-act="entrenador.ci" data-k="energia" data-v="${+v}" aria-label="${+v}: ${ENERGIA[v]}"`)}</div>
@@ -127,12 +128,17 @@ const bloqueAlarma = () => `<div class="grupo alarma-ci"><p class="grupo-et">Se�
       <ul class="señales-cortas">${SEÑALES_CORTAS.map(t => `<li>${h(t)}</li>`).join('')}</ul>
       <details class="tecnica"><summary>Ver la lista completa</summary><ul class="tecnica-texto">${SEÑALES.map(t => `<li>${h(t)}</li>`).join('')}</ul></details>
       <div class="chips">${casilla('entrenador.ciAlarma', ci.alarma, '<b>Hoy noto alguna de estas señales</b> · si la marcas, hoy no se entrena', 'casilla--alarma')}</div></div>`;
+// C-JUNTOS-8 · En un día común con barra libre que pide ayudante: «Hoy voy con mi pareja» (marcado de serie). Sin
+// ella, ese día no cuenta como acompañado para la barra. Solo sale si cambia la sesión.
+const chipPareja = dia => (preguntarPareja(dia, ci) ? `<div class="grupo"><div class="chips">${casilla('entrenador.ciPareja', ci.conPareja !== false, 'Hoy voy con mi pareja')}</div>
+    <p class="ayuda">Si al final no viene, desmárcalo: con la barra te dejo margen y te propongo alternativas seguras.</p></div>` : '');
 // El paso de un toque: qué se va a hacer, la alarma y dos botones.
 function hojaUnToque(S, top = 0) {
   const r = resumenUnToque(S, ci);
   const panel = abrirHoja(`<h2>Antes de empezar</h2>
     ${lineaSinRed()}
     <p class="ci-intro">${h(r.texto)}${r.dolor ? ` ${h(r.dolor)}` : ''}</p>
+    ${chipPareja(r.pv.dia)}
     ${bloqueAlarma()}
     <div class="ci-accion">
       <button type="button" class="boton boton--ancho" data-act="entrenador.crearHoy">${ci.alarma ? 'Hoy no entreno' : 'Todo bien, empezar'}</button>
@@ -540,6 +546,7 @@ acciones({
     return ponerDolor(z, (+ci.dolorHoy[z] || 0) + +el.dataset.v);
   },
   'entrenador.ciAlarma': el => { ci.alarma = el.checked; hojaCheckin(); },
+  'entrenador.ciPareja': el => { ci.conPareja = el.checked; hojaCheckin(); },
   // «Algo ha cambiado»: del paso de un toque al check-in completo (M21).
   'entrenador.ciCompleto': () => { ci.completo = true; hojaCheckin({ arriba: true }); },
   'entrenador.ciRespAlarma': el => {

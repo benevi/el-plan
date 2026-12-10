@@ -11,7 +11,7 @@
 // - d (escribir): el texto cifrado (base64url, como mucho LIMITE_DOC caracteres).
 // Rutas: juntos/<pareja>/<quien>.json = { d, t } (preview/juntos/… fuera de producción, ver _almacen.js). Un
 // archivo por móvil: si los dos escriben a la vez, ninguno pisa al otro. Como mucho DOS móviles por pareja: un
-// tercero recibe 409. leer devuelve los documentos de la pareja { docs: [{ q, d, t }] }; borrar quita el propio.
+// tercero recibe 409, salvo que uno lleve 30 días sin escribir (se libera su hueco). leer devuelve los documentos de la pareja { docs: [{ q, d, t }] }; borrar quita el propio.
 // Sin almacén responde 503 y la app sigue sola (nunca bloquea el entreno).
 import { puerta, tipoDe, largoAdmitido, leerJSON } from './_comun.js';
 import * as blobReal from '@vercel/blob';
@@ -21,6 +21,7 @@ import { conTope } from './_freno.js';
 export const LIMITE_DOC = 4096; // caracteres del texto cifrado (una disponibilidad ocupa unos 400)
 export const LIMITE_PETICION = 8 * 1024; // bytes del cuerpo
 export const MAX_MOVILES = 2;
+export const HUECO_VIEJO_MS = 30 * 864e5; // un hueco sin escribir en 30 días se puede ocupar
 const ACCIONES = ['leer', 'escribir', 'borrar'];
 const PAREJA = /^[0-9a-f]{64}$/, QUIEN = /^[0-9a-f]{32}$/, CIFRADO = /^[A-Za-z0-9_-]{24,}$/;
 const NO_ACTIVADO = 'entrenar juntos necesita el almacén de la nube, que aún no está activado';
@@ -101,7 +102,14 @@ export default async function handler(req, res) {
   try {
     const hay = await listar(pareja);
     if (accion === 'escribir') {
-      if (!hay.some(x => x.q === quien) && hay.length >= MAX_MOVILES) return fin(409, { error: 'ese código ya lo usan dos móviles', lleno: true });
+      if (!hay.some(x => x.q === quien) && hay.length >= MAX_MOVILES) {
+        // Un hueco sin escribir en más de HUECO_VIEJO_MS (un móvil perdido o reinstalado) se libera; si no, 409.
+        const viejos = [];
+        for (const x of hay) { const d = await leerDoc(x.ruta); if (d && reloj() - d.t > HUECO_VIEJO_MS) viejos.push(x.ruta); }
+        if (hay.length - viejos.length >= MAX_MOVILES) return fin(409, { error: 'ese código ya lo usan dos móviles', lleno: true });
+        await conTope(blob().del(viejos), 4000);
+        registro.liberados = viejos.length;
+      }
       await conTope(blob().put(`${carpeta(pareja)}${quien}.json`, JSON.stringify({ d: c.d, t: reloj() }),
         { access: 'private', contentType: 'application/json', addRandomSuffix: false, allowOverwrite: true, cacheControlMaxAge: 60 }), 4000);
       return fin(200, { ok: true, moviles: hay.some(x => x.q === quien) ? hay.length : hay.length + 1 });
@@ -113,7 +121,8 @@ export default async function handler(req, res) {
     }
     // leer: los de la pareja (como mucho dos), el propio incluido para que el móvil sepa si sigue dentro.
     const docs = [];
-    for (const x of hay.slice(0, MAX_MOVILES + 1)) { const d = await leerDoc(x.ruta); if (d) docs.push({ q: x.q, ...d }); }
+    // Uno que está pero no se puede leer va marcado como roto: el móvil no debe tomarlo por «se ha ido».
+    for (const x of hay.slice(0, MAX_MOVILES + 1)) { const d = await leerDoc(x.ruta); docs.push(d ? { q: x.q, ...d } : { q: x.q, roto: true }); }
     registro.n = docs.length;
     return fin(200, { docs });
   } catch (e) {

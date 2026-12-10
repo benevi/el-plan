@@ -178,19 +178,23 @@ function conPiscina(S, dias, nPisc) {
   return out;
 }
 
-// Con días comunes con la pareja (C-JUNTOS-4): esos días van en su lugar, y la piscina que pida el reparto
-// (C-REP-6) y no esté ya en un día común se reparte entre los días que entrena solo. Los de seco llevan el
-// reparto de siempre para su número de días.
+// Con días comunes con la pareja (C-JUNTOS-4): se parte del reparto de siempre con su piscina (C-REP-2, C-REP-6) y
+// solo se cambian de sitio los tipos para que cada día común caiga en su lugar: un día común de piscina toma la
+// piscina de un día libre (si no hay, ese día pasa a piscina) y un día común en seco que tenía piscina la cede a un
+// día libre en seco (si no hay, ese día es suave). Así no aparecen días de fuerza de más ni se pierde el reparto.
 function tiposConFijos(S, dias, nPisc, fijos) {
-  const fijaPisc = dias.filter(d => fijos[d] === 'piscina');
-  const libres = dias.filter(d => !fijos[d]);
-  const quedan = Math.max(0, Math.min(nPisc - fijaPisc.length, libres.length));
-  // Repartidas entre los días libres: con 3 y 1 de piscina, la del medio.
-  const elegidos = Array.from({ length: quedan }, (_, j) => libres[Math.min(libres.length - 1, Math.round(((j + 1) * (libres.length + 1)) / (quedan + 1)) - 1)]);
-  const pisc = new Set([...fijaPisc, ...elegidos]);
-  const secos = dias.filter(d => !pisc.has(d));
-  const tiposSeco = reparto(S, secos);
-  return dias.map(d => (pisc.has(d) ? 'piscina' : tiposSeco[secos.indexOf(d)]));
+  const tipos = conPiscina(S, dias, nPisc);
+  const libre = i => !fijos[dias[i]];
+  const cambiar = (i, quiere) => {
+    const j = tipos.findIndex((t, k) => k !== i && libre(k) && (quiere === 'piscina' ? t === 'piscina' : t !== 'piscina'));
+    if (j >= 0) [tipos[i], tipos[j]] = [tipos[j], tipos[i]];
+    else tipos[i] = quiere === 'piscina' ? 'piscina' : 'suave';
+  };
+  dias.forEach((d, i) => {
+    if (fijos[d] === 'piscina' && tipos[i] !== 'piscina') cambiar(i, 'piscina');
+    else if (fijos[d] && fijos[d] !== 'piscina' && tipos[i] === 'piscina') cambiar(i, 'seco');
+  });
+  return tipos;
 }
 // Los días comunes que valen para este plan: solo de los días pedidos, con un lugar conocido y nunca la piscina si
 // la tiene vetada (C-AYUDA-6 sigue mandando: entrenar juntos no la levanta, C-JUNTOS-8).
@@ -454,19 +458,6 @@ export function textoJuntos(dias) {
   return `Con tu pareja: ${Object.entries(porLugar).map(([l, ds]) => `${lista(ds)} en ${LUGAR_EN[l] || minus(LUGARES[l])}`).join(', ')}.`;
 }
 const LUGAR_EN = { gym: 'el gimnasio', piscina: 'la piscina', casa: 'casa', calle: 'la calle' };
-
-// Rehace un día del plan en otro lugar (C-JUNTOS-6: la pareja ha cambiado y el día común va ahora a otro sitio), con
-// las reglas de siempre y el validador único; el tipo de día se conserva si vale allí (suave, cuerpo completo…).
-export function diaEnLugar(S, d, lugar, { k = 0, juntos = false } = {}) {
-  const Sd = juntos ? conPareja(S) : S;
-  const minutos = +d.minutos || S.perfil.disponibilidad.minutos;
-  const op = { lugar, minutos, k, usados: {}, futuro: true };
-  const dia = d.tipo === 'suave' && lugar !== 'piscina' ? diaSuave(Sd, op) : montarDia(Sd, { ...op, tipo: d.tipo });
-  const v = validarSesion(Sd, dia, { lugar, minutos, futuro: true, origen: 'plan', k, tipo: dia.tipo, vistaPrevia: true });
-  const out = { diaSemana: d.diaSemana, nombre: dia.nombre, foco: dia.foco, lugar, minutos: dia.minutos, tipo: dia.tipo || null, explicacion: v.sesion.explicacion, calentamiento: v.sesion.calentamiento, ejercicios: v.sesion.ejercicios, vuelta: v.sesion.vuelta, ...(juntos ? { juntos: true } : {}) };
-  sincronizarDosis(out);
-  return out;
-}
 
 // ── Estado de la semana ──
 export const planDeLaSemana = S => (S.plan && S.plan.semana === semanaISO() ? S.plan : null);

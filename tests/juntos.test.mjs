@@ -114,11 +114,3 @@ test('C-JUNTOS-4: el validador impone el lugar de un día común aunque la IA di
   assert.deepEqual(V.lugarJuntos(3, 'gym', { 3: 'gym' }), { lugar: 'gym', cambio: '' });
   assert.deepEqual(V.lugarJuntos(2, 'casa', { 3: 'gym' }), { lugar: 'casa', cambio: '' });
 });
-
-test('C-JUNTOS-6: diaEnLugar rehace un día en otro sitio con las reglas y el validador', () => {
-  const S = nuevoS({ objetivos: ['musculo'], nivel: 1, lugares: ['gym', 'casa'], materialCasa: ['mancuernas'] });
-  const p = ent.planReglas(S, { dias: [1, 3], minutos: 45, lugares: ['gym'] });
-  const d = P.diaEnLugar(S, p.dias[0], 'casa', { juntos: true });
-  assert.equal(d.lugar, 'casa'); assert.equal(d.juntos, true); assert.equal(d.diaSemana, 1);
-  assert.ok(d.ejercicios.length && d.calentamiento.length && d.vuelta.length);
-});

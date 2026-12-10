@@ -1,7 +1,7 @@
 // Perfil › Mi entreno › Entrenar juntos (decisión 30 del 09-12-2026, docs/criterio.md § 24). Solo en la versión
 // completa. Emparejar con un código (o con el enlace #juntos/<código>), ver cómo va y dejarlo. La lógica está en
 // js/areas/entrenador/juntos.js.
-import { rutas, acciones, pintar, ir } from '../../nucleo/router.js';
+import { rutas, acciones, pintar, ir, rutaActual } from '../../nucleo/router.js';
 import { h, ICONOS, aviso, confirmar, $ } from '../../nucleo/ui.js';
 import { esLibre } from '../../modo.js';
 import { DIAS, LUGARES } from '../../datos/constantes.js';
@@ -26,6 +26,7 @@ export function tarjetaJuntos() {
     ? `<p>Código: <b class="codigo-juntos">${h(codigoBonito(J.codigo))}</b></p>
       <p data-juntos-estado role="status">${h(estadoTexto())}</p>
       <div class="campo"><label for="p-juntos-enlace">Enlace para tu pareja</label><input id="p-juntos-enlace" type="text" readonly value="${h(enlaceDe(J.codigo))}"></div>
+      <div class="fila-botones">${puedeCopiar() ? '<button type="button" class="boton boton--secundario" data-act="perfil.juntosCopiar">Copiar enlace</button>' : ''}${puedeCompartir() ? '<button type="button" class="boton boton--secundario" data-act="perfil.juntosCompartir">Compartir</button>' : ''}</div>
       <div class="fila-botones"><button type="button" class="boton boton--secundario" data-act="perfil.juntosSync">Comprobar ahora</button><button type="button" class="boton boton--texto" data-act="perfil.juntosSalir">Dejar de entrenar juntos</button></div>`
     : `<p>${h(QUE)}</p>
       <div class="fila-botones"><button type="button" class="boton boton--secundario" data-act="perfil.juntosCrear">Crear un código</button></div>
@@ -34,8 +35,10 @@ export function tarjetaJuntos() {
   return `<section class="tarjeta perfil-sec" aria-labelledby="p-juntos" data-juntos><h2 id="p-juntos">Entrenar juntos</h2>${cuerpo}</section>`;
 }
 
+const puedeCopiar = () => typeof navigator !== 'undefined' && !!(navigator.clipboard && navigator.clipboard.writeText);
+const puedeCompartir = () => typeof navigator !== 'undefined' && typeof navigator.share === 'function';
 async function empezar(codigo, { crear = false } = {}) {
-  if (!emparejar(codigo)) { aviso('Ese código no es válido: son 12 letras y números (XXXX-XXXX-XXXX).', 'info'); return; }
+  if (!await emparejar(codigo)) { aviso('Ese código no es válido: son 12 letras y números (XXXX-XXXX-XXXX).', 'info'); return; }
   pintar();
   const r = await sincronizar();
   pintar();
@@ -47,6 +50,13 @@ acciones({
   'perfil.juntosCrear': () => empezar(codigoNuevo(), { crear: true }),
   'perfil.juntosUnir': () => empezar(($('#p-juntos-codigo') || {}).value || ''),
   'perfil.juntosEnlace': el => { const c = leerCodigo('#juntos/' + (el.dataset.v || '')); ponerGrupo('entreno'); ir('perfil'); if (c) empezar(c); },
+  'perfil.juntosCopiar': async () => {
+    try { await navigator.clipboard.writeText(enlaceDe(leerJuntos().codigo)); aviso('Enlace copiado: mándaselo a tu pareja.'); } catch { aviso('No he podido copiarlo: mantén el dedo sobre el enlace para copiarlo.', 'info'); }
+  },
+  'perfil.juntosCompartir': async () => {
+    const c = leerJuntos().codigo;
+    try { await navigator.share({ title: 'Entrenar juntos', text: `Código para entrenar juntos: ${codigoBonito(c)}`, url: enlaceDe(c) }); } catch { /* cancelado: nada */ }
+  },
   'perfil.juntosSync': async () => { const r = await sincronizar(); pintar(); aviso(r && r.estado === 'error' ? `No he podido hablar con el móvil de tu pareja: ${r.motivo}.` : 'Al día.', r && r.estado === 'error' ? 'info' : ''); },
   'perfil.juntosSalir': async () => {
     if (!await confirmar('¿Dejar de entrenar juntos? Tu plan sigue igual, pero los días dejan de cuadrarse con los de tu pareja.', { si: 'Dejarlo', peligro: true })) return;
@@ -76,5 +86,7 @@ escucharJuntos(() => {
   const ahora = `${emparejado()}|${avisoJuntos()}|${JSON.stringify(comunActual())}`;
   if (ahora === visto) return;
   visto = ahora;
+  // Solo donde se ve algo de esto (Perfil y Hoy), sin hoja abierta y sin pisar lo que se teclea.
+  if (!['perfil', 'hoy'].includes(rutaActual().ruta)) return;
   if (typeof document !== 'undefined' && !document.querySelector('.hoja') && !(document.activeElement && document.activeElement.id === 'p-juntos-codigo')) { try { pintar(); } catch { /* nada */ } }
 });

@@ -16,6 +16,8 @@ export const acompañado = S => !!(S && ((S.perfil && S.perfil.acompañado) || S
 // basta para la piscina ni para la barra pesada con epilepsia o anticoagulantes (C-JUNTOS-8): si al final la pareja
 // no va, nadie se entera a tiempo, y ante la duda gana lo más prudente (C-PRIN-2).
 export const acompañadoSalud = S => !!(S && S.perfil && S.perfil.acompañado);
+// ¿Su salud pide ayudante para la barra pesada? (C-AYUDA-5: epilepsia o anticoagulantes)
+export const saludPideAyudante = p => { const s = (p && p.salud) || {}; return !!s.epilepsia || (Array.isArray(s.medicacion) && s.medicacion.includes('anticoagulantes')); };
 // El estado tal como lo ven las reglas en un día común con la pareja (C-JUNTOS-8): una copia superficial con la marca
 // `juntosHoy`; no se guarda nunca (solo se lee).
 export const conPareja = S => (S && !S.juntosHoy ? { ...S, juntosHoy: true } : S);

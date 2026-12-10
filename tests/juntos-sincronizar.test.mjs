@@ -60,13 +60,13 @@ test('el código: 12 símbolos sin los que se confunden, y se lee con guiones, m
 const CODIGO = 'ABCD2345EFGH';
 test('emparejar los dos: los días que coinciden van el mismo día y en el mismo sitio', async () => {
   usar(victor);
-  assert.ok(JM.emparejar(CODIGO));
+  assert.ok(await JM.emparejar(CODIGO));
   let r = await JM.sincronizar();
   assert.equal(r.estado, 'esperando');
   assert.match(JM.avisoJuntos(), /esperando a que tu pareja/);
 
   usar(virginia);
-  JM.emparejar(JM.codigoBonito(CODIGO));
+  assert.ok(await JM.emparejar(JM.codigoBonito(CODIGO)));
   r = await JM.sincronizar();
   assert.equal(r.estado, 'ok');
   assert.deepEqual(r.comun.dias, [{ diaSemana: 1, lugar: 'gym' }, { diaSemana: 3, lugar: 'piscina' }, { diaSemana: 5, lugar: 'gym' }]);
@@ -132,4 +132,98 @@ test('desemparejar: borra lo suyo, quita las marcas, y la pareja lo ve', async (
   const r = await JM.sincronizar();
   assert.equal(r.estado, 'salio');
   assert.match(JM.avisoJuntos(), /ha dejado de entrenar juntos/);
+});
+
+// ── Lo que no es «se ha ido»: fallos, documentos ajenos, versiones nuevas y parejas viejas ──
+const { ponerReloj } = await import(modulo('api/juntos.js'));
+const CODIGO2 = 'WXYZ2345KMNP';
+async function escribirComo(codigo, id, cuerpo, { quienDentro } = {}) {
+  const cred = await JM.credenciales({ k: await JM.derivar(codigo), id });
+  const d = await JM.cifrar(cred.clave, { ...cuerpo, quien: quienDentro || cred.quien }, JM.aadDe(cred.pareja, cred.quien));
+  const res = new Respuesta();
+  const body = Buffer.from(JSON.stringify({ accion: 'escribir', pareja: cred.pareja, quien: cred.quien, d }));
+  await handler(new Peticion('POST', { 'content-type': 'application/json', 'x-app-code': 'secreto', 'content-length': String(body.length) }, body), res);
+  return cred;
+}
+const DISP = { v: 1, semana: '2026-W50', dias: [3, 5], lugares: { 3: ['gym'], 5: ['gym'] }, piscina: 0, fijos: {} };
+
+test('M4: dejarlo sin conexión deja el borrado pendiente y se reintenta con red', async () => {
+  usar(virginia);
+  assert.ok(await JM.emparejar(CODIGO2));
+  await JM.sincronizar();
+  const antes = blob.blobs.size;
+  caido = true;
+  await JM.desemparejar();
+  assert.equal(JM.emparejado(), false);
+  assert.ok(JM.leerJuntos().borrar, 'queda pendiente');
+  assert.equal(blob.blobs.size, antes);
+  caido = false;
+  assert.equal(await JM.reintentarBorrado(), true);
+  assert.equal(blob.blobs.size, antes - 1);
+  assert.equal(JM.leerJuntos().borrar, undefined);
+});
+
+test('M4: una pareja que no escribe en más de 3 semanas cuenta como que no hay pareja, y se dice', async () => {
+  usar(virginia);
+  ponerReloj(() => Date.now() - 22 * 864e5);
+  await escribirComo(CODIGO2, 'c'.repeat(32), DISP);
+  ponerReloj(null);
+  assert.ok(await JM.emparejar(CODIGO2));
+  const r = await JM.sincronizar();
+  assert.equal(r.estado, 'viejo');
+  assert.match(JM.avisoJuntos(), /no abre la app desde hace más de tres semanas/);
+  assert.equal(JM.comunActual(), null);
+});
+
+test('BAJA 4: un documento cuyo «quién» de dentro no es el de su hueco no se acepta', async () => {
+  usar(virginia);
+  await JM.desemparejar();
+  const codigo = 'PQRS2345TUVW';
+  await escribirComo(codigo, 'd'.repeat(32), DISP, { quienDentro: 'e'.repeat(32) });
+  assert.ok(await JM.emparejar(codigo));
+  const r = await JM.sincronizar();
+  assert.equal(r.estado, 'error');
+  assert.match(r.motivo, /no puedo leer sus datos/);
+});
+
+test('BAJA 7: la pareja con una versión más nueva: «actualiza la app»', async () => {
+  usar(virginia);
+  await JM.desemparejar();
+  const codigo = 'HJKM2345TUVW';
+  await escribirComo(codigo, 'f'.repeat(32), { ...DISP, v: 2 });
+  assert.ok(await JM.emparejar(codigo));
+  const r = await JM.sincronizar();
+  assert.match(r.motivo, /actualiza la app/);
+});
+
+test('BAJA 3: un documento que el servidor no puede leer es un fallo, no «se ha ido»', async () => {
+  usar(virginia);
+  await JM.desemparejar();
+  const codigo = 'ABCD6789TUVW';
+  const cred = await escribirComo(codigo, '1'.repeat(32), DISP);
+  blob.blobs.get([...blob.blobs.keys()].find(k => k.endsWith(`juntos/${cred.pareja}/${cred.quien}.json`))).bytes = Buffer.from('{roto');
+  assert.ok(await JM.emparejar(codigo));
+  const r = await JM.sincronizar();
+  assert.equal(r.estado, 'error');
+  assert.notEqual(JM.leerJuntos().salio, true);
+});
+
+test('BAJA 7: el freno del servidor (429) se dice como tal', async () => {
+  usar(virginia);
+  await JM.emparejar(CODIGO2);
+  const { RITMO } = await import(modulo('api/juntos.js'));
+  let r;
+  for (let i = 0; i <= RITMO.max; i++) r = await JM.sincronizar();
+  assert.equal(r.motivo, 'demasiadas comprobaciones, prueba en un rato');
+  reiniciar();
+});
+
+test('BAJA 4: el mismo dueño en los dos móviles no choca: cada móvil tiene su identificador', async () => {
+  const a = new AlmacenMemoria(), b = new AlmacenMemoria();
+  globalThis.localStorage = a; await JM.emparejar(CODIGO);
+  globalThis.localStorage = b; await JM.emparejar(CODIGO);
+  const ca = await JM.credenciales(JSON.parse(a.getItem('pipos4-juntos'))), cb = await JM.credenciales(JSON.parse(b.getItem('pipos4-juntos')));
+  assert.equal(ca.pareja, cb.pareja);
+  assert.notEqual(ca.quien, cb.quien);
+  usar(virginia);
 });

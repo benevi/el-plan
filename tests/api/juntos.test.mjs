@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import { Respuesta, peticion } from './_simulado.mjs';
 import { BlobSimulado } from './_blob-simulado.mjs';
-import handler, { ponerAlmacen, reiniciar, LIMITE_DOC, RITMO } from '../../api/juntos.js';
+import handler, { ponerAlmacen, ponerReloj, reiniciar, LIMITE_DOC, RITMO, HUECO_VIEJO_MS } from '../../api/juntos.js';
 
 let blob, logAntes, errorAntes, registros;
 beforeEach(() => {
@@ -109,4 +109,21 @@ test('en las vistas previas, bajo preview/', async () => {
   process.env.VERCEL_ENV = 'preview';
   await escribir(A);
   assert.ok([...blob.blobs.keys()][0].startsWith(`preview/juntos/${PAREJA}/`));
+});
+
+test('un hueco sin escribir en 30 días se libera para un móvil nuevo (reinstalado o perdido)', async () => {
+  ponerReloj(() => Date.now() - HUECO_VIEJO_MS - 864e5);
+  await escribir(A);
+  ponerReloj(null);
+  await escribir(B);
+  const r = await escribir(C);
+  assert.equal(r.codigo, 200);
+  assert.deepEqual((await leer(B)).cuerpo.docs.map(x => x.q).sort(), [B, C].sort());
+});
+
+test('un documento que está pero no se puede leer va como roto (no como que no está)', async () => {
+  await escribir(A); await escribir(B);
+  blob.blobs.get(`juntos/${PAREJA}/${B}.json`).bytes = Buffer.from('{mal');
+  const r = await leer(A);
+  assert.deepEqual(r.cuerpo.docs.find(x => x.q === B), { q: B, roto: true });
 });

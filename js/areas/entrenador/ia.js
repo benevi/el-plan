@@ -13,13 +13,13 @@ import { nivelesZona, ex, ZONAS } from '../../reglas/catalogo.js';
 import { LUGARES, DIAS } from '../../datos/constantes.js';
 import { porQueEjercicio, porQueRehab, resumenDia, nombreCoherente, lista, minutosSesion, nombreZona, bandasHoy, contextoDia, reglaCardio, minutosCalentamiento, minutosVuelta, minus, permitidoEn, valePrincipal, tareasDelDia } from './dia.js';
 import { planReglas, planDeLaSemana, diaElegido, estadoDias, planDeHoy, fijosValidos } from './plan.js';
-import { fijosJuntos } from './juntos.js';
+import { fijosJuntos, paraDiaJuntos } from './juntos.js';
 import { ajustarAlCheckin, motivoIA } from './checkin.js';
 import { validarSesion, esUltimoRecurso, topeMinutos, lugarJuntos } from './validar.js';
 import { alarmaPendiente, preguntaAlarma, respondidasNo, normalizarTexto, T2 } from './alarma.js';
 import { etiquetasSalud } from './salud.js';
 import { miaDe, ejerciciosMia } from './mias.js';
-import { lugaresPosibles, paraDia, conPareja } from '../../reglas/ayudante.js';
+import { lugaresPosibles, conPareja } from '../../reglas/ayudante.js';
 import { esLibre } from '../../modo.js';
 
 // ── Petición a la IA ──
@@ -233,8 +233,9 @@ export async function crearSesionHoy(ci, op = {}) {
   }
   const minutos = minutosSesion(ci.minutos);
   const dia = ci.mia && !ci.ocuparDia ? null : diaElegido(S, ci.diaPlan);
-  // Un día común con la pareja cuenta como acompañado para la barra (C-JUNTOS-8), solo si se hace ese día.
-  if (dia && dia.juntos && ci.lugar === dia.lugar) S = paraDia(S, dia);
+  // Un día común con la pareja cuenta como acompañado para la barra (C-JUNTOS-8): solo emparejados, en su lugar y
+  // con «Hoy voy con mi pareja» marcado.
+  S = paraDiaJuntos(S, dia, ci);
   const local = ajustarAlCheckin(S, dia, ci);
   // C-AYUDA-6 · Si el check-in no deja la piscina (epilepsia sin acompañante), la IA trabaja con el lugar de la app.
   if (local.datos.lugar && local.datos.lugar !== ci.lugar) ci = { ...ci, lugar: local.datos.lugar };

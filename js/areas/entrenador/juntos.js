@@ -3,8 +3,9 @@
 // la semana común con la función pura de js/reglas/juntos.js y ajustar el plan a ella.
 //
 // Lo que vive en este móvil (localStorage «pipos4-juntos», fuera de pipos4 y de las copias, como «pipos4-nube»):
-// { v: 1, codigo, desde, vistoPareja, escrito (huella de lo último que se subió), pedida { semana, dias, lugares },
-//   ultima { semana, comun, fecha }, error, salio }
+// { v: 1, codigo, k (clave derivada del código), id (aleatorio de este móvil), desde, vistoPareja, escrito (huella de
+//   lo último que se subió), pedida { semana, dias, lugares }, ultima { semana, comun, fecha }, error, salio, viejo,
+//   borrar { k, id } (un «dejarlo» que aún no llegó al servidor) }
 // El código es el secreto de la pareja: de él salen la ruta del servidor (SHA-256), la huella de cada móvil y la
 // clave AES-GCM con la que se cifra lo compartido (C-JUNTOS-2). El servidor nunca ve el código ni los datos.
 // Solo en la versión completa: la libre no llama a nada (C-JUNTOS-9).
@@ -13,9 +14,9 @@ import { llamar, enLinea, ErrorApi } from '../../nucleo/api.js';
 import { semanaISO, diaSemana } from '../../nucleo/modelo.js';
 import { esLibre } from '../../modo.js';
 import { semanaComun, normalizarDisponibilidad, huella, fijosDe } from '../../reglas/juntos.js';
-import { lugaresPosibles, piscinaVetada } from '../../reglas/ayudante.js';
+import { lugaresPosibles, conPareja, pideAyudante } from '../../reglas/ayudante.js';
 import { LUGARES, DIAS } from '../../datos/constantes.js';
-import { planDeLaSemana, estadoDias, diasPorDefecto, diasPiscina, diaEnLugar, fijosValidos } from './plan.js';
+import { planDeLaSemana, estadoDias, diasPorDefecto, diasPiscina, planReglas, fijosValidos } from './plan.js';
 import { lista, minus } from './dia.js';
 
 export const CLAVE_JUNTOS = `pipos4-juntos`; // (entre comillas invertidas: no es un id de ejercicio)
@@ -35,7 +36,7 @@ function guardarJuntos(x) {
 const oyentes = new Set();
 export function escucharJuntos(f) { oyentes.add(f); return () => oyentes.delete(f); }
 const tocar = f => { const x = leerJuntos(); f(x); guardarJuntos(x); return x; };
-export const emparejado = () => !esLibre() && !!codigoValido(leerJuntos().codigo);
+export const emparejado = () => { if (esLibre()) return false; const J = leerJuntos(); return !!(codigoValido(J.codigo) && J.k && J.id); };
 
 // ── Código ──
 export function codigoNuevo() {
@@ -57,32 +58,46 @@ export const codigoBonito = c => (c || '').replace(/(.{4})(?=.)/g, '$1-');
 export const enlaceDe = c => `${location.origin}${location.pathname}#juntos/${c}`;
 
 // ── Cifrado (WebCrypto) ──
+// Del código sale, UNA vez al emparejar, una clave k con PBKDF2 (600 000 iteraciones): así la huella de la pareja
+// que ve el servidor no permite probar códigos a toda velocidad. De k salen la ruta de la pareja, la huella de
+// este móvil (con un identificador aleatorio suyo, no con el nombre) y la clave AES-GCM. Cada documento va atado
+// con AAD a su pareja y a su móvil: no se puede copiar el de uno en el hueco del otro.
+export const ITERACIONES = 600000;
 const txt = s => new TextEncoder().encode(s);
 const hex = buf => [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, '0')).join('');
 const sha = async s => hex(await globalThis.crypto.subtle.digest('SHA-256', txt(s)));
 const b64u = u => { let s = ''; u.forEach(b => { s += String.fromCharCode(b); }); return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); };
 const deB64u = s => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((s.length + 3) % 4)), c => c.charCodeAt(0));
-export async function credenciales(codigo, dueño) {
-  const base = await globalThis.crypto.subtle.importKey('raw', txt(codigo), 'HKDF', false, ['deriveKey']);
-  const clave = await globalThis.crypto.subtle.deriveKey({ name: 'HKDF', hash: 'SHA-256', salt: txt(`pipos-juntos`), info: txt('clave') }, base, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
-  return { pareja: await sha('pipos-juntos-id|' + codigo), quien: (await sha(`pipos-juntos-quien|${codigo}|${dueño}`)).slice(0, 32), clave };
+export async function derivar(codigo) {
+  const base = await globalThis.crypto.subtle.importKey('raw', txt(codigo), 'PBKDF2', false, ['deriveBits']);
+  return b64u(new Uint8Array(await globalThis.crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt: txt(`pipos-juntos-v1`), iterations: ITERACIONES }, base, 256)));
 }
-export async function cifrar(clave, obj) {
+export const idNuevo = () => hex(globalThis.crypto.getRandomValues(new Uint8Array(16)));
+// { k, id } (lo que se guarda al emparejar) → { pareja, quien, clave }.
+export async function credenciales({ k, id }) {
+  const base = await globalThis.crypto.subtle.importKey('raw', deB64u(k), 'HKDF', false, ['deriveKey']);
+  const clave = await globalThis.crypto.subtle.deriveKey({ name: 'HKDF', hash: 'SHA-256', salt: txt(`pipos-juntos`), info: txt('clave') }, base, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+  return { pareja: await sha('pipos-juntos-id|' + k), quien: (await sha(`pipos-juntos-quien|${k}|${id}`)).slice(0, 32), clave };
+}
+export const aadDe = (pareja, quien) => `${pareja}|${quien}`;
+export async function cifrar(clave, obj, aad) {
   const iv = globalThis.crypto.getRandomValues(new Uint8Array(12));
-  const ct = new Uint8Array(await globalThis.crypto.subtle.encrypt({ name: 'AES-GCM', iv }, clave, txt(JSON.stringify(obj))));
+  const ct = new Uint8Array(await globalThis.crypto.subtle.encrypt({ name: 'AES-GCM', iv, additionalData: txt(aad) }, clave, txt(JSON.stringify(obj))));
   const u = new Uint8Array(12 + ct.length); u.set(iv); u.set(ct, 12);
   return b64u(u);
 }
-export async function descifrar(clave, d) {
+export async function descifrar(clave, d, aad) {
   const u = deB64u(d);
-  const pt = await globalThis.crypto.subtle.decrypt({ name: 'AES-GCM', iv: u.slice(0, 12) }, clave, u.slice(12));
+  const pt = await globalThis.crypto.subtle.decrypt({ name: 'AES-GCM', iv: u.slice(0, 12), additionalData: txt(aad) }, clave, u.slice(12));
   return JSON.parse(new TextDecoder().decode(pt));
 }
 
 // ── Mi disponibilidad de la semana (lo único que se comparte, C-JUNTOS-2) ──
 // Días: los que pidió al montar la semana (pedida), si no los del plan de esta semana, si no los de siempre; sin
 // los de «Hoy no puedo». Lugares: los suyos, sin la piscina si la tiene vetada (C-AYUDA-6 sin decir por qué).
-// Fijos: los días ya entrenados, con su lugar (C-JUNTOS-6).
+// Fijos: los días ya entrenados con su lugar y la sesión de hoy si ya está preparada o empezada (C-JUNTOS-6).
+// La sesión de hoy sin terminar (ni un ejercicio suelto): esa manda sobre el plan de hoy.
+export const sesionHoyAbierta = S => Object.values(S.sesiones || {}).find(s => s && s.fecha === hoyISO() && s.estado !== 'hecha' && !(s.origen && s.origen.tipo === 'suelto')) || null;
 export function miDisponibilidad(S, J = leerJuntos(), semana = semanaISO()) {
   const p = planDeLaSemana(S);
   const est = estadoDias(S);
@@ -93,6 +108,8 @@ export function miDisponibilidad(S, J = leerJuntos(), semana = semanaISO()) {
     const s = d.sesion && S.sesiones[d.sesion];
     fijos[d.diaSemana] = (s && LUGARES[s.lugar] && s.lugar) || d.lugar;
   });
+  const abierta = sesionHoyAbierta(S);
+  if (abierta && LUGARES[abierta.lugar] && !fijos[diaSemana()]) fijos[diaSemana()] = abierta.lugar;
   const noPuedo = new Set(est.filter(d => d.estado === 'noPuedo').map(d => d.diaSemana));
   let dias = pedida ? pedida.dias.slice() : p ? p.dias.map(d => d.diaSemana) : diasPorDefecto(S);
   dias = [...new Set([...dias.filter(d => !noPuedo.has(d)), ...Object.keys(fijos).map(Number)])].sort((a, b) => a - b);
@@ -109,44 +126,67 @@ export function miDisponibilidad(S, J = leerJuntos(), semana = semanaISO()) {
 // ── Sincronizar (C-JUNTOS-9) ──
 // Escribe la propia si ha cambiado, lee la de la pareja, calcula la semana común, la guarda y ajusta el plan.
 // Nunca lanza: un fallo deja la última semana común sabida y un aviso discreto.
-let enCurso = null;
+export const VIEJO_MS = 21 * 864e5; // la pareja sin abrir la app en 3 semanas: como si no hubiera pareja
+let enCurso = null, releida = false;
+const enNavegador = () => typeof window !== 'undefined' && typeof document !== 'undefined';
 export function sincronizar(op = {}) {
-  if (!emparejado()) return Promise.resolve(null);
+  if (!emparejado()) { reintentarBorrado(); return Promise.resolve(null); }
   if (enCurso) return enCurso;
   enCurso = hacerSincronizar(op).finally(() => { enCurso = null; });
-  return enCurso;
+  return enCurso.then(r => {
+    // Cambios a la vez: si lo propio cambió durante la llamada, otra vuelta; si la pareja acaba de escribir, una
+    // relectura a los 30 s por si estaba a mitad de montar su semana.
+    if (r && r.otraVez) setTimeout(() => sincronizar(), 0);
+    else if (r && r.reciente && !releida && enNavegador()) { releida = true; setTimeout(() => { releida = false; sincronizar(); }, 30000); }
+    return r;
+  });
 }
+class Ilegible extends Error {}
+class Version extends Error {}
+const MOTIVO = e => {
+  if (e instanceof Version) return 'tu pareja tiene una versión más nueva de la app: actualiza la app';
+  if (e instanceof Ilegible) return 'no puedo leer sus datos (¿el mismo código en los dos?)';
+  if (!(e instanceof ErrorApi)) return 'algo ha fallado';
+  if (e.sinRed) return 'no hay conexión';
+  return { 409: 'ese código ya lo usan dos móviles', 503: 'la nube aún no está activada', 401: 'el código de acceso no es correcto', 429: 'demasiadas comprobaciones, prueba en un rato' }[e.status] || 'el servidor no responde';
+};
 async function hacerSincronizar({ ajustar = true } = {}) {
   const J = leerJuntos(), S = estado();
   const semana = semanaISO();
   try {
     if (!enLinea()) throw new ErrorApi('sin conexión', { sinRed: true });
-    const { pareja, quien, clave } = await credenciales(J.codigo, S.dueño || '');
+    const { pareja, quien, clave } = await credenciales(J);
     const mia = { ...miDisponibilidad(S, J, semana), quien };
     const hMia = huella(mia);
     if (J.escrito !== hMia) {
-      await llamar('juntos', { accion: 'escribir', pareja, quien, d: await cifrar(clave, mia) }, { espera: 15000 });
+      await llamar('juntos', { accion: 'escribir', pareja, quien, d: await cifrar(clave, mia, aadDe(pareja, quien)) }, { espera: 15000 });
       tocar(x => { x.escrito = hMia; });
     }
     const r = await llamar('juntos', { accion: 'leer', pareja, quien }, { espera: 15000 });
     const otros = ((r && r.docs) || []).filter(d => d && d.q !== quien);
-    if (!otros.length) {
-      const antes = leerJuntos();
-      const salio = !!antes.vistoPareja;
-      tocar(x => { x.ultima = { semana, comun: null, fecha: new Date().toISOString() }; x.error = ''; x.salio = salio; });
-      if (ajustar) ajustarPlanJuntos(null);
-      return { estado: salio ? 'salio' : 'esperando' };
-    }
+    // Un documento que el servidor ve pero no puede leer no es «se ha ido»: es un fallo (se reintenta).
+    if (otros.some(d => d.roto || typeof d.d !== 'string')) throw new ErrorApi('servidor', { status: 502 });
     const doc = otros.sort((a, b) => (+b.t || 0) - (+a.t || 0))[0];
-    let suya;
-    try { suya = normalizarDisponibilidad(await descifrar(clave, doc.d)); } catch { suya = null; }
-    if (!suya) throw new Error('ilegible');
+    const viejo = !!doc && Date.now() - (+doc.t || 0) > VIEJO_MS;
+    if (!doc || viejo) {
+      const salio = !viejo && !!leerJuntos().vistoPareja;
+      tocar(x => { x.ultima = { semana, comun: null, fecha: new Date().toISOString() }; x.error = ''; x.salio = salio; x.viejo = viejo; });
+      if (ajustar) ajustarPlanJuntos(null);
+      return { estado: viejo ? 'viejo' : salio ? 'salio' : 'esperando' };
+    }
+    let crudo;
+    try { crudo = await descifrar(clave, doc.d, aadDe(pareja, doc.q)); } catch { throw new Ilegible(); }
+    if (crudo && +crudo.v > 1) throw new Version();
+    const suya = normalizarDisponibilidad(crudo);
+    // Que sea de verdad el otro móvil: su huella dentro del cifrado es la de su hueco, y no es la mía.
+    if (!suya || suya.quien !== doc.q || doc.q === quien) throw new Ilegible();
     const comun = semanaComun(mia, suya, semana);
-    tocar(x => { x.vistoPareja = true; x.salio = false; x.error = ''; x.ultima = { semana, comun, fecha: new Date().toISOString() }; });
+    tocar(x => { x.vistoPareja = true; x.salio = false; x.viejo = false; x.error = ''; x.ultima = { semana, comun, fecha: new Date().toISOString() }; });
     const cambio = ajustar ? ajustarPlanJuntos(comun) : '';
-    return { estado: 'ok', comun, cambio };
+    const otraVez = huella({ ...miDisponibilidad(estado(), leerJuntos(), semana), quien }) !== hMia && !cambio;
+    return { estado: 'ok', comun, cambio, otraVez, reciente: Date.now() - (+doc.t || 0) < 60000 };
   } catch (e) {
-    const motivo = e instanceof ErrorApi ? (e.sinRed ? 'no hay conexión' : e.status === 409 ? 'ese código ya lo usan dos móviles' : e.status === 503 ? 'la nube aún no está activada' : e.status === 401 ? 'el código de acceso no es correcto' : 'el servidor no responde') : e && e.message === 'ilegible' ? 'no puedo leer sus datos (¿el mismo código en los dos?)' : 'algo ha fallado';
+    const motivo = MOTIVO(e);
     tocar(x => { x.error = motivo; x.errorT = Date.now(); });
     return { estado: 'error', motivo };
   }
@@ -159,59 +199,98 @@ export function comunActual(J = leerJuntos(), semana = semanaISO()) {
 // Los días comunes para montar un plan con esos días (C-JUNTOS-4): { diaSemana: lugar }.
 export const fijosJuntos = (dias = null) => (emparejado() ? fijosDe(comunActual(), dias) : {});
 
+// ¿Hoy cuenta como acompañado para la barra? (C-JUNTOS-8) Solo un día común de verdad: emparejados, sin un fallo
+// de sincronización pendiente, en el lugar común y con «Hoy voy con mi pareja» marcado en el check-in.
+export function conParejaHoy(dia, ci = {}) {
+  if (!dia || !dia.juntos || !emparejado() || leerJuntos().error) return false;
+  return (!ci.lugar || ci.lugar === dia.lugar) && ci.conPareja !== false;
+}
+export const paraDiaJuntos = (S, dia, ci) => (conParejaHoy(dia, ci) ? conPareja(S) : S);
+// ¿Merece la pena preguntar «Hoy voy con mi pareja»? Solo si cambia la sesión: hay barra libre que pide ayudante.
+export const preguntarPareja = (dia, ci = {}) => !!(dia && dia.juntos && emparejado() && !leerJuntos().error && (!ci.lugar || ci.lugar === dia.lugar) && (dia.ejercicios || []).some(x => pideAyudante(x.id)));
+
 // ── Ajustar el plan ya hecho a la semana común (C-JUNTOS-6) ──
-// Solo los días que quedan (ni hechos ni pasados): un día común en otro lugar se rehace allí con las reglas y el
-// validador (sin IA: no se gasta una llamada por esto); un día que deja de ser común pierde la marca. Lo hecho no se
-// toca nunca. Devuelve el texto del cambio ('' si nada cambia).
+// Si un día que queda tiene que ir a otro lugar, se rehacen TODOS los días que quedan con las reglas de siempre y
+// esos días fijos (como «Hacerla con la app»): así el reparto, la piscina (C-REP-6), C-REP-1, el techo semanal
+// (C-VOL-2) y los días de fuerza del principiante (C-REP-2) se cumplen como en un plan nuevo. Sin IA. Lo hecho no se
+// toca, ni el día de hoy si su sesión ya está preparada o empezada. La marca «juntos» va solo en los días que quedan
+// y que están de verdad en el lugar común. Devuelve el texto del cambio ('' si nada cambia).
 export function ajustarPlanJuntos(comun) {
   const S = estado(), p = planDeLaSemana(S);
   if (!p) return '';
   const hoy = diaSemana();
   const est = estadoDias(S);
+  const estado_ = Object.fromEntries(est.map(d => [d.diaSemana, d.estado]));
   const abiertos = est.filter(d => d.diaSemana >= hoy && (d.estado === 'pendiente' || d.estado === 'hoy')).map(d => d.diaSemana);
-  // Con una sesión de hoy ya preparada o empezada, el día de hoy no se rehace (su sesión manda, C-JUNTOS-6).
-  const hoySesion = Object.values(S.sesiones || {}).some(s => s.fecha === hoyISO() && s.estado !== 'hecha');
-  const fijos = comun ? fijosValidos(S, fijosDe(comun, abiertos), abiertos) : {};
+  const rehacibles = abiertos.filter(d => !(d === hoy && sesionHoyAbierta(S)));
   const puede = new Set(lugaresPosibles(S, S.perfil.lugares));
-  const nuevos = {}, movidos = [], quitados = [];
-  // Sin semana común (se ha desemparejado o la pareja lo ha dejado), fuera la marca de todo lo no hecho.
-  const sinHacer = est.filter(d => d.estado !== 'hecho').map(d => d.diaSemana);
-  p.dias.forEach((d, k) => {
-    if (!comun && d.juntos && sinHacer.includes(d.diaSemana) && !abiertos.includes(d.diaSemana)) { const { juntos: _j, ...resto } = d; nuevos[d.diaSemana] = resto; return; }
-    if (!abiertos.includes(d.diaSemana)) return;
-    const l = fijos[d.diaSemana];
-    if (l && (!puede.has(l) || (l === 'piscina' && piscinaVetada(S)))) return;
-    if (l && d.lugar !== l && !(hoySesion && d.diaSemana === hoy)) { nuevos[d.diaSemana] = diaEnLugar(S, d, l, { k, juntos: true }); movidos.push(d.diaSemana); } else if (l && !d.juntos) nuevos[d.diaSemana] = { ...d, juntos: true };
-    else if (!l && d.juntos) { const { juntos: _j, ...resto } = d; nuevos[d.diaSemana] = resto; quitados.push(d.diaSemana); }
+  const fijos = {};
+  if (comun) Object.entries(fijosValidos(S, fijosDe(comun, abiertos), abiertos)).forEach(([d, l]) => { if (puede.has(l)) fijos[d] = l; });
+  const porDia = Object.fromEntries(p.dias.map(d => [d.diaSemana, d]));
+  const mover = rehacibles.filter(d => fijos[d] && porDia[d].lugar !== fijos[d]);
+  let dias = p.dias;
+  if (mover.length) {
+    const J = leerJuntos();
+    const pedida = J.pedida && J.pedida.semana === semanaISO() ? J.pedida : null;
+    const lugares = [...new Set([...lugaresPosibles(S, pedida && pedida.lugares && pedida.lugares.length ? pedida.lugares : S.perfil.lugares), ...Object.values(fijos)])];
+    const minutos = +porDia[rehacibles[0]].minutos || S.perfil.disponibilidad.minutos;
+    const fr = Object.fromEntries(Object.entries(fijos).filter(([d]) => rehacibles.includes(+d)));
+    const nuevo = planReglas(S, { dias: rehacibles, minutos, lugares, fijos: fr }, { hechas: est.filter(d => d.estado === 'hecho') });
+    dias = [...p.dias.filter(d => !rehacibles.includes(d.diaSemana)), ...nuevo.dias].sort((a, b) => a.diaSemana - b.diaSemana);
+  }
+  dias = dias.map(d => {
+    if (estado_[d.diaSemana] === 'hecho') return d;
+    const quiere = !!(fijos[d.diaSemana] && abiertos.includes(d.diaSemana) && d.lugar === fijos[d.diaSemana]);
+    if (quiere === !!d.juntos) return d;
+    if (quiere) return { ...d, juntos: true };
+    const { juntos: _j, ...resto } = d;
+    return resto;
   });
-  if (!Object.keys(nuevos).length) return '';
+  const quitados = abiertos.filter(n => porDia[n] && porDia[n].juntos && !dias.some(d => d.diaSemana === n && d.juntos));
+  if (JSON.stringify(dias) === JSON.stringify(p.dias)) return '';
   const partes = [];
-  if (movidos.length) partes.push(`Con tu pareja: ${lista(movidos.map(d => `el ${minus(DIAS[d])} en ${minus(LUGARES[fijos[d]])}`))}.`);
-  if (quitados.length) partes.push(`${lista(quitados.map(d => `El ${minus(DIAS[d])}`))} ya no coincide con tu pareja: entrenas por tu cuenta.`);
+  if (mover.length) partes.push(`Con tu pareja: ${lista(mover.map(d => `el ${minus(DIAS[d])} en ${minus(LUGARES[fijos[d]])}`))}. Rehago lo que queda de semana con la app para que encaje.`);
+  if (quitados.length) partes.push(`${lista(quitados.map((d, i) => `${i ? 'el' : 'El'} ${minus(DIAS[d])}`))} ya no coincide con tu pareja: entrenas por tu cuenta.`);
   const texto = partes.join(' ');
   cambiar(S2 => {
     const pl = S2.plan; if (!pl) return;
-    pl.dias = pl.dias.map(d => nuevos[d.diaSemana] || d);
+    pl.dias = dias;
     if (texto) pl.cambios = [...(pl.cambios || []), { fecha: new Date().toISOString(), texto }];
   }, 'plan');
   return texto;
 }
 
 // ── Emparejar y desemparejar ──
-export function emparejar(codigo) {
+export async function emparejar(codigo) {
   const c = leerCodigo(codigo);
   if (!c || esLibre()) return false;
-  guardarJuntos({ v: 1, codigo: c, desde: new Date().toISOString() });
+  const k = await derivar(c);
+  const J = leerJuntos();
+  const id = /^[0-9a-f]{32}$/.test(J.id || '') ? J.id : idNuevo();
+  // Un «dejarlo» pendiente del mismo código ya no vale: vuelve a la misma pareja.
+  const borrar = J.borrar && J.borrar.k !== k ? { borrar: J.borrar } : {};
+  guardarJuntos({ v: 1, codigo: c, k, id, desde: new Date().toISOString(), ...borrar });
   return true;
 }
-// Borra el propio documento del servidor (si se puede) y olvida el código; quita las marcas del plan.
+// Borra el propio documento del servidor y olvida el código; quita las marcas del plan. Si el borrado no llega
+// (sin red), queda pendiente y se reintenta al abrir la app y con red (sin él, la pareja seguiría alineada con
+// alguien que ya no está; en todo caso su móvil lo ignora a las 3 semanas, VIEJO_MS).
 export async function desemparejar() {
   const J = leerJuntos();
-  if (J.codigo && !esLibre()) {
-    try { const { pareja, quien } = await credenciales(J.codigo, estado().dueño || ''); await llamar('juntos', { accion: 'borrar', pareja, quien }, { espera: 10000 }); } catch { /* el otro móvil lo verá como «sin datos nuevos» */ }
-  }
-  guardarJuntos({ v: 1 });
+  const pendiente = J.k && J.id ? { k: J.k, id: J.id } : null;
+  guardarJuntos({ v: 1, ...(J.id ? { id: J.id } : {}), ...(J.borrar ? { borrar: J.borrar } : {}), ...(pendiente ? { borrar: pendiente } : {}) });
   ajustarPlanJuntos(null);
+  await reintentarBorrado();
+}
+export async function reintentarBorrado() {
+  const J = leerJuntos();
+  if (!J.borrar || esLibre()) return false;
+  try {
+    const { pareja, quien } = await credenciales(J.borrar);
+    await llamar('juntos', { accion: 'borrar', pareja, quien }, { espera: 10000 });
+    tocar(x => { delete x.borrar; });
+    return true;
+  } catch { return false; }
 }
 // Al montar la semana: lo que pide (para compartirlo antes de crear el plan).
 export function apuntarPedida(dias, lugares) {
@@ -220,13 +299,16 @@ export function apuntarPedida(dias, lugares) {
 }
 
 // ── Avisos para la tarjeta de la semana (una línea, nunca bloquea) ──
+const mayus = t => t.charAt(0).toUpperCase() + t.slice(1);
 export function avisoJuntos() {
   if (!emparejado()) return '';
   const J = leerJuntos(), c = comunActual(J);
   if (J.error) return `No he podido hablar con el móvil de tu pareja: ${J.error}. Sigues con tu plan${c ? ' y la última semana común que sé' : ''}.`;
+  if (J.viejo) return 'Tu pareja no abre la app desde hace más de tres semanas: entrenas por tu cuenta.';
   if (J.salio) return 'Tu pareja ha dejado de entrenar juntos: entrenas por tu cuenta.';
   if (!J.vistoPareja) return 'Entrenar juntos: esperando a que tu pareja abra la app con el mismo código.';
-  if (c && c.avisos && c.avisos.some(a => a.motivo === 'sinLugar')) return `${lista(c.avisos.filter(a => a.motivo === 'sinLugar').map(a => minus(DIAS[a.diaSemana])))}: no hay un sitio que os valga a los dos, así que cada uno va donde le toca.`;
+  if (c && c.avisos && c.avisos.some(a => a.motivo === 'sinLugar')) return `${mayus(lista(c.avisos.filter(a => a.motivo === 'sinLugar').map(a => minus(DIAS[a.diaSemana]))))}: no hay un sitio que os valga a los dos, así que cada uno va donde le toca.`;
+  if (c && c.supuesta) return 'Tu pareja aún no ha preparado esta semana: cuento con sus días de siempre hasta que lo haga.';
   return '';
 }
 
@@ -238,11 +320,20 @@ export const ESPERA_PLAN = 6000;
 export function sincronizarAntesDePlan() {
   return Promise.race([sincronizar({ ajustar: false }), new Promise(r => setTimeout(() => r(null), ESPERA_PLAN))]);
 }
+// Al arrancar sin emparejamiento (copia restaurada, datos del navegador borrados), fuera las marcas que queden: si
+// no, seguirían contando para la barra (C-JUNTOS-8).
+export function limpiarHuerfanas() {
+  if (emparejado()) return false;
+  const p = planDeLaSemana(estado());
+  if (!p || !p.dias.some(d => d.juntos)) return false;
+  ajustarPlanJuntos(null);
+  return true;
+}
 let ultimaVez = 0, temporizador = null;
 const deVez = () => { if (Date.now() - ultimaVez < 10 * 60e3) return; ultimaVez = Date.now(); sincronizar(); };
 if (typeof window !== 'undefined') {
-  window.addEventListener('pipos:arrancado', () => { ultimaVez = Date.now(); sincronizar(); });
-  window.addEventListener('online', deVez);
+  window.addEventListener('pipos:arrancado', () => { ultimaVez = Date.now(); try { limpiarHuerfanas(); } catch { /* nada */ } sincronizar(); });
+  window.addEventListener('online', () => { reintentarBorrado(); deVez(); });
   if (typeof document !== 'undefined') document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') deVez(); });
   escuchar(() => {
     if (!emparejado()) return;
@@ -251,7 +342,7 @@ if (typeof window !== 'undefined') {
       try {
         const J = leerJuntos(), S = estado();
         if (J.error && Date.now() - (+J.errorT || 0) < 2 * 60e3) return; // tras un fallo, no se insiste enseguida
-        const { quien } = await credenciales(J.codigo, S.dueño || '');
+        const { quien } = await credenciales(J);
         if (huella({ ...miDisponibilidad(S, J), quien }) !== J.escrito) sincronizar();
       } catch { /* nada: la próxima vez */ }
     }, 4000);

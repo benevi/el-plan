@@ -18,8 +18,9 @@ import { avisosConsulta, T8 } from './alarma.js';
 import { restriccionesSalud } from './salud.js';
 import { planDeLaSemana, diaElegido } from './plan.js';
 import { miaDe, miaComoDia } from './mias.js';
-import { piscinaVetada, lugarSinPiscina, miaVetada, paraDia } from '../../reglas/ayudante.js';
+import { piscinaVetada, lugarSinPiscina, miaVetada } from '../../reglas/ayudante.js';
 import { esLibre } from '../../modo.js';
+import { paraDiaJuntos } from './juntos.js';
 
 // Avisos del dolor de hoy: dolor nuevo sin lesión (C-LES-3), lesión nueva (T8, C-LES-2), peor que de costumbre
 // y consulta no urgente (T4, C-ALAR-2, C-DOLOR-5).
@@ -314,8 +315,8 @@ export function resumenUnToque(S, ci) {
 export function previaCheckin(ci) {
   const S0 = estado();
   const dia = diaElegido(S0, ci.diaPlan);
-  // Como en crearSesionHoy: un día común con la pareja, en su lugar, cuenta como acompañado para la barra (C-JUNTOS-8).
-  const S = dia && dia.juntos && ci.lugar === dia.lugar ? paraDia(S0, dia) : S0;
+  // Como en crearSesionHoy: un día común con la pareja cuenta como acompañado para la barra (C-JUNTOS-8).
+  const S = paraDiaJuntos(S0, dia, ci);
   const { datos, cambios } = ajustarAlCheckin(S, dia, ci);
   return { dia, datos, cambios, ia: motivoIA(S, ci, dia), minutos: tiempoSesion(datos) };
 }
