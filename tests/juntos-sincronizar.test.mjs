@@ -17,10 +17,12 @@ const JM = await import(modulo('js/areas/entrenador/juntos.js'));
 process.env.APP_CODE = 'secreto';
 const blob = new BlobSimulado(); ponerAlmacen(blob); reiniciar();
 let caido = false;
+let retener = null; // una promesa: los borrados esperan a que se cumpla (un borrado «en vuelo»)
 const llamadas = [];
 ponerRed(true, async (url, init) => {
   llamadas.push(String(url));
   if (caido) throw new TypeError('Failed to fetch');
+  if (retener && String(init.body || '').includes('"accion":"borrar"')) await retener;
   const h = Object.fromEntries(Object.entries(init.headers || {}).map(([k, v]) => [k.toLowerCase(), String(v)]));
   const bytes = Buffer.from(init.body || '');
   h['content-length'] = String(bytes.length);
@@ -226,4 +228,93 @@ test('BAJA 4: el mismo dueño en los dos móviles no choca: cada móvil tiene su
   assert.equal(ca.pareja, cb.pareja);
   assert.notEqual(ca.quien, cb.quien);
   usar(virginia);
+});
+
+// ── BAJA 2 · Borrado pendiente: con otro código, y sin carrera al volver con el mismo ──
+const enServidor = async (codigo, id) => { const c = await JM.credenciales({ k: await JM.derivar(codigo), id }); return [...blob.blobs.keys()].some(k => k.endsWith(`juntos/${c.pareja}/${c.quien}.json`)); };
+
+test('BAJA 2: un borrado pendiente se reintenta también estando emparejado con otro código', async () => {
+  const m = movil('virginia', {}); usar(m);
+  assert.ok(await JM.emparejar('QRST2345KMNP'));
+  await JM.sincronizar();
+  const viejo = JM.leerJuntos().id;
+  caido = true; await JM.desemparejar(); caido = false;
+  assert.ok(JM.leerJuntos().borrar);
+  assert.ok(await enServidor('QRST2345KMNP', viejo), 'sigue en el servidor');
+  assert.ok(await JM.emparejar('UVWX2345KMNP'));
+  assert.equal((await JM.sincronizar()).estado, 'esperando');
+  assert.equal(JM.leerJuntos().borrar, undefined, 'hecho al sincronizar con el código nuevo');
+  assert.equal(await enServidor('QRST2345KMNP', viejo), false);
+  assert.ok(await enServidor('UVWX2345KMNP', JM.leerJuntos().id));
+});
+
+test('BAJA 2: volver con el mismo código con un borrado en vuelo: el borrado no se lleva el documento nuevo', async () => {
+  const COD = 'RSTU2345KMNP';
+  const m = movil('virginia', {}); usar(m);
+  assert.ok(await JM.emparejar(COD));
+  await JM.sincronizar();
+  const viejo = JM.leerJuntos().id;
+  let soltar; retener = new Promise(r => { soltar = r; });
+  const dejar = JM.desemparejar(); // el borrado se queda en vuelo
+  assert.ok(await JM.emparejar(COD));
+  const nuevo = JM.leerJuntos().id;
+  assert.notEqual(nuevo, viejo, 'con un borrado pendiente entra con otro identificador');
+  assert.ok(JM.leerJuntos().borrar, 'y el borrado del documento viejo sigue pendiente');
+  const sync = JM.sincronizar();
+  soltar(); retener = null;
+  await dejar; await sync;
+  assert.ok(await enServidor(COD, nuevo), 'el documento nuevo sigue en el servidor');
+  assert.equal(await enServidor(COD, viejo), false, 'el viejo, borrado');
+  assert.equal(JM.leerJuntos().borrar, undefined);
+  assert.ok(JM.emparejado());
+});
+
+// ── MEDIA · Reinstalar o restaurar una copia: el hueco viejo no bloquea ──
+test('MEDIA: tras reinstalar (identificador nuevo), el mismo código entra si el hueco viejo no se usa desde hace dos semanas', async () => {
+  const COD = 'MNPQ2345KMNP';
+  ponerReloj(() => Date.now() - 15 * 864e5);
+  await escribirComo(COD, 'd'.repeat(32), DISP); // el móvil de antes de reinstalar
+  ponerReloj(null);
+  await escribirComo(COD, 'e'.repeat(32), DISP); // su pareja, al día
+  const m = movil('virginia', {}); usar(m); // datos nuevos: otro identificador
+  assert.ok(await JM.emparejar(COD));
+  const r = await JM.sincronizar();
+  assert.equal(r.estado, 'ok', JM.avisoJuntos());
+  assert.ok(await enServidor(COD, JM.leerJuntos().id));
+  assert.equal(await enServidor(COD, 'd'.repeat(32)), false);
+  // Un tercer móvil, con los dos en uso: 409 y se dice qué hacer.
+  const m3 = movil('victor', {}); usar(m3);
+  assert.ok(await JM.emparejar(COD));
+  assert.equal((await JM.sincronizar()).estado, 'error');
+  assert.match(JM.avisoJuntos(), /crea un código nuevo y ponlo en los dos/);
+});
+
+test('MEDIA: si el servidor liberó mi hueco, la siguiente sincronización lo vuelve a escribir', async () => {
+  const COD = 'NPQR2345KMNP';
+  await escribirComo(COD, 'f'.repeat(32), DISP);
+  const m = movil('victor', {}); usar(m);
+  assert.ok(await JM.emparejar(COD));
+  await JM.sincronizar();
+  const c = await JM.credenciales(JM.leerJuntos());
+  const k = [...blob.blobs.keys()].find(x => x.endsWith(`${c.pareja}/${c.quien}.json`));
+  blob.blobs.delete(k);
+  await JM.sincronizar();
+  await JM.sincronizar();
+  assert.ok(await enServidor(COD, JM.leerJuntos().id));
+});
+
+test('BAJA 2: un borrado que acaba tarde no quita de pendientes otro apuntado mientras', async () => {
+  const m = movil('virginia', {}); usar(m);
+  assert.ok(await JM.emparejar('STUV2345KMNP'));
+  await JM.sincronizar();
+  let soltar; retener = new Promise(r => { soltar = r; });
+  const primero = JM.desemparejar(); // en vuelo
+  assert.ok(await JM.emparejar('TUVW2345KMNP'));
+  const otro = JM.leerJuntos().id;
+  const segundo = JM.desemparejar(); // apunta el borrado de este
+  soltar(); retener = null;
+  await primero; await segundo;
+  assert.equal(JM.leerJuntos().borrar && JM.leerJuntos().borrar.id, otro, 'el del segundo sigue pendiente');
+  assert.equal(await JM.reintentarBorrado(), true);
+  assert.equal(JM.leerJuntos().borrar, undefined);
 });

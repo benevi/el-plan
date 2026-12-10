@@ -11,7 +11,9 @@
 // - d (escribir): el texto cifrado (base64url, como mucho LIMITE_DOC caracteres).
 // Rutas: juntos/<pareja>/<quien>.json = { d, t } (preview/juntos/… fuera de producción, ver _almacen.js). Un
 // archivo por móvil: si los dos escriben a la vez, ninguno pisa al otro. Como mucho DOS móviles por pareja: un
-// tercero recibe 409, salvo que uno lleve 30 días sin escribir (se libera su hueco). leer devuelve los documentos de la pareja { docs: [{ q, d, t }] }; borrar quita el propio.
+// tercero recibe 409, salvo que uno no haya escrito ni esta semana ni la anterior (un móvil reinstalado, con la
+// copia restaurada o perdido): se libera el hueco más viejo de esos, solo uno. Cada móvil en uso escribe al menos
+// una vez por semana (su disponibilidad lleva la semana), así que un móvil que se usa nunca pierde el suyo. leer devuelve los documentos de la pareja { docs: [{ q, d, t }] }; borrar quita el propio.
 // Sin almacén responde 503 y la app sigue sola (nunca bloquea el entreno).
 import { puerta, tipoDe, largoAdmitido, leerJSON } from './_comun.js';
 import * as blobReal from '@vercel/blob';
@@ -21,7 +23,14 @@ import { conTope } from './_freno.js';
 export const LIMITE_DOC = 4096; // caracteres del texto cifrado (una disponibilidad ocupa unos 400)
 export const LIMITE_PETICION = 8 * 1024; // bytes del cuerpo
 export const MAX_MOVILES = 2;
-export const HUECO_VIEJO_MS = 30 * 864e5; // un hueco sin escribir en 30 días se puede ocupar
+export const LLENO = 'ese código ya lo usan dos móviles: crea un código nuevo y ponlo en los dos móviles';
+// Desde cuándo un hueco sin escribir se puede ocupar: el lunes (UTC) de la semana anterior, con un día más de margen
+// por la hora local del móvil. Un hueco escrito antes no se ha usado ni esta semana ni la anterior.
+export function limiteHueco(ahora) {
+  const d = new Date(ahora);
+  const lunes = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() - ((d.getUTCDay() + 6) % 7));
+  return lunes - 8 * 864e5;
+}
 const ACCIONES = ['leer', 'escribir', 'borrar'];
 const PAREJA = /^[0-9a-f]{64}$/, QUIEN = /^[0-9a-f]{32}$/, CIFRADO = /^[A-Za-z0-9_-]{24,}$/;
 const NO_ACTIVADO = 'entrenar juntos necesita el almacén de la nube, que aún no está activado';
@@ -103,12 +112,15 @@ export default async function handler(req, res) {
     const hay = await listar(pareja);
     if (accion === 'escribir') {
       if (!hay.some(x => x.q === quien) && hay.length >= MAX_MOVILES) {
-        // Un hueco sin escribir en más de HUECO_VIEJO_MS (un móvil perdido o reinstalado) se libera; si no, 409.
-        const viejos = [];
-        for (const x of hay) { const d = await leerDoc(x.ruta); if (d && reloj() - d.t > HUECO_VIEJO_MS) viejos.push(x.ruta); }
-        if (hay.length - viejos.length >= MAX_MOVILES) return fin(409, { error: 'ese código ya lo usan dos móviles', lleno: true });
-        await conTope(blob().del(viejos), 4000);
-        registro.liberados = viejos.length;
+        // Un hueco sin escribir ni esta semana ni la anterior (limiteHueco) se libera: solo el más viejo, lo justo
+        // para entrar. Si no hay ninguno, 409.
+        const limite = limiteHueco(reloj()), viejos = [];
+        for (const x of hay) { const d = await leerDoc(x.ruta); if (d && d.t < limite) viejos.push({ ruta: x.ruta, t: d.t }); }
+        const sobran = hay.length - MAX_MOVILES + 1;
+        if (viejos.length < sobran) return fin(409, { error: LLENO, lleno: true });
+        const liberar = viejos.sort((a, b) => a.t - b.t).slice(0, sobran).map(x => x.ruta);
+        await conTope(blob().del(liberar), 4000);
+        registro.liberados = liberar.length;
       }
       await conTope(blob().put(`${carpeta(pareja)}${quien}.json`, JSON.stringify({ d: c.d, t: reloj() }),
         { access: 'private', contentType: 'application/json', addRandomSuffix: false, allowOverwrite: true, cacheControlMaxAge: 60 }), 4000);

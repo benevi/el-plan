@@ -114,3 +114,16 @@ test('C-JUNTOS-4: el validador impone el lugar de un día común aunque la IA di
   assert.deepEqual(V.lugarJuntos(3, 'gym', { 3: 'gym' }), { lugar: 'gym', cambio: '' });
   assert.deepEqual(V.lugarJuntos(2, 'casa', { 3: 'gym' }), { lugar: 'casa', cambio: '' });
 });
+
+test('C-JUNTOS-4: un día común en seco que tenía la piscina y no puede cederla a ningún día libre pasa a suave (no a fuerza de más)', () => {
+  const S = nuevoS({ objetivos: ['musculo', 'salud'], nivel: 2, lugares: ['gym', 'piscina'] });
+  const sin = P.planReglas(S, { dias: [1, 2, 3], minutos: 60, lugares: ['gym', 'piscina'] });
+  assert.equal(sin.dias.filter(d => d.lugar === 'piscina').length, 1, 'el reparto pone un día de piscina');
+  const p = P.planReglas(S, { dias: [1, 2, 3], minutos: 60, lugares: ['gym', 'piscina'], fijos: { 1: 'gym', 2: 'gym', 3: 'gym' } });
+  assert.deepEqual(p.dias.map(d => d.lugar), ['gym', 'gym', 'gym']);
+  const dePisc = sin.dias.find(d => d.lugar === 'piscina').diaSemana;
+  const ese = p.dias.find(d => d.diaSemana === dePisc);
+  assert.equal(ese.tipo, 'suave', 'el día que era de piscina es suave');
+  assert.ok(!ese.ejercicios.some(x => x.rol === 'principal'));
+  assert.equal(p.dias.filter(d => d.ejercicios.some(x => x.rol === 'principal')).length, 2, 'los mismos días de fuerza que el reparto');
+});

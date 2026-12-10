@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import { Respuesta, peticion } from './_simulado.mjs';
 import { BlobSimulado } from './_blob-simulado.mjs';
-import handler, { ponerAlmacen, ponerReloj, reiniciar, LIMITE_DOC, RITMO, HUECO_VIEJO_MS } from '../../api/juntos.js';
+import handler, { ponerAlmacen, ponerReloj, reiniciar, LIMITE_DOC, RITMO, LLENO, limiteHueco } from '../../api/juntos.js';
 
 let blob, logAntes, errorAntes, registros;
 beforeEach(() => {
@@ -20,7 +20,7 @@ beforeEach(() => {
 afterEach(() => { console.log = logAntes; console.error = errorAntes; ponerAlmacen(null); });
 
 const hex = n => randomBytes(n).toString('hex');
-const PAREJA = hex(32), A = hex(16), B = hex(16), C = hex(16);
+const PAREJA = hex(32), A = hex(16), B = hex(16), C = hex(16), D0 = hex(16);
 const D = () => randomBytes(200).toString('base64url');
 async function llamar(cuerpo, op = {}) { const res = new Respuesta(); await handler(peticion({ cuerpo, ...op }), res); return res; }
 const escribir = (quien, d = D(), pareja = PAREJA) => llamar({ accion: 'escribir', pareja, quien, d });
@@ -65,7 +65,8 @@ test('un tercer móvil con el mismo código → 409 «ya lo usan dos móviles»'
   await escribir(A); await escribir(B);
   const r = await escribir(C);
   assert.equal(r.codigo, 409);
-  assert.equal(r.cuerpo.error, 'ese código ya lo usan dos móviles');
+  assert.equal(r.cuerpo.error, LLENO);
+  assert.match(r.cuerpo.error, /crea un código nuevo y ponlo en los dos móviles/);
   assert.equal(blob.blobs.size, 2);
 });
 
@@ -111,14 +112,30 @@ test('en las vistas previas, bajo preview/', async () => {
   assert.ok([...blob.blobs.keys()][0].startsWith(`preview/juntos/${PAREJA}/`));
 });
 
-test('un hueco sin escribir en 30 días se libera para un móvil nuevo (reinstalado o perdido)', async () => {
-  ponerReloj(() => Date.now() - HUECO_VIEJO_MS - 864e5);
+test('reinstalar: un hueco sin escribir ni esta semana ni la anterior se libera (solo uno); uno de la semana pasada, no', async () => {
+  const jueves = Date.UTC(2026, 11, 10, 12); // jueves 10-12-2026; el lunes anterior es el 30-11
+  assert.equal(new Date(limiteHueco(jueves)).toISOString(), '2026-11-29T00:00:00.000Z');
+  ponerReloj(() => Date.UTC(2026, 10, 28, 20)); // sábado de hace dos semanas: el móvil de antes de reinstalar
   await escribir(A);
-  ponerReloj(null);
+  ponerReloj(() => Date.UTC(2026, 11, 1, 9)); // martes de la semana pasada
   await escribir(B);
+  ponerReloj(() => jueves);
   const r = await escribir(C);
-  assert.equal(r.codigo, 200);
-  assert.deepEqual((await leer(B)).cuerpo.docs.map(x => x.q).sort(), [B, C].sort());
+  assert.equal(r.codigo, 200, 'el móvil reinstalado entra');
+  assert.deepEqual((await leer(B)).cuerpo.docs.map(x => x.q).sort(), [B, C].sort(), 'se va el hueco viejo; el de la semana pasada sigue');
+  const r2 = await escribir(D0);
+  assert.equal(r2.codigo, 409, 'con los dos en uso, nadie más entra');
+  assert.equal(r2.cuerpo.error, LLENO);
+  ponerReloj(null);
+});
+
+test('reinstalar: con dos huecos viejos se libera solo el más viejo', async () => {
+  ponerReloj(() => Date.UTC(2026, 10, 20, 9)); await escribir(A);
+  ponerReloj(() => Date.UTC(2026, 10, 25, 9)); await escribir(B);
+  ponerReloj(() => Date.UTC(2026, 11, 10, 12));
+  assert.equal((await escribir(C)).codigo, 200);
+  assert.deepEqual((await leer(C)).cuerpo.docs.map(x => x.q).sort(), [B, C].sort());
+  ponerReloj(null);
 });
 
 test('un documento que está pero no se puede leer va como roto (no como que no está)', async () => {

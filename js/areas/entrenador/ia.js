@@ -11,8 +11,8 @@ import { perfilParaIA, lesionesParaIA, catalogoParaIA, historialParaIA, analizar
 import { cargaMuscular, lesionesSinFecha } from '../../reglas/progresion.js';
 import { nivelesZona, ex, ZONAS } from '../../reglas/catalogo.js';
 import { LUGARES, DIAS } from '../../datos/constantes.js';
-import { porQueEjercicio, porQueRehab, resumenDia, nombreCoherente, lista, minutosSesion, nombreZona, bandasHoy, contextoDia, reglaCardio, minutosCalentamiento, minutosVuelta, minus, permitidoEn, valePrincipal, tareasDelDia } from './dia.js';
-import { planReglas, planDeLaSemana, diaElegido, estadoDias, planDeHoy, fijosValidos } from './plan.js';
+import { porQueEjercicio, porQueRehab, resumenDia, nombreCoherente, lista, minutosSesion, nombreZona, bandasHoy, contextoDia, reglaCardio, minutosCalentamiento, minutosVuelta, minus, permitidoEn, valePrincipal, tareasDelDia, sincronizarDosis } from './dia.js';
+import { planReglas, planDeLaSemana, diaElegido, estadoDias, planDeHoy, fijosValidos, diasPrevios, sinChoques } from './plan.js';
 import { fijosJuntos, paraDiaJuntos } from './juntos.js';
 import { ajustarAlCheckin, motivoIA } from './checkin.js';
 import { validarSesion, esUltimoRecurso, topeMinutos, lugarJuntos } from './validar.js';
@@ -345,6 +345,8 @@ export async function crearPlanSemana(semana, { conIA = true, signal, alProgreso
   // A mitad de semana solo se planifican los días que quedan; lo hecho se conserva.
   const dias = semana.dias.filter(d => d >= hoy && !hechas.some(h => h.diaSemana === d));
   const conservar = hechas.map(d => planDeLaSemana(S).dias.find(x => x.diaSemana === d.diaSemana));
+  // Lo hecho cuenta para el reparto, C-REP-1 y el techo semanal de lo que queda (C-REP-2, C-VOL-2).
+  const previos = diasPrevios(S, est);
   // Días comunes con la pareja (C-JUNTOS-4): fijos en día y lugar; solo los de esta petición y en lugares suyos.
   const fijos = Object.fromEntries(Object.entries(fijosValidos(S, { ...fijosJuntos(dias), ...(semana.fijos || {}) }, dias)).filter(([, l]) => lugares.includes(l)));
   const conFijos = { ...semana, dias, lugares, fijos };
@@ -364,27 +366,27 @@ export async function crearPlanSemana(semana, { conIA = true, signal, alProgreso
       }, { signal, alProgreso });
       if (cambiadoMientras()) return { plan: planDeLaSemana(estado()), aviso: '', descartada: true };
       // Cuántos días suaves pone el reparto (C-REP-2): la IA no puede poner más.
-      const maxSuaves = planReglas(S, conFijos, { hechas }).dias.filter(d => d.tipo === 'suave').length;
+      const maxSuaves = planReglas(S, conFijos, { hechas, previos }).dias.filter(d => d.tipo === 'suave').length;
       if (!r || !r.plan || typeof r.plan !== 'object') throw new Error('respuesta sin plan');
-      const plan = normalizarPlan(S, r.plan, lugares, dias, semana.minutos, maxSuaves, fijos);
+      const plan = normalizarPlan(S, r.plan, lugares, dias, semana.minutos, maxSuaves, fijos, previos);
       if (!plan.dias.length) throw new Error('plan vacío');
       cambiar(S2 => { S2.plan = unir(plan); }, 'plan');
       return { plan, aviso: '' };
     } catch (e) {
       if (cambiadoMientras()) return { plan: planDeLaSemana(estado()), aviso: '', descartada: true };
       const motivo = e && e.message === 'plan vacío' ? 'la IA no propuso días válidos' : textoError(e);
-      const plan = unir(planReglas(S, conFijos, { hechas }));
+      const plan = unir(planReglas(S, conFijos, { hechas, previos }));
       plan.iaFallo = { motivo, semana: { dias: semana.dias.slice(), minutos: semana.minutos, lugares: lugares.slice() } };
       cambiar(S2 => { S2.plan = plan; }, 'plan');
       return { plan, aviso: `La semana la ha hecho la app porque ${motivo}.` };
     }
   }
-  const plan = unir(planReglas(S, conFijos, { hechas }));
+  const plan = unir(planReglas(S, conFijos, { hechas, previos }));
   cambiar(S2 => { S2.plan = plan; }, 'plan');
   return { plan, aviso: '' };
 }
 
-function normalizarPlan(S, p, lugares, dias, minutos, maxSuaves = 0, fijos = {}) {
+function normalizarPlan(S, p, lugares, dias, minutos, maxSuaves = 0, fijos = {}, previos = []) {
   const vistos = new Set();
   let suaves = 0;
   const out = (p.dias || []).map((d, i) => {
@@ -424,9 +426,12 @@ function normalizarPlan(S, p, lugares, dias, minutos, maxSuaves = 0, fijos = {})
   }).filter(Boolean);
   // Días que la IA se dejó (o que no se pudieron corregir): los completa la app.
   const faltan = dias.filter(d => !vistos.has(d));
-  const rehechos = faltan.length ? planReglas(S, { dias: faltan, minutos, lugares, fijos }).dias : [];
+  const rehechos = faltan.length ? planReglas(S, { dias: faltan, minutos, lugares, fijos }, { previos: [...previos, ...out] }).dias : [];
   rehechos.forEach(d => out.push({ ...d, explicacion: [...d.explicacion.slice(0, 1), 'Día completado por la app.', ...d.explicacion.slice(1)] }));
   out.sort((a, b) => a.diaSemana - b.diaSemana);
+  // C-REP-1 también con lo ya hecho esta semana: el día de la IA que va detrás no repite el músculo cargado.
+  sinChoques(out, previos);
+  out.forEach(sincronizarDosis);
   return {
     semana: semanaISO(), creado: new Date().toISOString(), fuente: 'ia',
     ...textosPlanIA(p, out, rehechos),

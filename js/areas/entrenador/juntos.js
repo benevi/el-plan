@@ -14,9 +14,9 @@ import { llamar, enLinea, ErrorApi } from '../../nucleo/api.js';
 import { semanaISO, diaSemana } from '../../nucleo/modelo.js';
 import { esLibre } from '../../modo.js';
 import { semanaComun, normalizarDisponibilidad, huella, fijosDe } from '../../reglas/juntos.js';
-import { lugaresPosibles, conPareja, pideAyudante } from '../../reglas/ayudante.js';
+import { lugaresPosibles, conPareja } from '../../reglas/ayudante.js';
 import { LUGARES, DIAS } from '../../datos/constantes.js';
-import { planDeLaSemana, estadoDias, diasPorDefecto, diasPiscina, planReglas, fijosValidos } from './plan.js';
+import { planDeLaSemana, estadoDias, diasPorDefecto, diasPiscina, planReglas, fijosValidos, diasPrevios, resumenDias } from './plan.js';
 import { lista, minus } from './dia.js';
 
 export const CLAVE_JUNTOS = `pipos4-juntos`; // (entre comillas invertidas: no es un id de ejercicio)
@@ -148,13 +148,15 @@ const MOTIVO = e => {
   if (e instanceof Ilegible) return 'no puedo leer sus datos (¿el mismo código en los dos?)';
   if (!(e instanceof ErrorApi)) return 'algo ha fallado';
   if (e.sinRed) return 'no hay conexión';
-  return { 409: 'ese código ya lo usan dos móviles', 503: 'la nube aún no está activada', 401: 'el código de acceso no es correcto', 429: 'demasiadas comprobaciones, prueba en un rato' }[e.status] || 'el servidor no responde';
+  return { 409: 'ese código ya lo usan dos móviles: crea un código nuevo y ponlo en los dos', 503: 'la nube aún no está activada', 401: 'el código de acceso no es correcto', 429: 'demasiadas comprobaciones, prueba en un rato' }[e.status] || 'el servidor no responde';
 };
 async function hacerSincronizar({ ajustar = true } = {}) {
   const J = leerJuntos(), S = estado();
   const semana = semanaISO();
   try {
     if (!enLinea()) throw new ErrorApi('sin conexión', { sinRed: true });
+    // Un «dejarlo» pendiente (de este código o de otro) va antes de escribir.
+    if (J.borrar) await reintentarBorrado();
     const { pareja, quien, clave } = await credenciales(J);
     const mia = { ...miDisponibilidad(S, J, semana), quien };
     const hMia = huella(mia);
@@ -163,7 +165,10 @@ async function hacerSincronizar({ ajustar = true } = {}) {
       tocar(x => { x.escrito = hMia; });
     }
     const r = await llamar('juntos', { accion: 'leer', pareja, quien }, { espera: 15000 });
-    const otros = ((r && r.docs) || []).filter(d => d && d.q !== quien);
+    const docs = ((r && r.docs) || []).filter(Boolean);
+    // El mío no está (el servidor liberó el hueco tras no usarlo en dos semanas): la próxima vez se vuelve a escribir.
+    if (!docs.some(d => d.q === quien)) tocar(x => { delete x.escrito; });
+    const otros = docs.filter(d => d.q !== quien);
     // Un documento que el servidor ve pero no puede leer no es «se ha ido»: es un fallo (se reintenta).
     if (otros.some(d => d.roto || typeof d.d !== 'string')) throw new ErrorApi('servidor', { status: 502 });
     const doc = otros.sort((a, b) => (+b.t || 0) - (+a.t || 0))[0];
@@ -206,8 +211,10 @@ export function conParejaHoy(dia, ci = {}) {
   return (!ci.lugar || ci.lugar === dia.lugar) && ci.conPareja !== false;
 }
 export const paraDiaJuntos = (S, dia, ci) => (conParejaHoy(dia, ci) ? conPareja(S) : S);
-// ¿Merece la pena preguntar «Hoy voy con mi pareja»? Solo si cambia la sesión: hay barra libre que pide ayudante.
-export const preguntarPareja = (dia, ci = {}) => !!(dia && dia.juntos && emparejado() && !leerJuntos().error && (!ci.lugar || ci.lugar === dia.lugar) && (dia.ejercicios || []).some(x => pideAyudante(x.id)));
+// ¿Merece la pena preguntar «Hoy voy con mi pareja»? Solo si puede cambiar la sesión: un día común con fuerza. No
+// basta con mirar si el plan ya trae barra libre: la sesión de hoy (de la IA o de las reglas con el check-in) puede
+// ponerla, con la dosis acompañada, aunque el plan no la tuviera.
+export const preguntarPareja = (dia, ci = {}) => !!(dia && dia.juntos && emparejado() && !leerJuntos().error && (!ci.lugar || ci.lugar === dia.lugar) && dia.lugar !== 'piscina' && (dia.ejercicios || []).some(x => x.rol === 'principal'));
 
 // ── Ajustar el plan ya hecho a la semana común (C-JUNTOS-6) ──
 // Si un día que queda tiene que ir a otro lugar, se rehacen TODOS los días que quedan con las reglas de siempre y
@@ -228,14 +235,17 @@ export function ajustarPlanJuntos(comun) {
   if (comun) Object.entries(fijosValidos(S, fijosDe(comun, abiertos), abiertos)).forEach(([d, l]) => { if (puede.has(l)) fijos[d] = l; });
   const porDia = Object.fromEntries(p.dias.map(d => [d.diaSemana, d]));
   const mover = rehacibles.filter(d => fijos[d] && porDia[d].lugar !== fijos[d]);
-  let dias = p.dias;
+  let dias = p.dias, nuevo = null;
   if (mover.length) {
     const J = leerJuntos();
     const pedida = J.pedida && J.pedida.semana === semanaISO() ? J.pedida : null;
     const lugares = [...new Set([...lugaresPosibles(S, pedida && pedida.lugares && pedida.lugares.length ? pedida.lugares : S.perfil.lugares), ...Object.values(fijos)])];
     const minutos = +porDia[rehacibles[0]].minutos || S.perfil.disponibilidad.minutos;
     const fr = Object.fromEntries(Object.entries(fijos).filter(([d]) => rehacibles.includes(+d)));
-    const nuevo = planReglas(S, { dias: rehacibles, minutos, lugares, fijos: fr }, { hechas: est.filter(d => d.estado === 'hecho') });
+    // Lo hecho y la sesión de hoy ya abierta cuentan para el reparto, C-REP-1 y el techo semanal (C-JUNTOS-6).
+    const abierta = rehacibles.includes(hoy) ? null : sesionHoyAbierta(S);
+    const previos = diasPrevios(S, est, abierta ? [{ diaSemana: hoy, lugar: abierta.lugar, ejercicios: abierta.ejercicios }] : []);
+    nuevo = planReglas(S, { dias: rehacibles, minutos, lugares, fijos: fr }, { hechas: est.filter(d => d.estado === 'hecho'), previos });
     dias = [...p.dias.filter(d => !rehacibles.includes(d.diaSemana)), ...nuevo.dias].sort((a, b) => a.diaSemana - b.diaSemana);
   }
   dias = dias.map(d => {
@@ -255,6 +265,13 @@ export function ajustarPlanJuntos(comun) {
   cambiar(S2 => {
     const pl = S2.plan; if (!pl) return;
     pl.dias = dias;
+    // Rehecha por la app: lo dice (no «entrenador IA») y los textos de la semana hablan de los días de ahora.
+    if (nuevo) {
+      pl.fuente = 'reglas';
+      pl.resumen = `${resumenDias(dias)} ${texto} Cada día se ajusta a tu check-in.`;
+      pl.criterios = nuevo.criterios;
+      delete pl.iaFallo;
+    }
     if (texto) pl.cambios = [...(pl.cambios || []), { fecha: new Date().toISOString(), texto }];
   }, 'plan');
   return texto;
@@ -266,10 +283,11 @@ export async function emparejar(codigo) {
   if (!c || esLibre()) return false;
   const k = await derivar(c);
   const J = leerJuntos();
-  const id = /^[0-9a-f]{32}$/.test(J.id || '') ? J.id : idNuevo();
-  // Un «dejarlo» pendiente del mismo código ya no vale: vuelve a la misma pareja.
-  const borrar = J.borrar && J.borrar.k !== k ? { borrar: J.borrar } : {};
-  guardarJuntos({ v: 1, codigo: c, k, id, desde: new Date().toISOString(), ...borrar });
+  // Con un «dejarlo» pendiente, este móvil entra con un identificador nuevo: el borrado (que puede estar en vuelo)
+  // es del documento viejo y nunca borra el que se escriba ahora, aunque sea el mismo código. El borrado sigue
+  // pendiente y se hace antes de escribir (si no, el hueco viejo ocuparía el sitio de este móvil).
+  const id = !J.borrar && /^[0-9a-f]{32}$/.test(J.id || '') ? J.id : idNuevo();
+  guardarJuntos({ v: 1, codigo: c, k, id, desde: new Date().toISOString(), ...(J.borrar ? { borrar: J.borrar } : {}) });
   return true;
 }
 // Borra el propio documento del servidor y olvida el código; quita las marcas del plan. Si el borrado no llega
@@ -282,13 +300,19 @@ export async function desemparejar() {
   ajustarPlanJuntos(null);
   await reintentarBorrado();
 }
-export async function reintentarBorrado() {
-  const J = leerJuntos();
-  if (!J.borrar || esLibre()) return false;
+// Uno a la vez; solo quita de pendientes el borrado que ha hecho (no otro que se haya apuntado mientras).
+let borrando = null;
+export function reintentarBorrado() {
+  if (!borrando) borrando = hacerBorrado().finally(() => { borrando = null; });
+  return borrando;
+}
+async function hacerBorrado() {
+  const b = leerJuntos().borrar;
+  if (!b || esLibre()) return false;
   try {
-    const { pareja, quien } = await credenciales(J.borrar);
+    const { pareja, quien } = await credenciales(b);
     await llamar('juntos', { accion: 'borrar', pareja, quien }, { espera: 10000 });
-    tocar(x => { delete x.borrar; });
+    tocar(x => { if (x.borrar && x.borrar.k === b.k && x.borrar.id === b.id) delete x.borrar; });
     return true;
   } catch { return false; }
 }

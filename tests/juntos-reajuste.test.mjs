@@ -172,3 +172,111 @@ test('BAJA 1: a la IA, «entrenaAcompañado» de un día común no pasa por enci
   assert.equal(ctx.perfilParaIA(AY.conPareja(nuevoS({ objetivos: ['musculo'], salud: { medicacion: ['anticoagulantes'] } }))).entrenaAcompañado, false);
   assert.equal(ctx.perfilParaIA(AY.conPareja(nuevoS({ objetivos: ['musculo'], acompañado: true, salud: { epilepsia: true } }))).entrenaAcompañado, true);
 });
+
+// ── A1 (2.ª revisión) · Reajuste a mitad de semana: lo hecho y la sesión de hoy cuentan (C-REP-1, C-VOL-2) ──
+const fechaDe = n => `2026-12-${String(6 + n).padStart(2, '0')}`;
+// Marca el día n del plan como hecho con sus mismos ejercicios (enlazado en `hechos`), o la deja abierta hoy.
+function hacer(n, { abierta = false } = {}) {
+  est.cambiar(S => {
+    const d = S.plan.dias.find(x => x.diaSemana === n);
+    const id = `${abierta ? 'abierta' : 'hecha'}${n}`;
+    const cuando = new Date(`${fechaDe(n)}T08:00`).toISOString();
+    S.sesiones[id] = {
+      id, fecha: fechaDe(n), creada: cuando, fuente: 'plan', nombre: d.nombre, lugar: d.lugar, estado: abierta ? 'pendiente' : 'hecha', ...(abierta ? {} : { terminada: cuando }),
+      calentamiento: [], vuelta: [], ejercicios: d.ejercicios.map(x => ({ ...x, sets: Array.from({ length: x.series }, () => ({ kg: null, valor: '10', hecha: !abierta })) })),
+    };
+    if (!abierta) S.plan.hechos = { ...(S.plan.hechos || {}), [n]: id };
+  });
+}
+
+test('A1 (2.ª revisión): con el lunes hecho (cuerpo completo A), el martes reajustado no repite A ni choca', async () => {
+  await montar({ objetivos: ['musculo', 'salud'], nivel: 2, lugares: ['gym', 'piscina'] }, [1, 2, 3], ['gym', 'piscina']);
+  const lunes = est.estado().plan.dias[0];
+  assert.equal(lunes.tipo, 'fullA');
+  hacer(1);
+  fijarFecha('2026-12-08T09:00'); // martes
+  try {
+    const t = JM.ajustarPlanJuntos(comun([[2, 'gym'], [3, 'gym']]));
+    assert.match(t, /el martes en gimnasio/);
+    const p = est.estado().plan, de = n => p.dias.find(d => d.diaSemana === n);
+    assert.deepEqual(de(1), lunes, 'lo hecho, intacto');
+    assert.equal(de(2).lugar, 'gym');
+    assert.notEqual(de(2).tipo, 'fullA', 'el reparto sigue desde lo hecho: tras A no vuelve A');
+    assert.deepEqual(P.choquesSeguidos(p.dias), [], 'C-REP-1 con el lunes hecho');
+    comprobar(est.estado(), p, 'lunes hecho');
+  } finally { fijarFecha('2026-12-07T09:00'); }
+});
+
+test('A1 (2.ª revisión): planReglas con previos no repite el músculo de un día hecho (torso el lunes, martes sin pecho cargado)', () => {
+  const S = nuevoS({ objetivos: ['musculo'], nivel: 3, lugares: ['gym'] });
+  const semana = P.planReglas(S, { dias: [1, 2, 4, 5], minutos: 60, lugares: ['gym'] });
+  const torso = semana.dias[0];
+  assert.equal(torso.tipo, 'torso');
+  // Sin previos, el martes rehecho sale como una semana nueva (torso) y choca; con previos, no.
+  const solo = P.planReglas(S, { dias: [2, 4, 5], minutos: 60, lugares: ['gym'] });
+  assert.ok(P.choquesSeguidos([torso, ...solo.dias]).length > 0, 'el fallo de antes: rehecho sin contar lo hecho');
+  const bien = P.planReglas(S, { dias: [2, 4, 5], minutos: 60, lugares: ['gym'] }, { previos: [torso] });
+  assert.deepEqual(bien.dias.map(d => d.diaSemana), [2, 4, 5]);
+  assert.deepEqual(P.choquesSeguidos([torso, ...bien.dias]), []);
+  assert.equal(bien.dias[0].tipo, 'pierna');
+  const obj = P.volumenObjetivo(S), vol = P.volumenSemana([torso, ...bien.dias]);
+  for (const m of GRANDES) assert.ok((vol[m] || 0) <= obj.musculos[m].techo + 1e-9, `C-VOL-2 con lo hecho: ${m}`);
+  assert.equal(JSON.stringify(torso), JSON.stringify(semana.dias[0]), 'el día previo no se toca');
+});
+
+test('A1 (2.ª revisión): barrido a mitad de semana (1-2 días hechos y hoy abierto): 0 choques, techo y reparto', async () => {
+  const perfiles = [];
+  for (const nivel of [1, 2, 3]) for (const objetivos of [['musculo'], ['musculo', 'salud'], ['fuerza'], ['perder', 'salud']]) perfiles.push({ nivel, objetivos });
+  const semanas = [[1, 2, 3], [1, 2, 3, 4], [1, 2, 4, 5], [1, 2, 3, 4, 5], [1, 2, 3, 4, 5, 6], [1, 3, 5, 6]];
+  let n = 0, rehechos = 0;
+  try {
+    for (const pf of perfiles) for (const dias of semanas) for (const lugares of [['gym', 'piscina'], ['gym']]) for (const nHechos of [1, 2]) for (const abierta of [false, true]) {
+      fijarFecha('2026-12-07T09:00');
+      await montar({ ...pf, lugares }, dias, lugares);
+      dias.slice(0, nHechos).forEach(d => hacer(d));
+      const hoy = dias[nHechos];
+      fijarFecha(`${fechaDe(hoy)}T09:00`);
+      if (abierta) hacer(hoy, { abierta: true });
+      const antes = JSON.stringify(est.estado().plan.dias);
+      // La pareja: todo lo que queda en el gimnasio (obliga a mover la piscina) o alternando.
+      const quedan = dias.slice(nHechos);
+      for (const patron of [() => 'gym', (d, i) => (i % 2 && lugares.includes('piscina') ? 'piscina' : 'gym')]) {
+        JM.ajustarPlanJuntos(comun(quedan.map((d, i) => [d, patron(d, i)])));
+        comprobar(est.estado(), est.estado().plan, `${pf.nivel} ${pf.objetivos} ${dias} ${lugares} hechos ${nHechos}${abierta ? ' + hoy abierto' : ''}`);
+        n++;
+      }
+      if (JSON.stringify(est.estado().plan.dias.map(d => d.ejercicios)) !== JSON.stringify(JSON.parse(antes).map(d => d.ejercicios))) rehechos++;
+      // Rehacer la semana a mano a mitad de semana (crearPlanSemana sin IA): lo mismo.
+      await ent.crearPlanSemana({ dias, minutos: 60, lugares }, { conIA: false });
+      comprobar(est.estado(), est.estado().plan, `a mano ${pf.nivel} ${pf.objetivos} ${dias} ${lugares} hechos ${nHechos}`);
+      n++;
+    }
+  } finally { fijarFecha('2026-12-07T09:00'); }
+  assert.ok(n >= 500, `${n} casos`);
+  assert.ok(rehechos >= 50, `el barrido rehace días de verdad (${rehechos})`);
+});
+
+test('BAJA 1: «Hoy voy con mi pareja» se pregunta en todo día común con fuerza, aunque el plan no traiga barra libre', async () => {
+  await montar({ objetivos: ['musculo'], nivel: 1, lugares: ['gym'] }, [1, 3, 5], ['gym'], { 1: 'gym' });
+  emparejar();
+  const d = est.estado().plan.dias[0];
+  assert.ok(d.juntos && !d.ejercicios.some(x => /barra/.test(x.id) && x.rol === 'principal' && /^Pide a tu compañero/.test(x.nota || '')));
+  assert.equal(JM.preguntarPareja(d, ci()), true, 'la sesión de hoy puede poner la barra con la dosis acompañada');
+  assert.equal(JM.preguntarPareja({ ...d, ejercicios: d.ejercicios.filter(x => x.rol !== 'principal') }, ci()), false, 'sin fuerza no cambia nada');
+  assert.equal(JM.preguntarPareja({ ...d, lugar: 'piscina' }, ci({ lugar: 'piscina' })), false, 'en la piscina tampoco');
+  assert.equal(JM.preguntarPareja({ ...d, juntos: false }, ci()), false);
+});
+
+test('BAJA 3: si la app rehace días de una semana de la IA, deja de decir «entrenador IA» y los textos hablan de los días de ahora', async () => {
+  await montar({ objetivos: ['musculo', 'salud'], nivel: 2, lugares: ['gym', 'piscina'] }, [1, 2, 3], ['gym', 'piscina']);
+  est.cambiar(S => { S.plan.fuente = 'ia'; S.plan.resumen = 'Lunes, martes en la piscina y miércoles.'; S.plan.criterios = 'De la IA.'; });
+  const t = JM.ajustarPlanJuntos(comun([[1, 'gym'], [2, 'gym'], [3, 'gym']]));
+  const p = est.estado().plan;
+  assert.equal(p.fuente, 'reglas');
+  assert.ok(p.resumen.startsWith('3 días: ') && p.resumen.includes(t), p.resumen);
+  assert.ok(!/piscina/.test(p.resumen) && p.criterios !== 'De la IA.');
+  // Solo marcas (sin rehacer días): la semana sigue siendo de la IA.
+  est.cambiar(S => { S.plan.fuente = 'ia'; });
+  JM.ajustarPlanJuntos(null);
+  assert.equal(est.estado().plan.fuente, 'ia');
+});
