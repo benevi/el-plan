@@ -123,6 +123,19 @@ export function miDisponibilidad(S, J = leerJuntos(), semana = semanaISO()) {
   });
 }
 
+// ── Anexos: lo que otras áreas añaden al mismo documento cifrado ──
+// Comida (el menú para los dos, docs/nutricion.md C-NUT-JUNTOS) publica sus candidatas de comida y cena con su clave
+// y lee las de la pareja. publicar(S, semana) → valor (o undefined: nada); recibir(valor | null) tras cada lectura.
+// La disponibilidad no cambia: una versión anterior de la app ignora las claves que no conoce.
+const anexos = new Map();
+export function anexoJuntos(clave, a) { if (clave && !['v', 'semana', 'quien'].includes(clave)) anexos.set(clave, a); }
+export function miDocumento(S, J, semana, quien) {
+  const doc = { ...miDisponibilidad(S, J, semana), quien };
+  for (const [k, a] of anexos) { try { const v = a.publicar(S, semana); if (v !== undefined && !(k in doc)) doc[k] = v; } catch { /* sin él */ } }
+  return doc;
+}
+const darAnexos = crudo => anexos.forEach((a, k) => { try { a.recibir(crudo && typeof crudo === 'object' ? crudo[k] : null); } catch { /* nada */ } });
+
 // ── Sincronizar (C-JUNTOS-9) ──
 // Escribe la propia si ha cambiado, lee la de la pareja, calcula la semana común, la guarda y ajusta el plan.
 // Nunca lanza: un fallo deja la última semana común sabida y un aviso discreto.
@@ -159,7 +172,7 @@ async function hacerSincronizar({ ajustar = true } = {}) {
     // Un «dejarlo» pendiente (de este código o de otro) va antes de escribir.
     if (J.borrar) await reintentarBorrado();
     const { pareja, quien, clave } = await credenciales(J);
-    const mia = { ...miDisponibilidad(S, J, semana), quien };
+    const mia = miDocumento(S, J, semana, quien);
     const hMia = huella(mia);
     if (J.escrito !== hMia) {
       await llamar('juntos', { accion: 'escribir', pareja, quien, d: await cifrar(clave, mia, aadDe(pareja, quien)) }, { espera: 15000 });
@@ -178,6 +191,7 @@ async function hacerSincronizar({ ajustar = true } = {}) {
       const salio = !viejo && !!leerJuntos().vistoPareja;
       tocar(x => { x.ultima = { semana, comun: null, fecha: new Date().toISOString() }; x.error = ''; x.salio = salio; x.viejo = viejo; });
       if (ajustar) ajustarPlanJuntos(null);
+      darAnexos(null);
       return { estado: viejo ? 'viejo' : salio ? 'salio' : 'esperando' };
     }
     let crudo;
@@ -192,7 +206,8 @@ async function hacerSincronizar({ ajustar = true } = {}) {
     tocar(x => { if (x.vistoPareja && x.qPareja && x.qPareja !== doc.q) x.cambioPareja = doc.q; x.qPareja = doc.q; });
     tocar(x => { x.vistoPareja = true; x.salio = false; x.viejo = false; x.error = ''; x.ultima = { semana, comun, fecha: new Date().toISOString() }; });
     const cambio = ajustar ? ajustarPlanJuntos(comun) : '';
-    const otraVez = huella({ ...miDisponibilidad(estado(), leerJuntos(), semana), quien }) !== hMia && !cambio;
+    darAnexos(crudo);
+    const otraVez = huella(miDocumento(estado(), leerJuntos(), semana, quien)) !== hMia && !cambio;
     return { estado: 'ok', comun, cambio, otraVez, reciente: Date.now() - (+doc.t || 0) < 60000 };
   } catch (e) {
     const motivo = MOTIVO(e);
@@ -387,7 +402,7 @@ if (typeof window !== 'undefined') {
         const J = leerJuntos(), S = estado();
         if (J.error && Date.now() - (+J.errorT || 0) < 2 * 60e3) return; // tras un fallo, no se insiste enseguida
         const { quien } = await credenciales(J);
-        if (huella({ ...miDisponibilidad(S, J), quien }) !== J.escrito) sincronizar();
+        if (huella(miDocumento(S, J, semanaISO(), quien)) !== J.escrito) sincronizar();
       } catch { /* nada: la próxima vez */ }
     }, 4000);
   });
