@@ -60,6 +60,9 @@ const C = await import(modulo('js/areas/nutricion/comun.js'));
 const M = await import(modulo('js/areas/nutricion/motor.js'));
 const R = await import(modulo('js/areas/nutricion/recetario.js'));
 const IA = await import(modulo('js/areas/nutricion/ia.js'));
+const NI = await import(modulo('js/areas/nutricion/indice.js'));
+const { huella } = await import(modulo('js/reglas/juntos.js'));
+const guardado = () => JSON.parse(a.w.localStorage.getItem(NJ.CLAVE_MENU_JUNTOS));
 const confirmarHoja = async () => { await esperar(() => $('.hoja [data-r="1"]')); a.clic('.hoja [data-r="1"]'); await a.tic(); };
 const S = () => a.estado.estado();
 const menu = () => S().nutricion.menu;
@@ -121,7 +124,7 @@ test('emparejados: la comida y la cena, las mismas que calcula el otro móvil, c
   assert.match($$('.comida-comun')[0].closest('section').textContent, /Comida/);
   // Lo que ha publicado este móvil: solo sus candidatas (en códigos) y la semana; nada de salud ni cifras.
   const mio = await loMio();
-  assert.deepEqual(Object.keys(mio.menu).sort(), ['ad', 'gu', 'h', 'ids', 'no', 'semana', 'v', 'vuelta']);
+  assert.deepEqual(Object.keys(mio.menu).sort(), ['ad', 'gu', 'h', 'ia', 'ids', 'no', 'semana', 'v', 'vuelta']);
   assert.equal(C.normalizarMenuJuntos(mio.menu).h, menu().juntos.h, 'publica la huella del menú común que sirve');
   assert.doesNotMatch(JSON.stringify(mio), /kcal|prote|peso|altura|sexo|objetivo|salud/);
   // El otro móvil llega a los mismos platos comunes con lo que tiene (simetría), y no hay nada que no pueda comer.
@@ -234,6 +237,45 @@ test('si el otro móvil tiene otra versión del menú para los dos: se dice, y c
   await esperar(() => !menu().juntos, { max: 8000, que: 'el menú propio' });
   await a.ir('comida'); await a.tic();
   assert.match($('.comida-juntos').textContent, /tenéis versiones distintas de la app; actualizad las dos/);
+});
+
+test('M1: un cambio de ingrediente que el recetario no haría (merluza por chocolate): el documento entero no vale', async () => {
+  await escribeLaPareja();
+  await JM.sincronizar();
+  await esperar(() => menu().juntos, { max: 8000, que: 'el menú común' });
+  await a.ir('comida'); await a.tic();
+  assert.doesNotMatch($('.comida-juntos').textContent, /versiones distintas/);
+  await escribeLaPareja({ ad: { ...C.adaptacionesDe(SUS_PREFS), merluza: 'chocolate-negro' } });
+  await JM.sincronizar();
+  await esperar(() => !menu().juntos, { max: 8000, que: 'el menú propio' });
+  await esperar(() => /tenéis versiones distintas de la app; actualizad las dos/.test(($('.comida-juntos') || {}).textContent || ''), { que: 'la línea de versiones distintas' });
+});
+
+test('B5: lo publicado mira los cambios de la pareja, la clave lleva el recetario, y Hoy no calcula en el arranque', async () => {
+  // Alérgica a la soja aquí; la pareja cambia la salsa de soja por tamari (también soja): esas recetas no se publican.
+  a.estado.cambiar(X => { X.nutricion.alergias = ['soja']; }, 'nutricion');
+  const suAd = { ...C.adaptacionesDe(SUS_PREFS), 'salsa-soja': 'tamari' };
+  const sinVer = C.idsPublicables(misPrefs()), viendo = C.idsPublicables(misPrefs(), suAd);
+  assert.notDeepEqual(sinVer, viendo, 'el caso tiene que distinguirlos');
+  await escribeLaPareja({ ad: suAd });
+  await JM.sincronizar(); await a.tic(); await JM.sincronizar();
+  assert.deepEqual(C.normalizarMenuJuntos((await loMio()).menu).ids, viendo);
+  // La clave de lo guardado lleva el recetario (otra versión de la app no reutiliza cálculos viejos).
+  const suyo = guardado().suyo.doc;
+  assert.equal(guardado().pub.k, huella([NJ.claveRecetario(), JSON.stringify(misPrefs()), C.normalizarMenuJuntos(suyo).ad]));
+  const sinH = d => ({ ...d, h: '' });
+  await esperar(() => guardado().res && guardado().res.k === huella([NJ.claveRecetario(), SEMANA, NJ.semillaPareja(JM.leerJuntos()), sinH(NJ.miPublicacion(S(), SEMANA)), sinH(suyo)]), { que: 'la resolución guardada con su clave' });
+  // Llega algo nuevo de la pareja (otra vuelta y otro cambio): la línea de Hoy no lo calcula al momento…
+  const antes = guardado();
+  const x = guardado(); x.suyo.doc = suPublicacion({ vuelta: 9, ad: { ...suAd, 'caldo-pollo': 'agua' } });
+  a.w.localStorage.setItem(NJ.CLAVE_MENU_JUNTOS, JSON.stringify(x));
+  assert.equal(NJ.comunDeseado(S(), SEMANA, { rapido: true }), undefined);
+  NI.lineaHoy(S());
+  assert.equal(guardado().pub.k, antes.pub.k, 'Hoy no recalcula lo publicado');
+  assert.equal(guardado().res.k, antes.res.k, 'Hoy no recalcula la resolución');
+  // …se hace justo después.
+  await esperar(() => guardado().res.k !== antes.res.k && guardado().pub.k !== antes.pub.k, { que: 'el cálculo aplazado' });
+  a.estado.cambiar(X => { X.nutricion.alergias = []; }, 'nutricion');
 });
 
 test('dejar de entrenar juntos: sin línea ni interruptor, y el menú propio', async () => {

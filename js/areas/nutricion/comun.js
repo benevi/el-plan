@@ -21,7 +21,7 @@
 
 import { RECETAS } from '../../datos/recetas.js';
 import { ALIMENTOS, SUSTITUTOS } from '../../datos/alimentos.js';
-import { candidatas, restringir, preferencias, montarSemana, clase, FRECUENCIA, PROCESADA_HIPERTENSION } from './motor.js';
+import { candidatas, restringir, preferencias, montarSemana, clase, FRECUENCIA, PROCESADA_HIPERTENSION, prefsDeCtx, resumenDia, desvio, limitesDuros } from './motor.js';
 import { adaptar, vale } from './recetario.js';
 import { menuConPropuesta } from './propuesta.js';
 import { huella } from '../../reglas/juntos.js';
@@ -57,6 +57,9 @@ export const LARGO_AD = MAX_AD * 2 * LARGO_COD;
 export const MAX_GU = 30;
 export const LARGO_GU = MAX_GU * LARGO_COD;
 const LARGO_H = 16;
+export const MAX_NO = 12;
+// Un día de la elección de la IA: hasta 3 códigos en la comida, «|» y hasta 3 en la cena.
+const LARGO_DIA = 6 * LARGO_COD + 1;
 const rellenar = (t, n) => t + '-'.repeat(Math.max(0, n - t.length));
 const sinRelleno = t => (typeof t === 'string' ? t.replace(/-+$/, '') : t);
 
@@ -78,14 +81,17 @@ export function desempaquetarPlatos(l) {
   const out = [];
   for (const x of l) {
     if (typeof x !== 'string') return null;
-    const [a, b, ...resto] = x.split('|');
+    const [a, b, ...resto] = sinRelleno(x).split('|');
     const comida = leer(a), cena = leer(b);
     if (resto.length || !comida || !cena) return null;
     out.push({ comida, cena });
   }
   return out;
 }
-// Cambios de ingrediente { alimento: sustituto | '' (se quita) } ↔ pares de códigos. null si hay algo que no se entiende.
+// Cambios de ingrediente { alimento: sustituto | '' (se quita) } ↔ pares de códigos. null si hay algo que no se entiende
+// o un cambio que el recetario no hace nunca (solo valen los de SUSTITUTOS: un documento manipulado no puede servir
+// «chocolate en vez de merluza»).
+export const cambioPosible = (de, a) => Array.isArray(SUSTITUTOS[de]) && SUSTITUTOS[de].includes(a === '' ? null : a);
 export function empaquetarAd(ad) {
   return Object.keys(ad).map(de => codigoAlimento(de) + (ad[de] ? codigoAlimento(ad[de]) : QUITAR)).sort().join('');
 }
@@ -96,7 +102,7 @@ export function desempaquetarAd(t) {
   for (let i = 0; i < t.length; i += 2 * LARGO_COD) {
     const de = ALIM_POR_CODIGO.get(t.slice(i, i + LARGO_COD)), ca = t.slice(i + LARGO_COD, i + 2 * LARGO_COD);
     const a = ca === QUITAR ? '' : ALIM_POR_CODIGO.get(ca);
-    if (!de || a === undefined || Object.prototype.hasOwnProperty.call(out, de)) return null;
+    if (!de || a === undefined || Object.prototype.hasOwnProperty.call(out, de) || !cambioPosible(de, a)) return null;
     out[de] = a;
   }
   return out;
@@ -126,11 +132,13 @@ export function variantesDe(p) {
 }
 // Los cambios de los dos, mezclados (simétrico): si los dos cambian un alimento por cosas distintas, las recetas con
 // ese alimento no pueden ser comunes (`choque`).
+// Un cambio que el recetario no haría (no debería llegar: normalizarMenuJuntos ya lo rechaza) también choca.
 export function mezclarAd(a = {}, b = {}) {
   const s = {}, choque = new Set();
   for (const de of [...new Set([...Object.keys(a), ...Object.keys(b)])].sort()) {
     const x = Object.prototype.hasOwnProperty.call(a, de) ? a[de] : undefined;
     const y = Object.prototype.hasOwnProperty.call(b, de) ? b[de] : undefined;
+    if ((x !== undefined && !cambioPosible(de, x)) || (y !== undefined && !cambioPosible(de, y))) { choque.add(de); continue; }
     if (x !== undefined && y !== undefined && x !== y) { choque.add(de); continue; }
     s[de] = x !== undefined ? x : y;
   }
@@ -170,23 +178,26 @@ export function normalizarMenuJuntos(x) {
   const out = {
     v: VERSION_MENU_JUNTOS, semana: x.semana, ids: desempaquetar(x.ids), ad, gu: desempaquetar(x.gu, MAX_GU),
     vuelta: Number.isInteger(x.vuelta) && x.vuelta >= 0 ? Math.min(x.vuelta, MAX_VUELTA) : 0,
-    no: [...new Set((Array.isArray(x.no) ? x.no : []).filter(h => typeof h === 'string' && /^[0-9a-z]{1,16}$/.test(h)))].slice(0, 12),
+    no: [...new Set((Array.isArray(x.no) ? x.no : []).map(sinRelleno).filter(h => typeof h === 'string' && /^[0-9a-z]{1,16}$/.test(h)))].slice(0, MAX_NO),
     h: typeof h === 'string' && /^[0-9a-z]{1,16}$/.test(h) ? h : '',
   };
-  if (x.ia && typeof x.ia === 'object' && typeof x.ia.base === 'string' && /^[0-9a-z]{1,16}$/.test(x.ia.base)) {
+  const base = x.ia && typeof x.ia === 'object' ? sinRelleno(x.ia.base) : null;
+  if (typeof base === 'string' && /^[0-9a-z]{1,16}$/.test(base)) {
     const platos = desempaquetarPlatos(x.ia.p);
-    if (platos) out.ia = { base: x.ia.base, platos };
+    if (platos) out.ia = { base, platos };
   }
   return out;
 }
 // ¿Es un documento de menú de otra versión de la app? (para decirlo en vez de «esperando»)
 export const otraVersion = x => !!x && typeof x === 'object' && Number.isInteger(x.v) && x.v !== VERSION_MENU_JUNTOS;
-// La forma que se publica (lo contrario de normalizarMenuJuntos), con cada campo a su largo fijo.
+// La forma que se publica (lo contrario de normalizarMenuJuntos), con cada campo a su largo fijo (B3: también los
+// rechazos, siempre MAX_NO, y la elección de la IA, siempre presente: vacía si no la hay).
+const rellenarNo = no => { const l = no.slice(-MAX_NO).map(h => rellenar(h, LARGO_H)); while (l.length < MAX_NO) l.push(rellenar('', LARGO_H)); return l; };
 export function publicacion({ semana, ids, ad = {}, gu = [], vuelta = 0, no = [], h = '', ia = null }) {
   return {
     v: VERSION_MENU_JUNTOS, semana, ids: rellenar(empaquetar(ids), LARGO_IDS), ad: rellenar(empaquetarAd(ad), LARGO_AD),
-    gu: rellenar(empaquetar(gu).slice(0, LARGO_GU), LARGO_GU), vuelta: Math.min(vuelta, MAX_VUELTA), no: no.slice(-12), h: rellenar(h || '', LARGO_H),
-    ...(ia ? { ia: { base: ia.base, p: empaquetarPlatos(ia.platos) } } : {}),
+    gu: rellenar(empaquetar(gu).slice(0, LARGO_GU), LARGO_GU), vuelta: Math.min(vuelta, MAX_VUELTA), no: rellenarNo(no), h: rellenar(h || '', LARGO_H),
+    ia: ia ? { base: rellenar(ia.base, LARGO_H), p: empaquetarPlatos(ia.platos).map(d => rellenar(d, LARGO_DIA)) } : { base: rellenar('', LARGO_H), p: Array(7).fill(rellenar('', LARGO_DIA)) },
   };
 }
 
@@ -372,6 +383,7 @@ export function menuDeComun(ctx, comun, propuesta = null, { sinCifras = false, s
   const v = menuConPropuesta(ctx, { resumen: propuesta && todosIguales ? propuesta.resumen : '', dias }, { sinCifras, fijos: PRINCIPALES });
   if (v.fuente !== 'ia') return { ok: false, motivo: v.motivo };
   const menu = v.menu;
+  if (peorEnLimitesDuros(menu, ctx)) return { ok: false, motivo: 'los límites de seguridad quedaban peor que con su menú' };
   if (!propuesta) { delete menu.fuente; delete menu.ia; }
   // La versión para los dos se guarda con el menú (solo los cambios de sus platos comunes): así la ven igual las
   // pantallas, la lista de la compra y las raciones (motor.preferencias).
@@ -383,6 +395,28 @@ export function menuDeComun(ctx, comun, propuesta = null, { sinCifras = false, s
     ...(comun.fuente === 'ia' ? { ia: true } : {}), ...(Object.keys(a).length ? { a } : {}),
   };
   return { ok: true, menu };
+}
+// C-NUT-SEG-8 con el menú para los dos (C-NUT-JUNTOS-5): los límites duros (el suelo de energía y el techo de proteína,
+// p. ej. con el riñón) nunca quedan peor que con su menú propio de reglas (sin limitarse a los platos de los dos): ni
+// más días fuera, ni un día más por debajo del suelo, ni uno más por encima del techo. Los límites blandos, como siempre.
+const H = 0.0005;
+export function excesoDuro(menu, ctx, p = prefsDeCtx(ctx)) {
+  const { sueloK, techoP } = limitesDuros(ctx.objetivo);
+  const out = { dias: 0, k: 0, p: 0 };
+  for (const dd of menu.dias) {
+    const d = desvio(resumenDia(dd, p), ctx.objetivo);
+    const k = Math.max(0, sueloK - d.k), q = Math.max(0, d.p - techoP);
+    if (k > 0.005 || q > 0.005) out.dias++;
+    out.k = Math.max(out.k, k); out.p = Math.max(out.p, q);
+  }
+  return out;
+}
+export function peorEnLimitesDuros(menu, ctx) {
+  const { sueloK, techoP } = limitesDuros(ctx.objetivo);
+  if (sueloK === -Infinity && techoP === Infinity) return false;
+  const { comunes: _c, adJuntos: _a, ...propio } = ctx;
+  const a = excesoDuro(menu, ctx), b = excesoDuro(montarSemana(propio), propio);
+  return a.dias > b.dias || a.k > b.k + H || a.p > b.p + H;
 }
 // Los platos de comida y cena de un menú (para publicar la elección de la IA).
 export const platosPrincipales = menu => menu.dias.map(d => ({ comida: d.comida.platos.map(x => x.r), cena: d.cena.platos.map(x => x.r) }));

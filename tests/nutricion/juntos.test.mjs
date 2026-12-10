@@ -87,11 +87,20 @@ test('C-NUT-JUNTOS-2: nada de salud ni cifras, cada campo a un largo fijo y form
   const largos = new Set();
   for (const x of Object.values(PERFILES)) {
     const p = pub(x, { vuelta: 1, no: ['abc'], h: 'h1' });
-    assert.deepEqual(Object.keys(p).sort(), ['ad', 'gu', 'h', 'ids', 'no', 'semana', 'v', 'vuelta']);
+    assert.deepEqual(Object.keys(p).sort(), ['ad', 'gu', 'h', 'ia', 'ids', 'no', 'semana', 'v', 'vuelta']);
     assert.match(p.ids, /^[0-9a-z]*-*$/);
     assert.doesNotMatch(JSON.stringify(p), /renal|tca|kcal|prote|peso|embaraz|tension|alerg|gluten|lacteo|vegan|vegetar/i);
-    largos.add([p.ids.length, p.ad.length, p.gu.length, p.h.length].join(','));
+    largos.add([p.ids.length, p.ad.length, p.gu.length, p.h.length, JSON.stringify(p.no).length, JSON.stringify(p.ia).length].join(','));
   }
+  // B3: los rechazos y la elección de la IA, también a un largo fijo: con o sin ellos, el mismo tamaño.
+  const pl0 = C.eleccionReglas(C.idsPublicables(prefsDe(PERFILES.hombre)), SEMANA, 1);
+  const tam = x => JSON.stringify(C.publicacion({ semana: SEMANA, ids: [], ...x })).length;
+  assert.equal(new Set([tam({}), tam({ no: ['abc'] }), tam({ no: Array(15).fill('zzzzzzzzzzzzz') }), tam({ ia: { base: 'abcdefghijklm', platos: pl0 } }), tam({ no: ['q'], ia: { base: 'b', platos: pl0 } })]).size, 1);
+  // Y se leen igual que sin relleno.
+  const ida = C.normalizarMenuJuntos(C.publicacion({ semana: SEMANA, ids: [], no: ['abc', 'de'], ia: { base: 'b1', platos: pl0 } }));
+  assert.deepEqual(ida.no, ['abc', 'de']);
+  assert.deepEqual(ida.ia, { base: 'b1', platos: pl0 });
+  assert.equal(C.normalizarMenuJuntos(C.publicacion({ semana: SEMANA, ids: [] })).ia, undefined, 'sin elección de la IA');
   // B4: el servidor solo ve el tamaño del cifrado: el mismo para todos los perfiles.
   assert.equal(largos.size, 1, [...largos].join(' | '));
   // Lo que llega de la pareja es un dato no fiable: forma estricta.
@@ -198,6 +207,48 @@ test('C-NUT-JUNTOS-5: el riñón en uno y la relación difícil con la comida en
   assert.equal(mb.menu.ia, undefined);
   assert.doesNotMatch(JSON.stringify(mb.menu.avisos || []), /kcal|energ|prote/i);
   deSuCandidatas(ma.menu, A); deSuCandidatas(mb.menu, B);
+});
+
+test('C-NUT-JUNTOS-5 (M3): con riñón, los límites duros nunca quedan peor con los platos comunes que con su menú', () => {
+  // Riñón, relación difícil con la comida y vegetariana, 48 kg y 151 cm: el caso de la revisión.
+  const RTV = { d: { sexo: 'm', peso: 48, altura: 151, edad: 26, dias: 3, objetivos: ['salud'], nivel: 1, renal: true, tca: true }, n: { renal: true, tca: true, dieta: 'vegetariana', comidas: 5 } };
+  const SEM = '2026-W51';
+  const ctx = (x, r) => ({ ...ctxDe(x, r), semana: SEM });
+  const px = M.prefsDeCtx(ctx(RTV)), ax = C.adaptacionesDe(px);
+  const propuestaDe = (cx, semilla) => ({ dias: M.montarSemana({ ...cx, semilla }).dias.map((d, i) => ({ dia: i + 1, comidas: Object.entries(d).map(([c, cm]) => ({ comida: c, platos: cm.platos.map(y => y.r) })) })) });
+  const resolverCon = (y, semilla) => {
+    const py = M.prefsDeCtx(ctx(y)), ay = C.adaptacionesDe(py);
+    const a = C.publicacion({ semana: SEM, ids: C.idsPublicables(px, ay), ad: ax }), b = C.publicacion({ semana: SEM, ids: C.idsPublicables(py, ax), ad: ay });
+    return C.resolverComun(a, b, SEM, semilla);
+  };
+  // El propio, comparado consigo mismo, no empeora; con las raciones de un día subidas, sí.
+  const propio = ctx(RTV), suyo = M.montarSemana(propio);
+  assert.equal(C.peorEnLimitesDuros(suyo, propio), false);
+  const inflado = structuredClone(suyo);
+  for (const cm of Object.values(inflado.dias[2])) for (const y of cm.platos) y.f *= 1.8;
+  assert.equal(C.peorEnLimitesDuros(inflado, propio), true, 'un día con más proteína tiene que salir peor');
+  // Un caso real en que los platos comunes con la elección de la IA lo empeoraban: se rechazan.
+  const r = resolverCon(PERFILES.sinHuevo, 13007);
+  assert.equal(r.estado, 'ok');
+  const m = C.menuDeComun(ctx(RTV, r), r.comun, propuestaDe(ctx(RTV, r), 67), { s: r.s, sinCifras: true });
+  assert.equal(m.ok, false);
+  assert.match(m.motivo, /límites de seguridad/);
+  // Y en todo lo que se acepta, ningún día pasa del techo de proteína ni baja del suelo de energía más que con el suyo.
+  const base = C.excesoDuro(suyo, propio);
+  let aceptados = 0;
+  for (const [nom, y] of Object.entries({ hombre: PERFILES.hombre, mujer: PERFILES.mujer, sinHuevo: PERFILES.sinHuevo })) for (let k = 0; k < 6; k++) {
+    const rr = resolverCon(y, k * 1000 + 7);
+    if (rr.estado !== 'ok') continue;
+    for (const q of [0, 2]) {
+      const cx = ctx(RTV, rr);
+      const mm = C.menuDeComun(cx, rr.comun, q ? propuestaDe(cx, q * 31 + 5) : null, { s: rr.s, sinCifras: true });
+      if (!mm.ok) continue;
+      aceptados++;
+      const e = C.excesoDuro(mm.menu, cx), b = base;
+      assert.ok(e.dias <= b.dias && e.k <= b.k + 0.001 && e.p <= b.p + 0.001, `${nom} ${k} q${q}: ${JSON.stringify(e)} frente a ${JSON.stringify(base)}`);
+    }
+  }
+  assert.ok(aceptados > 0);
 });
 
 test('C-NUT-JUNTOS-5: si un plato común no pasa el validador de alguien, lo rechaza y nunca se le sirve', () => {
@@ -409,6 +460,43 @@ test('C-NUT-JUNTOS-10 (M4): un cambio de seguridad que no vale al otro, o dos ca
   assert.deepEqual(C.mezclarAd(adX, adL), m2);
   const r2 = resolver(lacteos, sinLactosaSoja);
   assert.ok(r2.comunes.every(id => !R.receta(id).i.some(([x]) => x === 'leche-semi')));
+});
+
+test('C-NUT-JUNTOS-10 (M1): solo valen los cambios que el recetario haría; uno inventado invalida todo el documento', () => {
+  // «Chocolate en vez de merluza» no está en SUSTITUTOS: un documento manipulado no puede servirlo.
+  assert.equal(C.cambioPosible('merluza', 'chocolate-negro'), false);
+  assert.equal(C.cambioPosible('nueces', 'almendras'), true);
+  assert.equal(C.cambioPosible('apio', ''), true);
+  assert.equal(C.cambioPosible('pasta', ''), false, 'quitar la pasta no es un cambio del recetario');
+  const malo = C.empaquetarAd({ merluza: 'chocolate-negro' });
+  assert.equal(C.desempaquetarAd(malo), null);
+  assert.equal(C.normalizarMenuJuntos({ v: 2, semana: SEMANA, ids: C.empaquetar(['lentejas-estofadas']), ad: malo }), null);
+  assert.equal(C.normalizarMenuJuntos({ v: 2, semana: SEMANA, ids: '', ad: C.empaquetarAd({ nueces: 'almendras', merluza: 'chocolate-negro' }) }), null, 'uno malo entre buenos también');
+  assert.deepEqual(C.normalizarMenuJuntos({ v: 2, semana: SEMANA, ids: '', ad: C.empaquetarAd({ nueces: 'almendras' }) }).ad, { nueces: 'almendras' });
+  // Y si llegara a mezclarse, choca: ninguna receta con merluza es común.
+  const mz = C.mezclarAd({ merluza: 'chocolate-negro' }, {});
+  assert.ok(mz.choque.has('merluza') && !('merluza' in mz.s));
+  const conMerluza = RECETAS.find(r => r.i.some(([id]) => id === 'merluza'));
+  assert.equal(C.versionComun(conMerluza, mz), null);
+});
+
+test('C-NUT-JUNTOS-10 (B5): un alimento que choca deja la receta fuera, y en un plato común van los cambios de los dos y los suyos', () => {
+  const conNueces = RECETAS.find(r => r.i.some(([id]) => id === 'nueces'));
+  assert.ok(conNueces);
+  const mz = C.mezclarAd({ nueces: 'almendras' }, { nueces: 'pipas-calabaza' });
+  assert.ok(mz.choque.has('nueces'));
+  assert.equal(C.versionComun(conNueces, mz), null);
+  assert.ok(C.versionComun(conNueces, C.mezclarAd({ nueces: 'almendras' }, {})).some(([id]) => id === 'almendras'));
+  // Sopa de verduras común con la pasta sin gluten de la pareja; quien es alérgica al apio, además, sin apio.
+  const sopa = RECETAS.find(r => r.id === 'sopa-verduras');
+  assert.ok(sopa && sopa.i.some(([id]) => id === 'apio'));
+  const x = { d: PERFILES.mujer.d, n: { alergias: ['apio'] } };
+  const p = M.prefsDeCtx({ ...ctxDe(x), comunes: [sopa.id], adJuntos: { s: { pasta: 'pasta-sin-gluten' }, r: [sopa.id] } });
+  const v = R.adaptarReceta(sopa, p);
+  const ids = v.i.map(([id]) => id);
+  assert.ok(ids.includes('pasta-sin-gluten') && !ids.includes('pasta'), 'el cambio de los dos');
+  assert.ok(!ids.includes('apio'), 'su propio cambio de seguridad');
+  assert.ok(v.cambios.some(c => c.de === 'pasta' && c.pareja) && v.cambios.some(c => c.de === 'apio' && !c.pareja));
 });
 
 test('C-NUT-JUNTOS-10 (M4): una variante de gusto («No lo quiero») es de cada uno, y a la pareja solo le llega que la hay', () => {

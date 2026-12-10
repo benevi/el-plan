@@ -10,7 +10,7 @@ import { ponerGrupo } from './grupo.js';
 import { avisoCambioJuntos } from '../entrenador/indice.js';
 import { QUE_COMPARTE_MENU } from '../nutricion/juntos.js';
 
-const QUE = 'Con el mismo código en los dos móviles, los días que coincidís os tocan el mismo día y en el mismo sitio. Cada uno sigue con su sesión, su nivel y sus lesiones. Solo se comparten los días y los lugares' + QUE_COMPARTE_MENU + ', todo cifrado; nada de salud, pesos ni sesiones.';
+const QUE = 'Con el mismo código en los dos móviles, los días que coincidís os tocan el mismo día y en el mismo sitio. Cada uno sigue con su sesión, su nivel y sus lesiones. Solo se comparten los días y los lugares' + QUE_COMPARTE_MENU + ', todo cifrado; ningún dato de salud, pesos ni sesiones.';
 
 // Lo que ya sabe de la semana común, en una línea.
 function estadoTexto() {
