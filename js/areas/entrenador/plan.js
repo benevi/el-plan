@@ -7,9 +7,9 @@ import { semanaISO, diaSemana } from '../../nucleo/modelo.js';
 import { tendencias } from '../../reglas/contexto.js';
 import { sesionesHechas, semanaDescarga, seriesDescarga, lesionNueva, topeSeries } from '../../reglas/progresion.js';
 import { ex, ZONAS, disponibles, nivelesZona, riesgo } from '../../reglas/catalogo.js';
-import { MUSCULOS, OBJETIVOS, DIAS } from '../../datos/constantes.js';
+import { MUSCULOS, OBJETIVOS, DIAS, LUGARES } from '../../datos/constantes.js';
 import { validarSesion, topeMinutos } from './validar.js';
-import { lugaresPosibles, piscinaVetada, lugarSinPiscina } from '../../reglas/ayudante.js';
+import { lugaresPosibles, piscinaVetada, lugarSinPiscina, conPareja, paraDia } from '../../reglas/ayudante.js';
 import { montarDia, objetivosDe, tiene, lista, minus, minusNombre, sincronizarDosis, contextoDia, valePrincipal, dosis, porQueEjercicio, tiempoEj, tiempoSesionExacto, riesgoHoy } from './dia.js';
 
 const GRANDES = ['pecho', 'espalda', 'cuadriceps', 'gluteo', 'isquios', 'hombro'];
@@ -150,7 +150,7 @@ function reparto(S, dias) {
 }
 
 // C-REP-6 · Días de piscina (fuente única; C-OBJ-2 remite aquí).
-function diasPiscina(S, n, lugares) {
+export function diasPiscina(S, n, lugares) {
   if (!lugares.includes('piscina')) return 0;
   if (lugares.length === 1) return n;
   const objs = objetivosDe(S);
@@ -175,6 +175,33 @@ function conPiscina(S, dias, nPisc) {
     const tras = i > 0 && /pierna|full/.test(out[i - 1]) && dias[i] - dias[i - 1] === 1;
     if (quedan > 0 && (dias.length - i <= quedan || tras || !seco.length)) { out.push('piscina'); quedan--; } else out.push(seco.shift() || 'suave');
   }
+  return out;
+}
+
+// Con días comunes con la pareja (C-JUNTOS-4): esos días van en su lugar, y la piscina que pida el reparto
+// (C-REP-6) y no esté ya en un día común se reparte entre los días que entrena solo. Los de seco llevan el
+// reparto de siempre para su número de días.
+function tiposConFijos(S, dias, nPisc, fijos) {
+  const fijaPisc = dias.filter(d => fijos[d] === 'piscina');
+  const libres = dias.filter(d => !fijos[d]);
+  const quedan = Math.max(0, Math.min(nPisc - fijaPisc.length, libres.length));
+  // Repartidas entre los días libres: con 3 y 1 de piscina, la del medio.
+  const elegidos = Array.from({ length: quedan }, (_, j) => libres[Math.min(libres.length - 1, Math.round(((j + 1) * (libres.length + 1)) / (quedan + 1)) - 1)]);
+  const pisc = new Set([...fijaPisc, ...elegidos]);
+  const secos = dias.filter(d => !pisc.has(d));
+  const tiposSeco = reparto(S, secos);
+  return dias.map(d => (pisc.has(d) ? 'piscina' : tiposSeco[secos.indexOf(d)]));
+}
+// Los días comunes que valen para este plan: solo de los días pedidos, con un lugar conocido y nunca la piscina si
+// la tiene vetada (C-AYUDA-6 sigue mandando: entrenar juntos no la levanta, C-JUNTOS-8).
+export function fijosValidos(S, fijos, dias) {
+  const out = {};
+  Object.entries(fijos || {}).forEach(([k, l]) => {
+    const d = +k;
+    if (!dias.includes(d) || !Object.prototype.hasOwnProperty.call(LUGARES, l)) return;
+    if (l === 'piscina' && piscinaVetada(S)) return;
+    out[d] = l;
+  });
   return out;
 }
 
@@ -203,14 +230,17 @@ function diaSuave(S, { lugar, minutos, k, usados, extraCardio }) {
 }
 
 // Generar los días con unos tipos dados.
-function generar(S, dias, tipos, { minutos, seco, t }) {
+// fijos: { diaSemana: lugar } de los días comunes con la pareja (C-JUNTOS-4): van en ese lugar y, para la dosis de la
+// barra, cuentan como acompañado (C-JUNTOS-8).
+function generar(S, dias, tipos, { minutos, seco, t, fijos = {} }) {
   const usados = {};
   return dias.map((d, i) => {
-    const tipo = tipos[i];
-    const lugar = tipo === 'piscina' ? 'piscina' : seco;
+    const tipo = fijos[d] === 'piscina' ? 'piscina' : fijos[d] && tipos[i] === 'piscina' ? 'fullA' : tipos[i];
+    const lugar = tipo === 'piscina' ? 'piscina' : fijos[d] || seco;
+    const Sd = fijos[d] ? conPareja(S) : S;
     const op = { lugar, minutos, k: i, usados, futuro: true, extraCardio: t.cardioExtra, rehabExtra: t.rehabExtra };
-    const dia = tipo === 'suave' ? diaSuave(S, op) : montarDia(S, { ...op, tipo });
-    return { diaSemana: d, ...dia, nombre: dia.nombre };
+    const dia = tipo === 'suave' ? diaSuave(Sd, op) : montarDia(Sd, { ...op, tipo });
+    return { diaSemana: d, ...dia, nombre: dia.nombre, ...(fijos[d] ? { juntos: true } : {}) };
   });
 }
 
@@ -327,7 +357,7 @@ function completarPrincipales(S, out, obj) {
   });
 }
 
-// semana: { dias [1..7], minutos, lugares }
+// semana: { dias [1..7], minutos, lugares, fijos? { diaSemana: lugar } (días comunes con la pareja, C-JUNTOS-4) }
 export function planReglas(S, semana, { hechas = [] } = {}) {
   // Sin la piscina si con epilepsia no hay acompañante (C-AYUDA-6).
   const lugares = lugaresPosibles(S, semana.lugares && semana.lugares.length ? semana.lugares : S.perfil.lugares);
@@ -338,8 +368,10 @@ export function planReglas(S, semana, { hechas = [] } = {}) {
   const nPisc = soloPiscina ? dias.length : Math.min(diasPiscina(S, dias.length, lugares), dias.length);
   const t = ajustesPorTendencia(S);
   const nivel = +S.perfil.nivel || 1;
-  const gen = tipos => generar(S, dias, tipos, { minutos: semana.minutos, seco, t });
-  let tipos = conPiscina(S, dias, nPisc);
+  const fijos = fijosValidos(S, semana.fijos, dias);
+  const conFijos = Object.keys(fijos).length > 0;
+  const gen = tipos => generar(S, dias, tipos, { minutos: semana.minutos, seco, t, fijos });
+  let tipos = conFijos ? tiposConFijos(S, dias, nPisc, fijos) : conPiscina(S, dias, nPisc);
   let out = gen(tipos);
   const notas = [];
   // C-REP-2 · Si la persona elige días seguidos y el reparto choca con C-REP-1: 1) el principiante con 4 días
@@ -381,7 +413,7 @@ export function planReglas(S, semana, { hechas = [] } = {}) {
   // validar (tiempo C-TIEMPO-1/2, tareas del lugar C-EST-4…), sin rellenar principales para no pasar el techo semanal
   // (C-VOL-2). Los cambios no se repiten en la explicación: ya los dirá el check-in de ese día.
   out.forEach((d, i) => {
-    const v = validarSesion(S, d, { lugar: d.lugar, minutos: d.minutos, futuro: true, origen: 'plan', k: i, tipo: d.tipo, vistaPrevia: true });
+    const v = validarSesion(paraDia(S, d), d, { lugar: d.lugar, minutos: d.minutos, futuro: true, origen: 'plan', k: i, tipo: d.tipo, vistaPrevia: true });
     Object.assign(d, { calentamiento: v.sesion.calentamiento, ejercicios: v.sesion.ejercicios, vuelta: v.sesion.vuelta, explicacion: v.sesion.explicacion });
   });
   // El repaso puede cambiar algún ejercicio: el techo semanal y C-REP-1 vuelven a mandar (C-VOL-2: nunca se pasa).
@@ -404,12 +436,36 @@ export function planReglas(S, semana, { hechas = [] } = {}) {
       out.some(d => d.lugar !== 'piscina') && `Volumen semanal (series): ${GRANDES.map(m => `${minus(MUSCULOS[m])} ${Math.round(vol[m] || 0)}`).join(', ')}. Para tu nivel: ${lo}-${hi}, sin pasar de ${obj.musculos.pecho.techo}.`,
       zonas.length ? `Lesiones (${lista(zonas.map(minus))}): fuera lo que las carga y rehabilitación en cada sesión.` : '',
       (() => { const np = out.filter(d => d.lugar === 'piscina').length; return np ? `Piscina ${np} día${np > 1 ? 's' : ''}: ${tiene(S, 'natacion') ? 'técnica y resistencia en el agua' : 'cardio y trabajo sin impacto'}.` : ''; })(),
+      conFijos && textoJuntos(out),
       ...t.notas,
     ].filter(Boolean).join(' '),
     progresion: 'Doble progresión: cuando llegues al tope de repeticiones en todas las series, la app te sube el paso mínimo de peso. Si un ejercicio lleva 4 sesiones sin mejorar, se cambia por una variante. Tras 5 semanas constantes (8 si empiezas), una semana de descarga con la mitad de series.',
-    dias: out.map(d => ({ diaSemana: d.diaSemana, nombre: d.nombre, foco: d.foco, lugar: d.lugar, minutos: d.minutos, tipo: d.tipo, explicacion: d.explicacion, calentamiento: d.calentamiento, ejercicios: d.ejercicios, vuelta: d.vuelta })),
+    dias: out.map(d => ({ diaSemana: d.diaSemana, nombre: d.nombre, foco: d.foco, lugar: d.lugar, minutos: d.minutos, tipo: d.tipo, explicacion: d.explicacion, calentamiento: d.calentamiento, ejercicios: d.ejercicios, vuelta: d.vuelta, ...(d.juntos ? { juntos: true } : {}) })),
     hechos: {},
   };
+}
+
+// «Con tu pareja: lunes y viernes en el gimnasio, miércoles en la piscina.» (C-JUNTOS-4)
+export function textoJuntos(dias) {
+  const j = dias.filter(d => d.juntos);
+  if (!j.length) return '';
+  const porLugar = {};
+  j.forEach(d => { (porLugar[d.lugar] = porLugar[d.lugar] || []).push(minus(DIAS[d.diaSemana])); });
+  return `Con tu pareja: ${Object.entries(porLugar).map(([l, ds]) => `${lista(ds)} en ${LUGAR_EN[l] || minus(LUGARES[l])}`).join(', ')}.`;
+}
+const LUGAR_EN = { gym: 'el gimnasio', piscina: 'la piscina', casa: 'casa', calle: 'la calle' };
+
+// Rehace un día del plan en otro lugar (C-JUNTOS-6: la pareja ha cambiado y el día común va ahora a otro sitio), con
+// las reglas de siempre y el validador único; el tipo de día se conserva si vale allí (suave, cuerpo completo…).
+export function diaEnLugar(S, d, lugar, { k = 0, juntos = false } = {}) {
+  const Sd = juntos ? conPareja(S) : S;
+  const minutos = +d.minutos || S.perfil.disponibilidad.minutos;
+  const op = { lugar, minutos, k, usados: {}, futuro: true };
+  const dia = d.tipo === 'suave' && lugar !== 'piscina' ? diaSuave(Sd, op) : montarDia(Sd, { ...op, tipo: d.tipo });
+  const v = validarSesion(Sd, dia, { lugar, minutos, futuro: true, origen: 'plan', k, tipo: dia.tipo, vistaPrevia: true });
+  const out = { diaSemana: d.diaSemana, nombre: dia.nombre, foco: dia.foco, lugar, minutos: dia.minutos, tipo: dia.tipo || null, explicacion: v.sesion.explicacion, calentamiento: v.sesion.calentamiento, ejercicios: v.sesion.ejercicios, vuelta: v.sesion.vuelta, ...(juntos ? { juntos: true } : {}) };
+  sincronizarDosis(out);
+  return out;
 }
 
 // ── Estado de la semana ──
@@ -465,7 +521,8 @@ export function reorganizar(libres, { quitarHoy = false } = {}) {
   if (!libres.length) return pendientes.length ? 'No queda ningún día libre esta semana: dejo el plan como está.' : 'Ya has hecho todos los días de esta semana.';
   let nuevos, nota;
   if (pendientes.length <= libres.length) {
-    nuevos = pendientes.map((d, i) => ({ ...d, diaSemana: libres[i], ejercicios: d.ejercicios.map(x => ({ ...x })) }));
+    // Un día común que cambia de día deja de serlo (C-JUNTOS-6): la próxima sincronización lo vuelve a cuadrar.
+    nuevos = pendientes.map((d, i) => { const { juntos: j, ...resto } = d; return { ...resto, diaSemana: libres[i], ejercicios: d.ejercicios.map(x => ({ ...x })), ...(j && d.diaSemana === libres[i] ? { juntos: true } : {}) }; });
     // C-REP-1 también al mover días: el que queda detrás no repite el músculo cargado.
     for (let g = 0; g < 20; g++) {
       const ch = choquesSeguidos([...hechos, ...nuevos])[0]; if (!ch) break;

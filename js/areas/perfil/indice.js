@@ -19,6 +19,7 @@ import { esLibre } from '../../modo.js';
 import { LARGO_NOMBRE, AVISO_LIBRE, limpiarNombre, colorValido, nombreDe, tieneDueño } from '../../nucleo/persona.js';
 import { GRUPOS, grupoPerfil, ponerGrupo } from './grupo.js';
 import './editor.js';
+import { tarjetaJuntos } from './juntos.js';
 
 siVisible(() => grupoPerfil() === 'copias');
 const TIPOS_LESION = { lesion: 'Lesión diagnosticada', recurrente: 'Dolor que va y viene', puntual: 'Molestia puntual (días)' };
@@ -124,6 +125,7 @@ function grupoEntreno(S) {
     <div class="bloque-mini">${interruptor('perfil.acompañado', p.acompañado, 'Entreno con alguien que puede ayudarme', 'aria-describedby="p-acomp-ayuda"')}
     <p class="ayuda" id="p-acomp-ayuda">Si alguien puede ayudarte con la barra libre pesada, la app te deja trabajar con la dosis normal; sin nadie, deja margen y propone alternativas seguras.${(p.salud || {}).epilepsia ? ' Con epilepsia, la piscina solo si lo marcas.' : ''}</p>
     ${p.lugares.includes('piscina') ? interruptor('perfil.nadar25', p.nadar25, 'Sé nadar 2 × 25 m seguidos') : ''}</div>`)}
+  ${tarjetaJuntos()}
   ${tarjeta('Ejercicios que has valorado', gustos.length ? `<ul class="lista">${gustos.map(([id, g]) => `<li><div class="fila fila--quieta"><span class="crece"><b>${h(ex(id).n)}</b><span>${h(GUSTOS[g] ? GUSTOS[g].nombre : '')}</span></span><button type="button" class="boton boton--texto" data-act="perfil.quitarGusto" data-id="${h(id)}" aria-label="Quitar la valoración de ${h(ex(id).n)}">Quitar</button></div></li>`).join('')}</ul>`
     : '<p>Valora los ejercicios en su ficha o durante la sesión (me gusta, no me gusta, no lo quiero) y el entrenador lo tendrá en cuenta.</p>')}
   ${esLibre() ? '' : tarjeta('Entrenador IA', `${segmento('Uso del entrenador IA', 'perfil.usoIA', Object.entries(USO_IA).map(([k, [n]]) => [k, n]), p.usoIA || 'auto', { ancho: true })}

@@ -37,12 +37,13 @@ Léelo entero antes de tocar nada. Los detalles técnicos (guardado, copias, ser
 | `js/modo.js`, `js/nucleo/persona.js` | Modo completo o libre (en el repo, siempre completo) y de quién es el móvil en cada uno |
 | `js/nucleo/` | Estado y guardado (`estado.js`, espejo en IndexedDB, rescate, normalizador, migración desde `main`), router, piezas de interfaz (`ui.js`), llamadas a `/api` (`api.js`), forma de sesión y plan (`modelo.js`), copias (`copia.js`) y versión |
 | `js/datos/` | Catálogo de ejercicios (`ejercicios.js`), lesiones, constantes, palabras de la frase de copias |
-| `js/reglas/` | Barandillas compartidas: catálogo y seguridad, progresión, contexto que se manda a la IA |
-| `js/areas/entrenador/` | Lógica del entrenador: `dia.js` (sesión por reglas), `plan.js` (semana), `checkin.js`, `ia.js` (puente con la IA), `validar.js` (validador único), `indice.js` (pantallas) |
+| `js/reglas/` | Barandillas compartidas: catálogo y seguridad, progresión, contexto que se manda a la IA, semana común de la pareja (`juntos.js`) |
+| `js/areas/entrenador/` | Lógica del entrenador: `dia.js` (sesión por reglas), `plan.js` (semana), `checkin.js`, `ia.js` (puente con la IA), `validar.js` (validador único), `juntos.js` (entrenar juntos: emparejar, cifrar, sincronizar), `indice.js` (pantallas) |
 | `js/areas/{hoy,perfil,sesion,progreso,ejercicios}/` | Cada pantalla; `sesion/temporizador.js` es el cronómetro |
 | `js/aspecto/` | Movimiento (cambio de pantalla) y celebración |
 | `api/entrenador.js`, `api/_comun.js` | Función de la IA (modos `sesion` y `plan`), saneado y llamada a Claude |
 | `api/copia.js` | Copias cifradas en Vercel Blob |
+| `api/juntos.js` | Entrenar juntos: buzón cifrado de la pareja en el mismo Blob (`docs/criterio.md` § 24) |
 | `css/` | `tokens.css` y `componentes.css` (sistema de diseño), `marco.css`, `legado.css` (lo aún no rediseñado), `areas.css` |
 | `sw.js`, `scripts/version.mjs` | Modo sin conexión y versiones (lista `APP`, `VERSION`, `HUELLAS`) |
 | `docs/criterio.md` | Especificación de salud y entrenamiento (aprobada por Víctor el 20-11-2026) |

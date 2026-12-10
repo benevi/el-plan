@@ -288,6 +288,8 @@ function diaPlan(d) {
     calentamiento: lista(d.calentamiento, 40).map(t => tarea(t, false)).filter(Boolean),
     ejercicios: lista(d.ejercicios, 60).map(ejercicioPlan).filter(Boolean),
     vuelta: lista(d.vuelta, 40).map(t => tarea(t, false)).filter(Boolean),
+    // Día común con la pareja (entrenar juntos, C-JUNTOS-4): opcional; los planes de antes no lo llevan.
+    ...(d.juntos === true ? { juntos: true } : {}),
   };
 }
 function plan(p, sesiones) {

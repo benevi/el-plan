@@ -7,7 +7,7 @@ import { registros, resumen, sugerir, cargaMuscular, sesionesHechas, hechasConSu
 import { es } from '../nucleo/ui.js';
 import { semanaISO, esSuelta } from '../nucleo/modelo.js';
 import { OBJETIVOS, NIVELES, MUSCULOS, LUGARES } from '../datos/constantes.js';
-import { lugaresPosibles } from './ayudante.js';
+import { lugaresPosibles, acompañado } from './ayudante.js';
 
 const DIA = 864e5;
 
@@ -38,7 +38,8 @@ export function perfilParaIA(S) {
     // Sin la piscina si con epilepsia no hay acompañante (C-AYUDA-6).
     lugares: lugaresPosibles(S, p.lugares.filter(l => LUGARES[l])), materialEnCasa: p.materialCasa,
     // Entrena con alguien que puede ayudarle (C-AYUDA-1 a 6): el prompt explica qué cambia y el validador lo corrige.
-    entrenaAcompañado: !!p.acompañado,
+    // Un día común con la pareja también (C-JUNTOS-8; la salud y la piscina siguen mirando solo el interruptor).
+    entrenaAcompañado: acompañado(S),
     sabeNadar2x25: !!p.nadar25,
     notas: recortarIA(p.notas, LARGO_IA.notas),
   };

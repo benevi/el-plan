@@ -1,0 +1,103 @@
+// Entrenar juntos en pantalla (jsdom, la app real, versión completa) con la función real api/juntos.js detrás del
+// fetch: Perfil › Mi entreno › «Entrenar juntos» (crear código, estado, dejarlo), el enlace #juntos/<código>, y
+// «Juntos · Gimnasio» en Hoy y en la semana. C-JUNTOS-4, C-JUNTOS-9.
+import { test, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { estadoBase, fijarFecha, modulo } from '../ayuda/comun.mjs';
+import { montar, esperar } from '../ayuda/dom.mjs';
+import { Respuesta, Peticion } from '../api/_simulado.mjs';
+import { BlobSimulado } from '../api/_blob-simulado.mjs';
+
+fijarFecha('2026-12-07T09:00'); // lunes
+const api = await import(modulo('api/juntos.js'));
+process.env.APP_CODE = 'secreto';
+const blob = new BlobSimulado(); api.ponerAlmacen(blob); api.reiniciar();
+const llamadas = [];
+async function porLaFuncion(url, init = {}) {
+  llamadas.push(String(url));
+  const h = Object.fromEntries(Object.entries(init.headers || {}).map(([k, v]) => [k.toLowerCase(), String(v)]));
+  const bytes = Buffer.from(init.body || '');
+  h['content-length'] = String(bytes.length);
+  const res = new Respuesta();
+  await api.default(new Peticion(init.method || 'POST', h, bytes), res);
+  return new Response(JSON.stringify(res.cuerpo ?? null), { status: res.codigo, headers: { 'content-type': 'application/json' } });
+}
+const base = estadoBase();
+base.ajustes.codigo = 'secreto';
+base.perfil.lugares = ['gym', 'piscina'];
+base.perfil.disponibilidad.diasSemana = [1, 3, 5];
+const a = await montar({ ls: { pipos4: base }, hash: 'hoy', antes: w => { globalThis.fetch = porLaFuncion; w.fetch = porLaFuncion; } });
+after(() => a.cerrar());
+const $ = s => a.doc.querySelector(s);
+const JM = await import(modulo('js/areas/entrenador/juntos.js'));
+const ent = await import(modulo('js/areas/entrenador/entrenador.js'));
+
+test('sin emparejar: ni una llamada a /api/juntos y la tarjeta explica qué se comparte', async () => {
+  await a.ir('perfil');
+  a.clic('[data-act="perfil.grupo"][data-v="entreno"]'); await a.tic();
+  const t = $('[data-juntos]');
+  assert.ok(t);
+  assert.match(t.textContent, /Solo se comparten los días y los lugares, cifrados; nada de salud, pesos ni sesiones/);
+  assert.ok(t.querySelector('[data-act="perfil.juntosCrear"]') && t.querySelector('#p-juntos-codigo'));
+  assert.equal(llamadas.length, 0);
+});
+
+test('un código mal escrito no empareja', async () => {
+  $('#p-juntos-codigo').value = 'hola';
+  a.clic('[data-act="perfil.juntosUnir"]'); await a.tic();
+  assert.match($('#aviso').textContent, /no es válido/);
+  assert.equal(JM.emparejado(), false);
+});
+
+let codigo = '';
+test('crear un código: se enseña con su enlace y queda esperando a la pareja', async () => {
+  a.clic('[data-act="perfil.juntosCrear"]');
+  await esperar(() => /Código creado/.test($('#aviso').textContent), { que: 'aviso de código creado' });
+  codigo = JM.leerJuntos().codigo;
+  assert.match($('.codigo-juntos').textContent, /^[2-9A-HJKMNP-Z]{4}-[2-9A-HJKMNP-Z]{4}-[2-9A-HJKMNP-Z]{4}$/);
+  assert.equal($('#p-juntos-enlace').value, `https://pipos.test/#juntos/${codigo}`);
+  assert.match($('[data-juntos-estado]').textContent, /esperando a que tu pareja/);
+  assert.ok(llamadas.every(u => u === '/api/juntos'));
+});
+
+test('la pareja se une (otro móvil, simulado en el servidor): la semana sale con «Juntos · …» en Hoy y en la semana', async () => {
+  // El otro móvil escribe su disponibilidad cifrada con el mismo código (lo que haría su app).
+  const cred = await JM.credenciales(codigo, 'virginia');
+  const suya = { v: 1, semana: '2026-W50', dias: [1, 3, 5, 6], lugares: { 1: ['gym', 'piscina'], 3: ['gym', 'piscina'], 5: ['gym', 'piscina'], 6: ['gym'] }, piscina: 1, fijos: {}, quien: cred.quien };
+  await porLaFuncion('/api/juntos', { method: 'POST', headers: { 'content-type': 'application/json', 'x-app-code': 'secreto' }, body: JSON.stringify({ accion: 'escribir', pareja: cred.pareja, quien: cred.quien, d: await JM.cifrar(cred.clave, suya) }) });
+  const r = await JM.sincronizar();
+  assert.equal(r.estado, 'ok');
+  await ent.crearPlanSemana({ dias: [1, 3, 5], minutos: 60, lugares: ['gym', 'piscina'] }, { conIA: false });
+  await a.ir('hoy'); await a.tic();
+  assert.match(a.vista().textContent, /Juntos · Gimnasio/);
+  const filas = [...a.doc.querySelectorAll('.dias-plan li')].map(li => li.textContent.replace(/\s+/g, ' '));
+  assert.match(filas[0], /Lunes: .*Juntos · Gimnasio/);
+  assert.match(filas[1], /Miércoles: .*Juntos · Piscina/);
+  assert.match(filas[2], /Viernes: .*Juntos · Gimnasio/);
+  await a.ir('perfil'); await a.tic();
+  assert.match($('[data-juntos-estado]').textContent, /Esta semana juntos: lunes \(gimnasio\), miércoles \(piscina\), viernes \(gimnasio\)\./);
+});
+
+test('el enlace #juntos/<código> pregunta antes; con el mismo código dice que ya estáis emparejados', async () => {
+  await a.ir(`juntos/${codigo}`); await a.tic();
+  assert.match(a.vista().textContent, /Ya estáis emparejados/);
+  await a.ir('juntos/NOVALE'); await a.tic();
+  assert.match(a.vista().textContent, /no tiene un código válido/);
+  await a.ir('juntos/ZZZZ2222YYYY'); await a.tic();
+  assert.ok($('[data-act="perfil.juntosEnlace"]'));
+  assert.match(a.vista().textContent, /Ya entrenas juntos con otro código/);
+  assert.ok(!a.pantallaRota());
+});
+
+test('dejar de entrenar juntos: pide confirmación, borra lo suyo del servidor y quita las marcas', async () => {
+  await a.ir('perfil'); await a.tic();
+  a.clic('[data-act="perfil.juntosSalir"]'); await a.tic();
+  a.clic('.hoja [data-r="1"]');
+  await esperar(() => /Ya no entrenáis juntos/.test($('#aviso').textContent), { que: 'aviso de dejarlo' });
+  assert.equal(JM.emparejado(), false);
+  assert.ok($('[data-act="perfil.juntosCrear"]'));
+  assert.ok(!a.estado.estado().plan.dias.some(d => d.juntos));
+  assert.equal([...blob.blobs.keys()].length, 1, 'solo queda lo del otro móvil');
+  await a.ir('hoy'); await a.tic();
+  assert.doesNotMatch(a.vista().textContent, /Juntos ·/);
+});
