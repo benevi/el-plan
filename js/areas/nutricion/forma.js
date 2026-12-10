@@ -20,7 +20,9 @@
 //           fuente?: 'ia',        // lo eligió la IA (parte 3, C-NUT-IA); sin ella, las reglas
 //           ia?: { firmas: [7 × 'idReceta,…'], resumen?, dias?: [7 × nota], ajustados? },  // notas de la IA y los platos
 //                                  // para los que se escribieron (si el día cambia, su nota ya no se enseña)
-//           iaFallo?: { motivo } } | null,   // lo hizo la app aunque se pidió a la IA: «… porque {motivo}»
+//           iaFallo?: { motivo },   // lo hizo la app aunque se pidió a la IA: «… porque {motivo}»
+//           juntos?: { h, f: [7 × 'ids de la comida|ids de la cena'], ia? } } | null,   // menú para los dos
+//                                  // (C-NUT-JUNTOS-8): huella de los platos comunes con que se montó y cuáles eran
 //   compra?: { semana, tachados: [idAlimento] },  // lo tachado en la lista de la compra de esa semana (pantallas)
 //   desdeComida?: ['diabetes']    // lo que marcó Comida en Perfil › Salud (para quitarlo si se desmarca aquí)
 // }
@@ -99,6 +101,11 @@ export function normalizarMenu(m) {
     out.ia = ia;
   }
   if (esObjeto(m.iaFallo)) { const motivo = texto(m.iaFallo.motivo, 200); if (motivo) out.iaFallo = { motivo }; }
+  // Menú para los dos (C-NUT-JUNTOS-8): la huella de los platos comunes con que se montó y sus ids por día (comida|cena).
+  if (esObjeto(m.juntos) && typeof m.juntos.h === 'string' && /^[0-9a-z]{1,16}$/.test(m.juntos.h) && Array.isArray(m.juntos.f) && m.juntos.f.length === 7
+    && m.juntos.f.every(f => typeof f === 'string' && f.length <= 400 && /^[\w,-]*\|[\w,-]*$/.test(f))) {
+    out.juntos = { h: m.juntos.h, f: [...m.juntos.f], ...(m.juntos.ia === true ? { ia: true } : {}) };
+  }
   return out;
 }
 

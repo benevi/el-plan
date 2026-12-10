@@ -17,7 +17,7 @@
 //   que no debe (suplementos, ayunos, salud, cifras, peso o cuerpo, enlaces, órdenes). Con TCA, ningún texto de la
 //   IA: ni notas ni resumen (C-NUT-IA-5).
 
-import { candidatas, prefsDeCtx, montarSemana, racionarSemana, resumenSemana, resumenDia, dentro, desvio, limitesDuros, estacion, clase, FRECUENCIA, PROCESADA_HIPERTENSION } from './motor.js';
+import { candidatas, restringir, prefsDeCtx, montarSemana, racionarSemana, resumenSemana, resumenDia, dentro, desvio, limitesDuros, estacion, clase, FRECUENCIA, PROCESADA_HIPERTENSION } from './motor.js';
 import { TIPO_COMIDA, REPARTO } from './energia.js';
 
 export const COMIDAS_IA = ['desayuno', 'mediamanana', 'comida', 'merienda', 'cena'];
@@ -29,9 +29,10 @@ const ID = /^[\w-]{1,80}$/;
 
 // ── Lo que se manda (C-NUT-IA-2) ──
 // Un candidato por receta (con las comidas en que encaja). Con cifras, la energía y la proteína de su ración base,
-// para que la IA sepa qué platos llevan más proteína; sin cifras (TCA), nada de eso.
-export function candidatosIA(p, { cifras = true } = {}) {
-  const cand = candidatas(p);
+// para que la IA sepa qué platos llevan más proteína; sin cifras (TCA), nada de eso. Con el menú para los dos
+// (`comunes`, C-NUT-JUNTOS-4), en comida y cena solo los platos que valen a los dos.
+export function candidatosIA(p, { cifras = true, comunes = null } = {}) {
+  const cand = restringir(candidatas(p), comunes);
   const porId = new Map();
   for (const tipo of TIPOS_IA) {
     for (const x of cand[tipo]) {
@@ -60,7 +61,7 @@ export function cuerpoMenu(ctx, { entreno = null } = {}) {
     comidas, estacion: estacion(ctx.semana), sinCifras,
     entreno: Array.isArray(entreno) && entreno.length === 7 ? entreno.map(d => (d && ENTRENO_IA.includes(d.tipo) ? { tipo: d.tipo, ...(ZONA_IA.includes(d.zona) ? { zona: d.zona } : {}) } : null)) : null,
     recientes: (ctx.anteriores || []).filter(id => ID.test(id)).slice(0, 80),
-    candidatos: candidatosIA(p, { cifras: !sinCifras }),
+    candidatos: candidatosIA(p, { cifras: !sinCifras, comunes: ctx.comunes }),
   };
   // Objetivo en palabras y cifras del día, solo sin TCA (C-NUT-SEG-4). En los casos de C-NUT-SEG-2 la meta es «mantener».
   if (!sinCifras && obj && obj.ok) menu.objetivo = { meta: obj.meta, kcal: obj.kcal, proteina: obj.proteina };
@@ -120,14 +121,20 @@ export const firmaDia = dia => Object.values(dia).flatMap(cm => cm.platos.map(x 
 // ctx: el de montarSemana. propuesta: la respuesta cruda de la IA (o la de propuestaDeIA). Devuelve
 // { menu, fuente: 'ia' | 'reglas', cambiados, motivo } — con 'reglas', el menú es el de montarSemana tal cual y
 // `motivo` completa «… porque {motivo}».
-export function menuConPropuesta(ctx, propuesta, { sinCifras = false } = {}) {
+// `fijos` (el menú para los dos, C-NUT-JUNTOS-5): las comidas (['comida', 'cena']) cuyos platos son los comunes de la
+// pareja. Se comprueban con las mismas reglas, antes que el resto del día, y NUNCA se cambian: si uno no vale para esta
+// persona, sale el de reglas con `comun: false` (quien llama rechaza esos platos comunes). Los arreglos de frecuencias
+// solo tocan las demás comidas, y una comida sin platos en la propuesta (las de cada uno) se rellena con la del menú
+// de reglas sin contarla como cambio.
+export function menuConPropuesta(ctx, propuesta, { sinCifras = false, fijos = null } = {}) {
   const reglas = montarSemana(ctx);
   const comidas = reglas.comidas;
-  const deReglas = motivo => ({ menu: reglas, fuente: 'reglas', cambiados: 0, motivo });
+  const esFijo = c => !!fijos && fijos.includes(c);
+  const deReglas = motivo => ({ menu: reglas, fuente: 'reglas', cambiados: 0, motivo, ...(fijos ? { comun: false } : {}) });
   const prop = propuestaDeIA(propuesta, comidas, { sinCifras }); // siempre por la misma limpieza
   if (!prop) return deReglas('la IA no propuso un menú válido');
   const p = prefsDeCtx(ctx);
-  const cand = candidatas(p);
+  const cand = restringir(candidatas(p), ctx.comunes);
   const porTipo = Object.fromEntries(Object.entries(cand).map(([t, l]) => [t, new Map(l.map(x => [x.rec.id, x]))]));
   const info = (c, id) => porTipo[TIPO_COMIDA[c]].get(id);
   const maxProc = p.hipertension ? PROCESADA_HIPERTENSION : FRECUENCIA.procesada[1];
@@ -193,11 +200,14 @@ export function menuConPropuesta(ctx, propuesta, { sinCifras = false } = {}) {
 
   // 1) Hueco a hueco: lo de la IA si vale; si no, el del menú de reglas; si tampoco, el primer candidato que valga.
   let cambiados = 0;
+  const orden = fijos ? [...comidas.filter(esFijo), ...comidas.filter(c => !esFijo(c))] : comidas;
   for (let d = 0; d < 7; d++) {
-    for (const c of comidas) {
-      const ia = opcion(d, c, prop.dias[d].huecos[c]);
-      if (ia) { poner(d, c, ia, 'ia'); continue; }
-      cambiados++;
+    for (const c of orden) {
+      const pedido = prop.dias[d].huecos[c];
+      const ia = opcion(d, c, pedido);
+      if (ia) { poner(d, c, ia, esFijo(c) ? 'fijo' : 'ia'); continue; }
+      if (esFijo(c)) return deReglas('los platos comunes no valían');
+      if (!fijos || (pedido && pedido.length)) cambiados++;
       const deR = reglas.dias[d][c].platos.map(x => x.r);
       const otro = opcion(d, c, deR) || opciones(c).map(ids => opcion(d, c, ids)).find(Boolean)
         || opcion(d, c, deR, { sinTope: true }) || opciones(c).map(ids => opcion(d, c, ids, { sinTope: true })).find(Boolean);
@@ -254,6 +264,7 @@ export function menuConPropuesta(ctx, propuesta, { sinCifras = false } = {}) {
     let mejor = null;
     for (let d = 0; d < 7; d++) {
       for (const c of comidas) {
+        if (esFijo(c)) continue; // los platos comunes no se tocan
         const antes = quitar(d, c);
         const pruebas = [reglas.dias[d][c].platos.map(x => x.r), ...opciones(c, util).slice(0, 25)];
         for (const ids of pruebas) {

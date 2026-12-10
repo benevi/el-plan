@@ -1,0 +1,152 @@
+// Área NUTRICIÓN · el menú para los dos en el móvil (docs/nutricion.md, C-NUT-JUNTOS-*). Las reglas puras están en
+// comun.js; aquí, lo que se publica y se lee con el emparejamiento de «Entrenar juntos» (js/areas/entrenador/juntos.js:
+// mismo código, mismo documento cifrado, sin nada nuevo en el servidor) y el estado de este móvil.
+//
+// Lo que vive en este móvil (localStorage «pipos4-juntos-menu», fuera de pipos4 y de las copias, como «pipos4-juntos»):
+// { v: 1, apagado? (la persona lo ha desactivado), par (huella del emparejamiento con que se leyó lo de la pareja),
+//   suyo: { doc (lo que publicó la pareja, sin descifrar más), t } | null, sinMenu? (la pareja está, pero no comparte
+//   el menú), mio: { semana, vuelta, no: [huellas rechazadas], ia?: { base, platos } } }
+// Solo en la versión completa (emparejado() es false en la libre).
+import { semanaISO } from '../../nucleo/modelo.js';
+import { emparejado, leerJuntos, sincronizar, anexoJuntos, escucharJuntos } from '../entrenador/juntos.js';
+import { huella } from '../../reglas/juntos.js';
+import { preferencias } from './motor.js';
+import { contextoMenu } from './ia.js';
+import { idsPublicables, publicacion, resolverComun, menuDeComun, normalizarMenuJuntos } from './comun.js';
+
+export const CLAVE_MENU_JUNTOS = 'pipos4-juntos-menu';
+const leer = () => { try { const x = JSON.parse(globalThis.localStorage.getItem(CLAVE_MENU_JUNTOS) || 'null'); return x && typeof x === 'object' && x.v === 1 ? x : { v: 1 }; } catch { return { v: 1 }; } };
+const oyentes = new Set();
+export function escucharMenuJuntos(f) { oyentes.add(f); return () => oyentes.delete(f); }
+const avisar = () => oyentes.forEach(f => { try { f(); } catch { /* nada */ } });
+function tocar(f) {
+  const x = leer(); f(x);
+  try { globalThis.localStorage.setItem(CLAVE_MENU_JUNTOS, JSON.stringify({ ...x, v: 1 })); } catch { /* sin espacio */ }
+  avisar();
+}
+// Publicar lo nuevo cuanto antes (otra vuelta, un rechazo, la elección de la IA): no toca el estado de la app, así
+// que la sincronización no se entera sola.
+let tSync = null;
+const pedirSync = () => { clearTimeout(tSync); tSync = setTimeout(() => { tSync = null; try { sincronizar(); } catch { /* nada */ } }, 50); };
+
+const parDe = J => (J && J.k ? huella(['menu-par', J.k]) : '');
+// La semilla común de la pareja: sale del código (los dos móviles tienen la misma clave), nunca del nombre.
+export const semillaPareja = J => { let n = 5381; const t = String((J && J.k) || ''); for (let i = 0; i < t.length; i++) n = ((n * 33) ^ t.charCodeAt(i)) >>> 0; return n % 1e9; };
+const activa = S => !!(S && S.nutricion && S.nutricion.activo);
+export const menuJuntosApagado = () => leer().apagado === true;
+export const menuJuntosPosible = S => emparejado() && activa(S);
+export function apagarMenuJuntos(apagado) { tocar(x => { if (apagado) x.apagado = true; else delete x.apagado; }); pedirSync(); }
+
+// ── Lo que publica este móvil (C-NUT-JUNTOS-2) ──
+// Solo sus candidatas de comida y cena (en códigos), la semana, la vuelta, los rechazos y la elección de su IA. Nada
+// de salud ni cifras. Las preferencias, sin los cuidados del menú viejo (como un menú nuevo).
+const memoIds = { k: '', ids: [] };
+function misIds(S) {
+  const p = preferencias({ ...S, nutricion: { ...(S.nutricion || {}), menu: null } });
+  const k = JSON.stringify(p);
+  if (memoIds.k !== k) { memoIds.k = k; memoIds.ids = idsPublicables(p); }
+  return memoIds.ids;
+}
+function mioDe(semana, x = leer()) { return x.mio && x.mio.semana === semana ? x.mio : { semana, vuelta: 0, no: [] }; }
+export function miPublicacion(S, semana = semanaISO()) {
+  if (!menuJuntosPosible(S) || menuJuntosApagado()) return undefined;
+  const m = mioDe(semana);
+  return publicacion({ semana, ids: misIds(S), vuelta: m.vuelta || 0, no: m.no || [], ia: m.ia || null });
+}
+
+// ── Lo que llega de la pareja ──
+// valor: lo que publicó (undefined: su documento no lleva menú, p. ej. lo tiene desactivado o no usa Comida; null:
+// no hay pareja o hace semanas que no abre la app).
+function recibir(valor) {
+  const J = leerJuntos(), par = parDe(J);
+  const doc = valor == null ? null : normalizarMenuJuntos(valor) ? valor : null;
+  const antes = leer();
+  const igual = antes.par === par && JSON.stringify(antes.suyo ? antes.suyo.doc : null) === JSON.stringify(doc) && !!antes.sinMenu === (valor === undefined);
+  if (igual) return;
+  tocar(x => {
+    x.par = par;
+    x.suyo = doc ? { doc, t: Date.now() } : null;
+    if (valor === undefined) x.sinMenu = true; else delete x.sinMenu;
+  });
+}
+anexoJuntos('menu', { publicar: (S, semana) => miPublicacion(S, semana), recibir });
+escucharJuntos(() => avisar()); // emparejar, dejarlo, un fallo de red…
+
+// ── Los platos comunes que tocan ahora (C-NUT-JUNTOS-3) ──
+// null si no aplica (sin pareja, desactivado o sin Comida). Si no, lo de resolverComun (estado 'ok' con `comun`, o
+// 'esperando', 'sinMenu', 'pocos', 'rechazado'), memorizado: lo miran todas las pantallas al pintarse.
+const memo = { k: '', r: null };
+export function comunDeseado(S, semana = semanaISO()) {
+  if (!menuJuntosPosible(S) || menuJuntosApagado()) return null;
+  const J = leerJuntos(), x = leer();
+  const suyo = x.par === parDe(J) && x.suyo ? x.suyo.doc : null;
+  if (!suyo) return { estado: x.par === parDe(J) && x.sinMenu ? 'sinMenu' : 'esperando' };
+  const mia = miPublicacion(S, semana);
+  const semilla = semillaPareja(J);
+  const k = JSON.stringify([semana, semilla, mia, suyo]);
+  if (memo.k !== k) { memo.k = k; memo.r = resolverComun(mia, suyo, semana, semilla); }
+  return memo.r;
+}
+// ¿El menú guardado no es el que toca? (común con otros platos, común sin tocar o propio teniendo que ser común)
+export function desajusteJuntos(S, menu) {
+  if (!menu) return false;
+  const r = comunDeseado(S, menu.semana);
+  const quiere = r && r.estado === 'ok' ? r.comun.huella : '';
+  return quiere !== (menu.juntos ? menu.juntos.h : '');
+}
+
+// ── Lo que cambia este móvil ──
+// Sus platos comunes no pasan su validador: los rechaza (los dos pasan a la siguiente opción o a su menú propio).
+export function rechazar(h, semana = semanaISO()) {
+  tocar(x => { const m = mioDe(semana, x); x.mio = { ...m, no: [...new Set([...(m.no || []), h])].slice(-12) }; });
+  pedirSync();
+}
+// «Otro menú» con el menú compartido: otra vuelta para los dos (manda la mayor de las dos).
+export function otraVuelta(semana = semanaISO()) {
+  const x = leer(), J = leerJuntos();
+  const suyo = x.par === parDe(J) && x.suyo ? normalizarMenuJuntos(x.suyo.doc) : null;
+  const deEl = suyo && suyo.semana === semana ? suyo.vuelta : 0;
+  tocar(y => { const m = mioDe(semana, y); y.mio = { semana, vuelta: Math.max(m.vuelta || 0, deEl) + 1, no: m.no || [] }; });
+  pedirSync();
+}
+// La IA de este móvil eligió la comida y la cena para esta base: se publica y la otra app la adopta.
+export function proponer(base, platos, semana = semanaISO()) {
+  tocar(x => { const m = mioDe(semana, x); x.mio = { ...m, ia: { base, platos } }; });
+  pedirSync();
+}
+
+// El menú de esta persona con los platos comunes de ahora (C-NUT-JUNTOS-5): por su validador; si los rechaza, se
+// apunta y se prueba la siguiente opción. null: su menú propio. propuesta: lo que propuso su IA para el resto.
+export function menuComunPara(S, { semana = semanaISO(), semilla = 0, propuesta = null } = {}) {
+  for (let i = 0; i < 4; i++) {
+    const r = comunDeseado(S, semana);
+    if (!r || r.estado !== 'ok') return null;
+    const ctx = contextoMenu(S, { semana, semilla, comunes: r.comunes });
+    if (!ctx) return null;
+    const sinCifras = !!ctx.objetivo.ocultarCifras || ctx.nutricion.tca === true;
+    const v = menuDeComun(ctx, r.comun, propuesta, { sinCifras });
+    if (v.ok) return { menu: v.menu, objetivo: ctx.objetivo };
+    rechazar(r.comun.huella, semana);
+  }
+  return null;
+}
+
+// ── Para la pantalla (una línea discreta) ──
+// null: no se enseña nada (sin pareja, sin Comida o en la libre). Si no: { apagado } o { estado, texto }.
+export function lineaJuntos(S, menu) {
+  if (!menuJuntosPosible(S)) return null;
+  if (menuJuntosApagado()) return { apagado: true, texto: 'Menú compartido con tu pareja: desactivado. Cada uno tiene su menú.' };
+  const r = comunDeseado(S, menu ? menu.semana : semanaISO());
+  const J = leerJuntos();
+  if (menu && menu.juntos && r && r.estado === 'ok' && r.comun.huella === menu.juntos.h) {
+    return { estado: 'ok', texto: `Menú compartido con tu pareja: la comida y la cena son las mismas para los dos${menu.juntos.ia ? ', elegidas por la IA' : ''}, cada uno con sus raciones.${J.error ? ' No he podido hablar ahora con su móvil: sigue el último menú común.' : ''}` };
+  }
+  const textos = {
+    ok: 'Menú compartido con tu pareja: preparando la comida y la cena de los dos.',
+    esperando: 'Menú compartido con tu pareja: esperando a que abra Comida con el mismo código. Mientras, tienes tu menú.',
+    sinMenu: 'Menú compartido con tu pareja: ahora no comparte su menú. Cada uno tiene el suyo.',
+    pocos: 'Menú compartido con tu pareja: esta semana no hay bastantes platos que os valgan a los dos. Cada uno tiene su menú.',
+    rechazado: 'Menú compartido con tu pareja: esta semana no hay un menú común que encaje con los dos. Cada uno tiene su menú.',
+  };
+  return { estado: r ? r.estado : 'esperando', texto: textos[r ? r.estado : 'esperando'] || textos.esperando };
+}

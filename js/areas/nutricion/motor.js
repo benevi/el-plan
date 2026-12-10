@@ -121,6 +121,13 @@ export function candidatas(p) {
   }
   return out;
 }
+// C-NUT-JUNTOS-3: con el menú para los dos, la comida y la cena solo con los platos que valen a los dos (`comunes`:
+// ids). El desayuno, la media mañana y la merienda siguen siendo de cada uno.
+export function restringir(cand, comunes) {
+  if (!comunes) return cand;
+  const s = comunes instanceof Set ? comunes : new Set(comunes);
+  return { ...cand, comida: cand.comida.filter(x => s.has(x.rec.id)), cena: cand.cena.filter(x => s.has(x.rec.id)) };
+}
 // C-NUT-SEG-8: con el riñón, complementos de energía con poca proteína y poco potasio (los marcados `renal`) y fuera
 // el aguacate, el plátano, la patata y los frutos secos como relleno.
 const SIN_RENAL = ['medio-aguacate', 'platano', 'guarnicion-patata', 'frutos-secos'];
@@ -411,7 +418,8 @@ function cuentaDia(d, p) {
 
 // ── Menú de la semana ──
 // ctx: { objetivo (de objetivosDiarios, ok), nutricion (S.nutricion o parecido), semana, semilla, anteriores: [idReceta],
-//        persona (opcional: el dueño, para que dos personas no tengan el mismo menú con la misma semilla) }
+//        persona (opcional: el dueño, para que dos personas no tengan el mismo menú con la misma semilla),
+//        comunes (opcional: ids que valen a los dos en comida y cena, el menú para los dos; C-NUT-JUNTOS-3) }
 // Las preferencias de un menú nuevo a partir de su contexto (lo mismo en montarSemana, racionarSemana y en lo que se
 // manda a la IA, propuesta.js).
 export function prefsDeCtx(ctx) {
@@ -434,7 +442,7 @@ export function montarSemana(ctx) {
   const anteriores = new Set(ctx.anteriores || []);
   const reparto = REPARTO[p.comidas];
   const comidas = Object.keys(reparto);
-  const cand = candidatas(p);
+  const cand = restringir(candidatas(p), ctx.comunes);
   const compl = complementosVale(p);
   const bebida = compl.find(k => k.id === 'cafe-con-leche');
   const postre = compl.find(k => k.id === 'fruta-postre');

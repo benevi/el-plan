@@ -16,13 +16,13 @@ import { cuerpoMenu, menuConPropuesta } from './propuesta.js';
 export const iaMenuPosible = () => !esLibre();
 
 // Lo mismo que menuDesdeEstado: el contexto del motor para esta semana (sin el menú viejo, para que sus cuidados no
-// pasen al nuevo).
-export function contextoMenu(S, { semana, semilla = 0 }) {
+// pasen al nuevo). `comunes`: con el menú para los dos, los platos que valen a los dos en comida y cena (C-NUT-JUNTOS).
+export function contextoMenu(S, { semana, semilla = 0, comunes = null }) {
   const objetivo = objetivosDiarios(datosNutricion(S));
   if (!objetivo.ok) return null;
   const nut = (S && S.nutricion) || {};
   const persona = S && S.persona && S.persona.nombre ? S.persona.nombre : (S && S.dueño) || '';
-  return { objetivo, nutricion: { ...nut, menu: null }, semana, semilla, anteriores: Array.isArray(nut.recientes) ? nut.recientes : [], persona };
+  return { objetivo, nutricion: { ...nut, menu: null }, semana, semilla, anteriores: Array.isArray(nut.recientes) ? nut.recientes : [], persona, ...(comunes ? { comunes } : {}) };
 }
 
 // Qué tipo de día de entreno es cada uno de la semana, si hay plan de esta semana: solo el tipo (fuerza, suave,
@@ -70,16 +70,17 @@ function armar(ctx, propuesta, motivoFallo, huella) {
 
 // Vuelve a montar lo que devolvió menuSemana con los datos de ahora (la misma propuesta de la IA o, si no la hubo,
 // las reglas con el mismo motivo).
-export function revalidar(S, { semana, semilla = 0 }, r) {
-  const ctx = contextoMenu(S, { semana, semilla });
+export function revalidar(S, { semana, semilla = 0, comunes = null }, r) {
+  const ctx = contextoMenu(S, { semana, semilla, comunes });
   if (!ctx) return { ok: false };
   return armar(ctx, r && r.propuesta, (r && r.motivo) || '', huellaMenu(S, semana));
 }
 
 // Devuelve { ok: false } (faltan datos) o { ok: true, menu, objetivo, motivo } con el menú listo para guardar
-// (fuente 'ia' y sus notas, o el de reglas con iaFallo). op: { semana, semilla, signal, alProgreso, conIA }.
-export async function menuSemana(S, { semana, semilla = 0, signal, alProgreso, conIA = true } = {}) {
-  const ctx = contextoMenu(S, { semana, semilla });
+// (fuente 'ia' y sus notas, o el de reglas con iaFallo). op: { semana, semilla, signal, alProgreso, conIA, comunes }
+// (con `comunes`, la IA elige la comida y la cena solo entre los platos que valen a los dos; C-NUT-JUNTOS-4).
+export async function menuSemana(S, { semana, semilla = 0, signal, alProgreso, conIA = true, comunes = null } = {}) {
+  const ctx = contextoMenu(S, { semana, semilla, comunes });
   if (!ctx) return { ok: false };
   // La huella, de cuando se pide: el estado puede cambiar (en el mismo objeto) mientras la IA piensa.
   const huella = huellaMenu(S, semana);

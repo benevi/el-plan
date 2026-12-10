@@ -141,3 +141,6 @@
 .comida-ia-dia { margin: 0 0 var(--e-3); }
 .comida-espera h2 { margin: 0 0 var(--e-2); }
 .comida-espera .boton { margin-top: var(--e-4); }
+/* Menú para los dos (C-NUT-JUNTOS-6): la línea discreta y la marca de la comida y la cena comunes. */
+.comida-juntos { margin: var(--e-1) 0 var(--e-3); }
+.comida-comun { margin-left: var(--e-2); padding: 0 var(--e-2); border-radius: 999px; background: var(--acento-tinte); color: var(--acento); font-size: var(--t-secundario); font-weight: var(--f-peso-medio); white-space: nowrap; vertical-align: 1px; }
