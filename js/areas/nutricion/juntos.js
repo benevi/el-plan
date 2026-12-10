@@ -23,7 +23,7 @@ import {
 
 export const CLAVE_MENU_JUNTOS = 'pipos4-juntos-menu';
 // Lo que Perfil › Entrenar juntos dice que se comparte además (C-JUNTOS-10); vive aquí porque habla de comida.
-// Con lo que se puede deducir de ello (C-NUT-JUNTOS-2; texto pendiente del visto bueno de Víctor).
+// Con lo que se puede deducir de ello (C-NUT-JUNTOS-2; texto aprobado por Víctor el 10-12-2026).
 export const QUE_COMPARTE_MENU = ' y, si usáis Comida, qué recetas le valen a cada uno para la comida y la cena y qué ingredientes cambia (de ahí se podría deducir alguna alergia o intolerancia, la dieta o si una receta se adapta por embarazo, lactancia o tensión alta)';
 const leer = () => { try { const x = JSON.parse(globalThis.localStorage.getItem(CLAVE_MENU_JUNTOS) || 'null'); return x && typeof x === 'object' && x.v === 1 ? x : { v: 1 }; } catch { return { v: 1 }; } };
 const escribir = x => { try { globalThis.localStorage.setItem(CLAVE_MENU_JUNTOS, JSON.stringify({ ...x, v: 1 })); } catch { /* sin espacio */ } };
