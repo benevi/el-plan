@@ -334,3 +334,46 @@ test('M4 (revisión del PR #45), C-IA-3: con muchos «Ajustado por la app» sigu
   const iRodilla = e.findIndex(t => /^De tu entrenador: Tu rodilla/.test(t)), iOrden = e.findIndex(t => /^De tu entrenador: Cambio el orden/.test(t));
   assert.ok(iRodilla > 0 && (iOrden < 0 || iRodilla < iOrden), e.join(' | '));
 });
+
+// ── Entrenar juntos (C-JUNTOS-4): la IA recibe los días comunes fijos y no los puede mover ──
+test('C-JUNTOS-4: la IA pone un día común en otro sitio: la app lo devuelve a su lugar, marcado como juntos', async () => {
+  nuevoS({ objetivos: ['musculo'], lugares: ['gym', 'casa'], materialCasa: ['mancuernas', 'esterilla'] });
+  respuesta = { plan: { resumen: 'r', criterios: 'c', progresion: 'p', dias: [
+    dia(3, 'casa', [E('press-pecho-maquina'), E('jalon-pecho'), E('prensa-piernas')]),
+    dia(5, 'gym', [E('press-pecho-maquina'), E('jalon-pecho'), E('prensa-piernas')]),
+  ] } };
+  await ent.crearPlanSemana({ dias: [3, 5], minutos: 60, lugares: ['gym', 'casa'], fijos: { 3: 'gym' } });
+  const semana = peticiones[0].cuerpo.semana;
+  assert.deepEqual(semana.juntos, [{ diaSemana: 3, dia: 'Miércoles', lugar: 'gym' }]);
+  const p = est.estado().plan;
+  assert.equal(p.fuente, 'ia');
+  assert.deepEqual(p.dias.map(d => [d.diaSemana, d.lugar, !!d.juntos]), [[3, 'gym', true], [5, 'gym', false]]);
+  // Un día común en un sitio al que ya no puede ir (se quitó la casa del plan) no se impone.
+  respuesta = { plan: { resumen: 'r', criterios: 'c', progresion: 'p', dias: [dia(3, 'gym', [E('press-pecho-maquina'), E('jalon-pecho'), E('prensa-piernas')])] } };
+  await ent.crearPlanSemana({ dias: [3], minutos: 60, lugares: ['gym'], fijos: { 3: 'casa' } });
+  assert.equal(peticiones[1].cuerpo.semana.juntos, undefined);
+  assert.deepEqual(est.estado().plan.dias.map(d => [d.lugar, !!d.juntos]), [['gym', false]]);
+});
+
+test('C-JUNTOS-4: un día común que la IA pone en casa con ejercicios válidos va al gimnasio y lo dice (lugarJuntos)', async () => {
+  nuevoS({ objetivos: ['musculo'], lugares: ['gym', 'casa'], materialCasa: ['mancuernas', 'banco'] });
+  const ejs = [E('remo-mancuerna'), E('elevaciones-laterales'), E('extension-triceps-cabeza')];
+  respuesta = { plan: { resumen: 'r', criterios: 'c', progresion: 'p', dias: [dia(3, 'casa', ejs), dia(5, 'casa', ejs)] } };
+  await ent.crearPlanSemana({ dias: [3, 5], minutos: 60, lugares: ['gym', 'casa'], fijos: { 3: 'gym' } });
+  const [d3, d5] = est.estado().plan.dias;
+  assert.equal(est.estado().plan.fuente, 'ia');
+  assert.deepEqual([d3.lugar, !!d3.juntos, d5.lugar, !!d5.juntos], ['gym', true, 'casa', false]);
+  assert.ok(d3.explicacion.includes('Ajustado por la app: este día entrenas con tu pareja en el gimnasio.'), d3.explicacion.join(' | '));
+  assert.ok(!d5.explicacion.some(t => /con tu pareja/.test(t)));
+});
+
+test('C-JUNTOS-8: la barra libre de la IA en un día común lleva la dosis acompañada; en un día solo, no', async () => {
+  nuevoS({ objetivos: ['musculo'], nivel: 2, lugares: ['gym'] });
+  const ejs = [E('press-banca-barra', 'principal', { reps: '6-10' }), E('jalon-pecho'), E('prensa-piernas')];
+  respuesta = { plan: { resumen: 'r', criterios: 'c', progresion: 'p', dias: [dia(3, 'gym', ejs), dia(5, 'gym', ejs)] } };
+  await ent.crearPlanSemana({ dias: [3, 5], minutos: 60, lugares: ['gym'], fijos: { 3: 'gym' } });
+  const [d3, d5] = est.estado().plan.dias;
+  const barra = d => d.ejercicios.find(x => x.id === 'press-banca-barra');
+  assert.match(barra(d3).nota, /^Pide a tu compañero/);
+  assert.ok(!barra(d5) || /^Sin ayudante/.test(barra(d5).nota));
+});

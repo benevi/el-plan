@@ -75,7 +75,7 @@ test('en el build de Netlify, vaciarFunciones deja netlify/functions vacía (sob
   try {
     fs.cpSync(ruta('netlify'), path.join(dir, 'netlify'), { recursive: true });
     const q = vaciarFunciones(dir);
-    assert.deepEqual(q.sort(), ['copia.mjs', 'entrenador-fondo.mjs', 'entrenador.mjs']);
+    assert.deepEqual(q.sort(), ['copia.mjs', 'entrenador-fondo.mjs', 'entrenador.mjs', 'juntos.mjs']);
     assert.deepEqual(fs.readdirSync(path.join(dir, 'netlify/functions')), []);
     assert.ok(fs.existsSync(path.join(dir, 'netlify/comun/web.mjs')));
     assert.deepEqual(vaciarFunciones(path.join(dir, 'no-existe')), []);
