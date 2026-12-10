@@ -1,11 +1,13 @@
-// Entrenador IA de Pipos Fitness. Un solo punto con dos modos:
+// Entrenador IA de Pipos Fitness. Un solo punto con tres modos:
 //   modo 'sesion' → la sesión de hoy (calentamiento, rehabilitación, principal y vuelta a la calma) con su porqué.
 //   modo 'plan'   → el plan de la semana con los días que esa persona tiene esta semana.
+//   modo 'menu'   → el menú de comida de la semana (nutrición, parte 3; prompt, esquema y saneado en _menu.js, que
+//                   no comparte nada con el prompt del entrenador: este sigue sin hablar de comida, C-NUT-0-4).
 // El móvil manda el catálogo ya filtrado por seguridad; aquí solo se aceptan ids de ese catálogo.
 // El cuerpo llega ya saneado (lista blanca de claves y recortes, ver _comun.js).
 //
 // Dos formas de responder con el mismo resultado:
-//   · JSON (por defecto; scripts/casos-ia.mjs): 200 con { sesion } o { plan } al terminar, o el error con su estado.
+//   · JSON (por defecto; scripts/casos-ia.mjs): 200 con { sesion }, { plan } o { menu } al terminar, o el error con su estado.
 //   · En vivo (D6), si la petición trae «Accept: text/event-stream» (el móvil): los errores de la puerta y de
 //     los datos siguen siendo una respuesta normal (401, 400…); una vez aceptada, 200 en text/event-stream con
 //     una línea «data: {json}» por evento: {t:'inicio'}, {t:'progreso', fase, ejercicios, dias, de},
@@ -16,6 +18,7 @@
 // tope de la función en Vercel (maxDuration 300 s en vercel.json) se corta con un error claro (LIMITE_MS).
 import { gastarCupo, devolverCupo, vuelveCupo } from './_freno.js';
 import { comprobar, sanear, clienteIA, pedirJSON, cancelarAlCerrar, responderError, registrarError, errorPara, ErrorIA, categoria } from './_comun.js';
+import { sanearMenu, SISTEMA_MENU, SISTEMA_MENU_SIN_CIFRAS, esquemaMenu, mensajeMenu, limpiarMenu } from './_menu.js';
 
 export const INACTIVIDAD_IA_MS = 150_000; // el razonamiento no manda eventos (los «ping» no llegan al SDK)
 export const LATIDO_MS = 10_000;
@@ -117,7 +120,7 @@ Estructura: calentamiento (caminar-agua 3-4 min; burbujas si es principiante); t
 
 // Lo que se añade al sistema según el modo. Plan: repartos de criterio.md (C-REP-1, C-REP-2, C-REP-6, C-VOL-1).
 export const SISTEMA_SESION = `Ahora diseñas la SESIÓN DE HOY con su "checkin" (lugar, minutos, energía 1-5, dolor de hoy por zona, lo que pida y las pautas del día). Si hay "planDeHoy", parte de él y adáptalo al check-in; si no, decide tú lo que más le conviene hoy según la semana que lleva. "ajusteReglas" es lo que la app ya cambiaría por el check-in: tenlo en cuenta y mejóralo. Si "planDeHoy.tipo" es "suave", hoy es un día suave del reparto (C-REP-2): sin ningún rol "principal"; cardio continuo a ritmo cómodo con rol "cardio", movilidad en el calentamiento y core suave como tareas de la vuelta a la calma antes de los estiramientos (la rehabilitación de las zonas con dolor sí va); el primer punto de "explicacion" empieza por «Día suave:». Todos los ejercicios y tareas tienen "checkin.lugar" en su "l". En "cambios" di, una frase cada uno, qué cambias respecto al día planificado y por qué, lo que no haces de lo que pide y por qué, y los avisos de lesión nueva o de señal de alarma; vacío si no hay nada.`;
-export const SISTEMA_PLAN = `Ahora diseñas el PLAN DE LA SEMANA: un día por cada número de "semana.dias" (1 lunes … 7 domingo), en esos días exactos, cada uno con un "lugar" de "semana.lugares" y con las "semana.pautas" de ese lugar (sus "tareas", "activacion" y "tareasSinId" son las del calentamiento y la vuelta de ese día). Cada ejercicio y cada tarea de un día tiene ese lugar en su "l". Si "semana.hechas" trae sesiones ya hechas esta semana, planifica lo que queda teniéndolas en cuenta.
+export const SISTEMA_PLAN = `Ahora diseñas el PLAN DE LA SEMANA: un día por cada número de "semana.dias" (1 lunes … 7 domingo), en esos días exactos, cada uno con un "lugar" de "semana.lugares" y con las "semana.pautas" de ese lugar (sus "tareas", "activacion" y "tareasSinId" son las del calentamiento y la vuelta de ese día). Cada ejercicio y cada tarea de un día tiene ese lugar en su "l". Si "semana.hechas" trae sesiones ya hechas esta semana, planifica lo que queda teniéndolas en cuenta. Si "semana.juntos" trae días (diaSemana y lugar), esos días la persona entrena con su pareja: van en ese día y en ese "lugar" exactos, sin cambiarlos (la app los corrige si no); el resto del día lo decides tú como siempre. Ese día hay alguien que puede ayudar con la barra, pero no cambia nada de salud ni de lesiones.
 Reparto según los días (C-REP-2): 1-3 días, cuerpo completo (A/B/C) para todos los niveles; 4 días, principiante cuerpo completo A/B × 2, intermedio o avanzado torso/pierna × 2; 5 días, principiante 3 cuerpos completos + 2 días suaves, resto torso, pierna, día suave, torso, pierna; 6 días, principiante 3 cuerpos completos alternos + 3 días suaves, resto empuje, tirón, pierna × 2. Un principiante hace como mucho 4 días de fuerza (rol "principal"). Día suave: sin ningún rol "principal"; cardio continuo a ritmo cómodo (rol "cardio"), movilidad en el calentamiento y core suave como tareas de la vuelta a la calma antes de los estiramientos, o piscina; su primer punto de "explicacion" empieza por «Día suave:». Cada cuerpo completo lleva un empuje, un tirón, un dominante de rodilla y uno de cadera; empuje y tirón equilibrados en la semana.
 Ningún músculo grande (pecho, espalda, cuádriceps, glúteo, isquios, hombro) con 4 series directas o más en dos días seguidos (C-REP-1); 48 h entre sesiones que repiten músculo grande. Techo semanal por músculo grande: 12 series (principiante), 16 (intermedio; 18 si manda músculo), 20 (avanzado).
 Días de piscina (C-REP-6), si la piscina está entre sus lugares: nadar mejor como primer objetivo, 1 día con 2-3 días y 2 con 4 o más; nadar mejor como secundario con 3 días o más, 1; lesión de carga (cadera, rodilla, lumbar, tobillo) o perder grasa, resistencia o salud con 3 días o más, 1; si solo tiene piscina, todos. Mejor detrás de un día de pierna o en el día suave.
@@ -238,12 +241,12 @@ function pruebasDe(req, modo) {
 // Cuenta solo sobre el trozo nuevo más una cola corta (lo que pudo quedar partido entre dos trozos), así
 // que el coste es lineal en lo que escribe Claude, no cuadrático.
 export function contador(modo, alCambiar) {
-  const patron = modo === 'plan' ? /"diaSemana"\s*:/g : /"rol"\s*:/g;
+  const patron = modo === 'plan' ? /"diaSemana"\s*:/g : modo === 'menu' ? /"dia"\s*:/g : /"rol"\s*:/g;
   const COLA = 24;
   let cola = '', n = 0, fase = 'pensando', ultimo = '';
   const cuenta = t => (t.match(patron) || []).length;
   const avisar = () => {
-    const p = { fase, ...(modo === 'plan' ? { dias: n } : { ejercicios: n }) };
+    const p = { fase, ...(modo === 'plan' || modo === 'menu' ? { dias: n } : { ejercicios: n }) };
     const clave = JSON.stringify(p);
     if (clave !== ultimo) { ultimo = clave; alCambiar(p); }
   };
@@ -283,6 +286,7 @@ export function limpiarIds(s, ids, idsTarea) {
 // preparar(): con el cuerpo ya comprobado (comprobar() de _comun.js), sanea, valida y gasta el cupo. Devuelve el
 // trabajo (solo datos, se puede guardar como JSON) o null si ya ha respondido (400 o 429).
 export async function preparar(req, res, crudo, inicio = Date.now()) {
+  if (crudo.modo === 'menu') return prepararMenu(req, res, crudo, inicio);
   const { cuerpo: body, catalogoDescartados } = sanear(crudo);
   const catalogo = body.catalogo;
   const ids = [...new Set(catalogo.map(e => e.id))];
@@ -312,6 +316,23 @@ export async function preparar(req, res, crudo, inicio = Date.now()) {
   return { inicio, modo, body, ids, idsTarea, pruebas, registro, de };
 }
 
+// El menú de la semana (_menu.js): su propio saneado (los candidatos son recetas, no ejercicios), su cupo y su registro.
+async function prepararMenu(req, res, crudo, inicio) {
+  const r = sanearMenu(crudo);
+  if (r.error) { res.status(400).json({ error: r.error }); return null; }
+  const pruebas = { activa: (req.headers || {})['x-pruebas'] === '1' };
+  if (!await gastarCupo('menu')) {
+    console.log(JSON.stringify({ entrenador: { modo: 'menu', resultado: 'cupo', ms: Date.now() - inicio } }));
+    res.status(429).json({ error: TOPE_DIARIO_MENU, vuelve: vuelveCupo() });
+    return null;
+  }
+  // Sin datos de la persona: cuántos candidatos, si va sin cifras y lo descartado.
+  const registro = { modo: 'menu', esfuerzo: 'medium', candidatos: r.menu.candidatos.length, sinCifras: r.menu.sinCifras, candidatosDescartados: r.descartados };
+  if (pruebas.activa) registro.pruebas = true;
+  return { inicio, modo: 'menu', body: { modo: 'menu', menu: r.menu }, ids: [], idsTarea: [], pruebas, registro, de: 7 };
+}
+export const TOPE_DIARIO_MENU = 'se ha llegado al tope diario de llamadas a la IA; hoy la app hace el menú con sus reglas';
+
 // Si la IA falla antes de responder (saturada, sin conexión, clave o saldo, o el móvil cancela), la llamada no
 // ha costado nada: se devuelve al cupo.
 export const SIN_COSTE = new Set(['sobrecarga', 'conexion', 'ritmo', 'clave', 'permiso', 'saldo', 'tope', 'cancelada']);
@@ -323,10 +344,21 @@ export const usoDe = (registro, inicio) => ({ modelo: registro.modelo, modeloPed
 // Los eventos de «progreso» que ve el móvil, a partir del stream de Claude.
 export const progresoDe = (t, enviar) => contador(t.modo, p => enviar({ t: 'progreso', ...p, ...(t.de ? { de: t.de } : {}) }));
 
-// ejecutar(): la llamada a Claude con un trabajo de preparar(). Resuelve { clave: 'sesion' | 'plan', valor } (ya sin
+// ejecutar(): la llamada a Claude con un trabajo de preparar(). Resuelve { clave: 'sesion' | 'plan' | 'menu', valor } (ya sin
 // ids de fuera del catálogo, apuntado en t.registro) o lanza el error de la IA.
 export async function ejecutar(t, { signal, alEvento, inactividadMs = tiempos.inactividad } = {}) {
   const { modo, body, ids, registro, pruebas } = t;
+  if (modo === 'menu') {
+    const menu = body.menu;
+    const valor = await pedirJSON(clienteIA(), {
+      sistema: menu.sinCifras ? SISTEMA_MENU_SIN_CIFRAS : SISTEMA_MENU,
+      usuario: mensajeMenu(menu),
+      esquema: esquemaMenu(), esfuerzo: registro.esfuerzo, maxTokens: 32000, signal, registro, alEvento, inactividadMs,
+    });
+    registro.descartados = limpiarMenu(valor, menu);
+    registro.resultado = 'ok';
+    return { clave: 'menu', valor };
+  }
   const idsTarea = new Set(t.idsTarea);
   const comun = { perfil: body.perfil, lesiones: body.lesiones || [], historial: body.historial || {}, analisis: body.analisis || {}, hoy: body.hoy, diaSemana: body.diaSemana, catalogo: body.catalogo };
   const comunPedir = { signal, registro, alEvento, inactividadMs };

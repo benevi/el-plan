@@ -199,6 +199,7 @@ test('Perfil: sin «Entrenador IA», sin notas para la IA y sin código; Copias 
   a.clic('.grupos-perfil [data-act="perfil.grupo"][data-v="entreno"]'); await a.tic();
   assert.equal($('[data-act="perfil.usoIA"]'), null);
   assert.ok($('[data-cambio="perfil.acompañado"]'), '«Entreno con alguien que puede ayudarme» sigue');
+  assert.equal($('[data-juntos]'), null, 'sin «Entrenar juntos» (C-JUNTOS-9)');
   a.clic('.grupos-perfil [data-act="perfil.grupo"][data-v="datos"]'); await a.tic();
   assert.equal($('#d-notas'), null);
   a.clic('.grupos-perfil [data-act="perfil.grupo"][data-v="copias"]'); await a.tic();
@@ -264,6 +265,15 @@ test('la app no ha llamado nunca a /api (ni a ningún sitio)', async () => {
   const r = await ent.crearSesionHoy({ lugar: 'gym', minutos: 45, energia: 3, dolorHoy: { rodilla: 5 }, peticion: 'algo que solo entendería la IA', forzarIA: true });
   assert.ok(r.sesion);
   assert.equal(r.sesion.iaFallo, undefined);
+  // Entrenar juntos tampoco (C-JUNTOS-9): ni con un código guardado de antes, ni con el enlace.
+  const jm = await import(modulo('js/areas/entrenador/juntos.js'));
+  w.localStorage.setItem('pipos4-juntos', JSON.stringify({ v: 1, codigo: 'ABCD2345EFGH' }));
+  assert.equal(jm.emparejado(), false);
+  assert.equal(await jm.sincronizar(), null);
+  assert.equal(await jm.emparejar('ABCD2345EFGH'), false);
+  await a.ir('juntos/ABCD2345EFGH');
+  assert.equal($('[data-act="perfil.juntosEnlace"]'), null);
+  w.localStorage.removeItem('pipos4-juntos');
   assert.deepEqual(llamadas.filter(u => /\/api\//.test(u)), []);
   assert.deepEqual(llamadas, []);
 });

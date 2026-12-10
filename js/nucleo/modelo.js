@@ -29,7 +29,7 @@
 //
 // Plan semanal:
 // { semana 'YYYY-Www', creado ISO, fuente, resumen, criterios, progresion,
-//   dias: [{ diaSemana 1-7, nombre, foco, lugar, minutos, explicacion: [texto], calentamiento, ejercicios, vuelta }],
+//   dias: [{ diaSemana 1-7, nombre, foco, lugar, minutos, explicacion: [texto], calentamiento, ejercicios, vuelta, juntos? (día común con la pareja, C-JUNTOS-4) }],
 //   iaFallo?: { motivo, semana: { dias, minutos, lugares } },   // la hizo la app porque falló la IA (PR 12)
 //   noPuedo?: [diaSemana] }   // días en que dijo «Hoy no puedo» sin otro día libre (E13): no cuentan como «Hoy toca»
 //

@@ -9,7 +9,20 @@
 // - Epilepsia o anticoagulantes: esa barra solo acompañado (C-AYUDA-5). Epilepsia: piscina solo acompañado (C-AYUDA-6).
 // No depende de nada: solo lee el perfil y los ids.
 
-export const acompañado = S => !!(S && S.perfil && S.perfil.acompañado);
+// Acompañado para la dosis de la barra libre (C-AYUDA-2 a C-AYUDA-4): el interruptor del perfil o un día en que
+// entrena con su pareja (C-JUNTOS-8: la pareja está en el mismo sitio y puede ayudar con la barra).
+export const acompañado = S => !!(S && ((S.perfil && S.perfil.acompañado) || S.juntosHoy));
+// Acompañado para los datos de salud (C-AYUDA-5 y C-AYUDA-6): solo el interruptor del perfil. Entrenar juntos no
+// basta para la piscina ni para la barra pesada con epilepsia o anticoagulantes (C-JUNTOS-8): si al final la pareja
+// no va, nadie se entera a tiempo, y ante la duda gana lo más prudente (C-PRIN-2).
+export const acompañadoSalud = S => !!(S && S.perfil && S.perfil.acompañado);
+// ¿Su salud pide ayudante para la barra pesada? (C-AYUDA-5: epilepsia o anticoagulantes)
+export const saludPideAyudante = p => { const s = (p && p.salud) || {}; return !!s.epilepsia || (Array.isArray(s.medicacion) && s.medicacion.includes('anticoagulantes')); };
+// El estado tal como lo ven las reglas en un día común con la pareja (C-JUNTOS-8): una copia superficial con la marca
+// `juntosHoy`; no se guarda nunca (solo se lee).
+export const conPareja = S => (S && !S.juntosHoy ? { ...S, juntosHoy: true } : S);
+// Para un día del plan: con la marca si es un día común (d.juntos).
+export const paraDia = (S, d) => (d && d.juntos ? conPareja(S) : S);
 
 const NOTA_RACK = 'Sin ayudante: deja 2 repeticiones de margen y usa los topes de seguridad del rack.';
 // Si la nota ya pide más margen (recuperación 3, descarga 4, con precaución 3), sin el «deja 2» (C-AYUDA-2).
@@ -51,7 +64,7 @@ export function conNotaAyudante(S, x) {
 export const tieneNotaAyudante = (S, x) => !pideAyudante(x && x.id) || String((x && x.nota) || '').includes(notaAyudante(S, x.id, x.nota));
 
 // C-AYUDA-6 · Piscina con epilepsia: solo acompañado.
-export const piscinaVetada = S => !!(((S && S.perfil) || {}).salud || {}).epilepsia && !acompañado(S);
+export const piscinaVetada = S => !!(((S && S.perfil) || {}).salud || {}).epilepsia && !acompañadoSalud(S);
 export const MOTIVO_PISCINA = 'con epilepsia, la piscina solo si entrenas con alguien';
 export const lugarSinPiscina = S => (((S && S.perfil) || {}).lugares || []).find(l => l !== 'piscina') || 'gym';
 // Los lugares que se pueden programar: sin la piscina si está vetada (si solo quedaba ella, el gimnasio del centro).

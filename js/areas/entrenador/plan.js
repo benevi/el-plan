@@ -7,9 +7,9 @@ import { semanaISO, diaSemana } from '../../nucleo/modelo.js';
 import { tendencias } from '../../reglas/contexto.js';
 import { sesionesHechas, semanaDescarga, seriesDescarga, lesionNueva, topeSeries } from '../../reglas/progresion.js';
 import { ex, ZONAS, disponibles, nivelesZona, riesgo } from '../../reglas/catalogo.js';
-import { MUSCULOS, OBJETIVOS, DIAS } from '../../datos/constantes.js';
+import { MUSCULOS, OBJETIVOS, DIAS, LUGARES } from '../../datos/constantes.js';
 import { validarSesion, topeMinutos } from './validar.js';
-import { lugaresPosibles, piscinaVetada, lugarSinPiscina } from '../../reglas/ayudante.js';
+import { lugaresPosibles, piscinaVetada, lugarSinPiscina, conPareja, paraDia } from '../../reglas/ayudante.js';
 import { montarDia, objetivosDe, tiene, lista, minus, minusNombre, sincronizarDosis, contextoDia, valePrincipal, dosis, porQueEjercicio, tiempoEj, tiempoSesionExacto, riesgoHoy } from './dia.js';
 
 const GRANDES = ['pecho', 'espalda', 'cuadriceps', 'gluteo', 'isquios', 'hombro'];
@@ -150,7 +150,7 @@ function reparto(S, dias) {
 }
 
 // C-REP-6 · Días de piscina (fuente única; C-OBJ-2 remite aquí).
-function diasPiscina(S, n, lugares) {
+export function diasPiscina(S, n, lugares) {
   if (!lugares.includes('piscina')) return 0;
   if (lugares.length === 1) return n;
   const objs = objetivosDe(S);
@@ -175,6 +175,37 @@ function conPiscina(S, dias, nPisc) {
     const tras = i > 0 && /pierna|full/.test(out[i - 1]) && dias[i] - dias[i - 1] === 1;
     if (quedan > 0 && (dias.length - i <= quedan || tras || !seco.length)) { out.push('piscina'); quedan--; } else out.push(seco.shift() || 'suave');
   }
+  return out;
+}
+
+// Con días comunes con la pareja (C-JUNTOS-4): se parte del reparto de siempre con su piscina (C-REP-2, C-REP-6) y
+// solo se cambian de sitio los tipos para que cada día común caiga en su lugar: un día común de piscina toma la
+// piscina de un día libre (si no hay, ese día pasa a piscina) y un día común en seco que tenía piscina la cede a un
+// día libre en seco (si no hay, ese día es suave). Así no aparecen días de fuerza de más ni se pierde el reparto.
+function tiposConFijos(S, dias, nPisc, fijos) {
+  const tipos = conPiscina(S, dias, nPisc);
+  const libre = i => !fijos[dias[i]];
+  const cambiar = (i, quiere) => {
+    const j = tipos.findIndex((t, k) => k !== i && libre(k) && (quiere === 'piscina' ? t === 'piscina' : t !== 'piscina'));
+    if (j >= 0) [tipos[i], tipos[j]] = [tipos[j], tipos[i]];
+    else tipos[i] = quiere === 'piscina' ? 'piscina' : 'suave';
+  };
+  dias.forEach((d, i) => {
+    if (fijos[d] === 'piscina' && tipos[i] !== 'piscina') cambiar(i, 'piscina');
+    else if (fijos[d] && fijos[d] !== 'piscina' && tipos[i] === 'piscina') cambiar(i, 'seco');
+  });
+  return tipos;
+}
+// Los días comunes que valen para este plan: solo de los días pedidos, con un lugar conocido y nunca la piscina si
+// la tiene vetada (C-AYUDA-6 sigue mandando: entrenar juntos no la levanta, C-JUNTOS-8).
+export function fijosValidos(S, fijos, dias) {
+  const out = {};
+  Object.entries(fijos || {}).forEach(([k, l]) => {
+    const d = +k;
+    if (!dias.includes(d) || !Object.prototype.hasOwnProperty.call(LUGARES, l)) return;
+    if (l === 'piscina' && piscinaVetada(S)) return;
+    out[d] = l;
+  });
   return out;
 }
 
@@ -203,14 +234,17 @@ function diaSuave(S, { lugar, minutos, k, usados, extraCardio }) {
 }
 
 // Generar los días con unos tipos dados.
-function generar(S, dias, tipos, { minutos, seco, t }) {
-  const usados = {};
+// fijos: { diaSemana: lugar } de los días comunes con la pareja (C-JUNTOS-4): van en ese lugar y, para la dosis de la
+// barra, cuentan como acompañado (C-JUNTOS-8).
+function generar(S, dias, tipos, { minutos, seco, t, fijos = {}, usados0 = {} }) {
+  const usados = { ...usados0 };
   return dias.map((d, i) => {
-    const tipo = tipos[i];
-    const lugar = tipo === 'piscina' ? 'piscina' : seco;
+    const tipo = fijos[d] === 'piscina' ? 'piscina' : fijos[d] && tipos[i] === 'piscina' ? 'fullA' : tipos[i];
+    const lugar = tipo === 'piscina' ? 'piscina' : fijos[d] || seco;
+    const Sd = fijos[d] ? conPareja(S) : S;
     const op = { lugar, minutos, k: i, usados, futuro: true, extraCardio: t.cardioExtra, rehabExtra: t.rehabExtra };
-    const dia = tipo === 'suave' ? diaSuave(S, op) : montarDia(S, { ...op, tipo });
-    return { diaSemana: d, ...dia, nombre: dia.nombre };
+    const dia = tipo === 'suave' ? diaSuave(Sd, op) : montarDia(Sd, { ...op, tipo });
+    return { diaSemana: d, ...dia, nombre: dia.nombre, ...(fijos[d] ? { juntos: true } : {}) };
   });
 }
 
@@ -259,10 +293,14 @@ function añadirEjercicio(S, out, d, m, obj, vol) {
 }
 // C-VOL-1 y C-VOL-2 · Rellena hasta el mínimo y recorta hasta el techo; nunca añade series a un ejercicio con
 // r en una zona activa, ni pasa el máximo por sesión, ni crea un choque de C-REP-1.
-function ajustarVolumen(S, out, obj, { rellenar = true } = {}) {
+// previos: días ya entrenados (o la sesión de hoy ya abierta) de esta semana; cuentan para el volumen y C-REP-1,
+// pero no se tocan.
+function ajustarVolumen(S, out, obj, { rellenar = true, previos = [] } = {}) {
   const niveles = nivelesZona(S.perfil);
   const tocaZona = e => Object.keys(e.r || {}).some(z => niveles[z]);
-  let vol = volumenSemana(out);
+  const semana = [...previos, ...out];
+  const volT = () => volumenSemana(semana);
+  let vol = volT();
   if (rellenar) {
     GRANDES.forEach(m => {
       for (let guarda = 0; guarda < 40 && (vol[m] || 0) < obj.musculos[m].min; guarda++) {
@@ -272,15 +310,15 @@ function ajustarVolumen(S, out, obj, { rellenar = true } = {}) {
           if (tocaZona(e) || x.series >= topeRelleno(obj.nivel)) return;
           if (e.m.some(mm => directas(d, mm) + 1 > obj.sesion)) return;
           if ([...e.m, ...(e.s || [])].some(mm => obj.musculos[mm] && (vol[mm] || 0) + (e.m.includes(mm) ? 1 : 0.5) > obj.musculos[mm].techo)) return;
-          if (e.m.some(mm => GRANDES.includes(mm) && directas(d, mm) + 1 >= 4 && vecinos(out, d).some(o => directas(o, mm) >= 4))) return;
+          if (e.m.some(mm => GRANDES.includes(mm) && directas(d, mm) + 1 >= 4 && vecinos(semana, d).some(o => directas(o, mm) >= 4))) return;
           cand.push(x);
         }));
         const x = cand.sort((a, b) => a.series - b.series)[0];
-        if (x) { x.series++; vol = volumenSemana(out); continue; }
+        if (x) { x.series++; vol = volT(); continue; }
         // Todos en su tope de series: otro ejercicio del mismo músculo en el día que menos lleva (D-B).
         const dias0 = out.slice().sort((a, b) => directas(a, m) - directas(b, m) || a.diaSemana - b.diaSemana);
-        if (!dias0.some(d => añadirEjercicio(S, out, d, m, obj, vol))) break;
-        vol = volumenSemana(out);
+        if (!dias0.some(d => añadirEjercicio(S, semana, d, m, obj, vol))) break;
+        vol = volT();
       }
     });
   }
@@ -295,7 +333,7 @@ function ajustarVolumen(S, out, obj, { rellenar = true } = {}) {
       }));
       // Primero lo que más aporta y solo a este músculo (así no se quita volumen a otro que va justo).
       const c = cand.sort((a, b) => b.peso - a.peso || a.otros - b.otros || b.x.series - a.x.series)[0];
-      if (c) { c.x.series--; vol = volumenSemana(out); continue; }
+      if (c) { c.x.series--; vol = volT(); continue; }
       // Sin series que quitar: fuera el ejercicio que más aporta a este músculo y menos a los demás
       // (C-VOL-2: el techo no se supera nunca).
       const quitar = [];
@@ -306,7 +344,7 @@ function ajustarVolumen(S, out, obj, { rellenar = true } = {}) {
       // Primero de los días que siguen con 3 principales o más después de quitarlo (C-TIEMPO-2: mínimo 3).
       const q = quitar.sort((a, b) => (nPrin(a.d) > 3 ? 0 : 1) - (nPrin(b.d) > 3 ? 0 : 1) || a.otros - b.otros || b.peso - a.peso || b.x.series - a.x.series)[0];
       if (!q) break;
-      q.d.ejercicios.splice(q.d.ejercicios.indexOf(q.x), 1); vol = volumenSemana(out);
+      q.d.ejercicios.splice(q.d.ejercicios.indexOf(q.x), 1); vol = volT();
 
     }
   });
@@ -317,44 +355,98 @@ function ajustarVolumen(S, out, obj, { rellenar = true } = {}) {
 // otro de un músculo con sitio en la semana, sin pasar techos, el máximo por sesión ni los minutos, y sin crear
 // choques de C-REP-1 (añadirEjercicio lo comprueba). Si ninguno cabe, se queda como está (C-VOL-2 manda).
 const nPrin = d => d.ejercicios.filter(x => x.rol === 'principal').length;
-function completarPrincipales(S, out, obj) {
+function completarPrincipales(S, out, obj, previos = []) {
+  const semana = [...previos, ...out];
   out.filter(d => d.tipo !== 'suave' && d.lugar !== 'piscina').forEach(d => {
     for (let g = 0; g < 3 && nPrin(d) < 3; g++) {
-      const vol = volumenSemana(out);
+      const vol = volumenSemana(semana);
       const conSitio = [...GRANDES, ...PEQUEÑOS].filter(m => obj.musculos[m]).sort((a, b) => (vol[a] || 0) / obj.musculos[a].techo - (vol[b] || 0) / obj.musculos[b].techo);
-      if (!conSitio.some(m => añadirEjercicio(S, out, d, m, obj, vol))) break;
+      if (!conSitio.some(m => añadirEjercicio(S, semana, d, m, obj, vol))) break;
     }
   });
 }
 
-// semana: { dias [1..7], minutos, lugares }
-export function planReglas(S, semana, { hechas = [] } = {}) {
+// Los días de esta semana que no se rehacen y cuentan al rehacer el resto (C-REP-1, C-REP-2, C-VOL-2): los hechos,
+// con lo que se hizo de verdad si está la sesión, y los que se pasen en `extra` (la sesión de hoy ya abierta).
+export function diasPrevios(S, est, extra = []) {
+  const hechos = est.filter(d => d.estado === 'hecho').map(d => {
+    const s = d.sesion && S.sesiones && S.sesiones[d.sesion];
+    const ejs = s && Array.isArray(s.ejercicios) && s.ejercicios.length ? s.ejercicios : d.ejercicios || [];
+    return { diaSemana: d.diaSemana, lugar: (s && s.lugar) || d.lugar, tipo: d.tipo || null, ejercicios: ejs };
+  });
+  return [...hechos, ...extra];
+}
+// Copia mínima (sin tocar el original) de un día previo: solo lo que cuenta para el reparto, el volumen y C-REP-1.
+const copiaPrevio = d => ({ diaSemana: +d.diaSemana, lugar: d.lugar, tipo: d.tipo || null, ejercicios: (d.ejercicios || []).filter(x => x && ex(x.id)).map(x => ({ id: x.id, rol: x.rol, series: +x.series || 0 })) });
+// C-REP-1 entre los días nuevos y con los previos: recorta el día nuevo del par (nunca uno previo).
+// Devuelve lo recortado, para decirlo (C-IA-3): [{ diaSemana, texto }], uno por día y músculo.
+export function sinChoques(nuevos, previos = []) {
+  const esNuevo = n => nuevos.some(d => d.diaSemana === n);
+  const hecho = [];
+  for (let g = 0; g < 30; g++) {
+    const ch = choquesSeguidos([...previos, ...nuevos]).find(c => c.dias.some(esNuevo)); if (!ch) break;
+    const d = nuevos.find(x => x.diaSemana === ch.dias[1]) || nuevos.find(x => x.diaSemana === ch.dias[0]);
+    recortarDia(d, ch.m, 3);
+    const otro = ch.dias.find(n => n !== d.diaSemana);
+    const texto = `menos series de ${minus(MUSCULOS[ch.m] || ch.m)} para no cargarlo dos días seguidos (también va el ${minus(DIAS[otro])})`;
+    if (!hecho.some(x => x.diaSemana === d.diaSemana && x.texto === texto)) hecho.push({ diaSemana: d.diaSemana, texto });
+  }
+  return hecho;
+}
+
+// semana: { dias [1..7], minutos, lugares, fijos? { diaSemana: lugar } (días comunes con la pareja, C-JUNTOS-4) }
+// hechas: solo para el texto. previos: días de esta semana que ya no se tocan (diasPrevios): el reparto sigue desde
+// ellos y cuentan para el máximo de días de fuerza (C-REP-2), la piscina (C-REP-6), C-REP-1 y el techo (C-VOL-2).
+export function planReglas(S, semana, { hechas = [], previos = [] } = {}) {
   // Sin la piscina si con epilepsia no hay acompañante (C-AYUDA-6).
   const lugares = lugaresPosibles(S, semana.lugares && semana.lugares.length ? semana.lugares : S.perfil.lugares);
-  const pedidos = [...new Set(semana.dias)].sort((a, b) => a - b);
-  const dias = pedidos.slice(0, 6); // siempre al menos 1 día de descanso completo
+  const prev = previos.map(copiaPrevio).filter(d => d.diaSemana >= 1 && d.diaSemana <= 7).sort((a, b) => a.diaSemana - b.diaSemana);
+  const pedidos = [...new Set(semana.dias)].filter(d => !prev.some(p => p.diaSemana === d)).sort((a, b) => a - b);
+  const dias = pedidos.slice(0, Math.max(1, 6 - prev.length)); // siempre al menos 1 día de descanso completo
+  const todos = [...prev.map(d => d.diaSemana), ...dias].sort((a, b) => a - b);
   const seco = lugares.find(l => l !== 'piscina') || lugares[0];
   const soloPiscina = seco === 'piscina';
-  const nPisc = soloPiscina ? dias.length : Math.min(diasPiscina(S, dias.length, lugares), dias.length);
+  const nPisc = soloPiscina ? todos.length : Math.min(diasPiscina(S, todos.length, lugares), todos.length);
   const t = ajustesPorTendencia(S);
   const nivel = +S.perfil.nivel || 1;
-  const gen = tipos => generar(S, dias, tipos, { minutos: semana.minutos, seco, t });
-  let tipos = conPiscina(S, dias, nPisc);
+  const fijos = fijosValidos(S, semana.fijos, dias);
+  const conFijos = Object.keys(fijos).length > 0;
+  // El reparto se hace para la semana entera (lo previo en su sitio y su lugar) y los días nuevos toman su tipo:
+  // así tras un lunes de cuerpo completo A el martes no vuelve a ser A.
+  const fijosT = { ...Object.fromEntries(prev.map(d => [d.diaSemana, d.lugar === 'piscina' ? 'piscina' : seco])), ...fijos };
+  const tiposT = Object.keys(fijosT).length ? tiposConFijos(S, todos, nPisc, fijosT) : conPiscina(S, todos, nPisc);
+  // Cada día previo se queda con el tipo que tuvo (o al menos con su clase: fuerza, suave o piscina) y cede el que
+  // le tocaba a un día nuevo: así no salen más días de fuerza ni más días suaves de los del reparto.
+  const clase = t => (t === 'piscina' ? 'piscina' : t === 'suave' ? 'suave' : 'fuerza');
+  const nuevaPos = (i, ok) => todos.findIndex((d, j) => j !== i && dias.includes(d) && ok(tiposT[j]));
+  prev.forEach(d => {
+    const i = todos.indexOf(d.diaSemana);
+    const cl = d.lugar === 'piscina' ? 'piscina' : d.tipo === 'suave' || !d.ejercicios.some(x => x.rol === 'principal') ? 'suave' : 'fuerza';
+    let j = d.tipo && tiposT[i] !== d.tipo ? nuevaPos(i, t => t === d.tipo) : -1;
+    if (j < 0 && clase(tiposT[i]) !== cl) j = nuevaPos(i, t => clase(t) === cl);
+    if (j >= 0) [tiposT[i], tiposT[j]] = [tiposT[j], tiposT[i]];
+  });
+  const usados0 = {};
+  prev.forEach(d => d.ejercicios.forEach(x => { usados0[x.id] = (usados0[x.id] || 0) + 1; }));
+  const gen = tipos => generar(S, dias, tipos, { minutos: semana.minutos, seco, t, fijos, usados0 });
+  let tipos = dias.map(d => tiposT[todos.indexOf(d)]);
   let out = gen(tipos);
+  const semanaT = () => [...prev, ...out];
+  const choqueNuevo = () => choquesSeguidos(semanaT()).find(c => c.dias.some(n => dias.includes(n)));
   const notas = [];
   // C-REP-2 · Si la persona elige días seguidos y el reparto choca con C-REP-1: 1) el principiante con 4 días
   // pasa a torso / pierna × 2; 2) si no basta, un día suave en medio; 3) si tampoco, el día siguiente no repite
   // el músculo cargado (se recortan sus series).
-  const porDefecto = dias.join() === horario(nivel, dias.length).join();
-  if (!porDefecto && choquesSeguidos(out).length) {
+  const porDefecto = !prev.length && dias.join() === horario(nivel, dias.length).join();
+  if (!porDefecto && choqueNuevo()) {
     const fuerza = tipos.filter(x => /full|torso|pierna|empuje|tiron|salud/.test(x)).length;
-    if (nivel === 1 && fuerza === 4 && tipos.every(x => /full|piscina/.test(x))) {
+    if (!prev.length && nivel === 1 && fuerza === 4 && tipos.every(x => /full|piscina/.test(x))) {
       let j = 0; tipos = tipos.map(x => (x === 'piscina' ? x : ['torso', 'pierna'][j++ % 2])); out = gen(tipos);
       notas.push('Con tus días seguidos, torso y pierna alternos para no repetir músculo dos días seguidos.');
     }
-    const ch = choquesSeguidos(out)[0];
+    const ch = choqueNuevo();
     if (ch && tipos.filter(x => !/suave|piscina/.test(x)).length > 2) {
-      const i = dias.indexOf(ch.dias[1]);
+      const i = dias.includes(ch.dias[1]) ? dias.indexOf(ch.dias[1]) : dias.indexOf(ch.dias[0]);
       tipos = tipos.map((x, k) => (k === i ? 'suave' : x)); out = gen(tipos);
       notas.push(`El ${minus(DIAS[ch.dias[1]])} pasa a día suave para no cargar dos días seguidos lo mismo.`);
     }
@@ -362,9 +454,9 @@ export function planReglas(S, semana, { hechas = [] } = {}) {
   // Volumen semanal y descarga.
   const obj = volumenObjetivo(S);
   const desc = semanaDescarga(S);
-  ajustarVolumen(S, out, obj, { rellenar: !desc.toca });
-  // C-REP-1 · Barrera final: ningún músculo grande con ≥ 4 series directas en dos días seguidos.
-  for (let g = 0; g < 20; g++) { const ch = choquesSeguidos(out)[0]; if (!ch) break; recortarDia(out.find(d => d.diaSemana === ch.dias[1]), ch.m, 3); }
+  ajustarVolumen(S, out, obj, { rellenar: !desc.toca, previos: prev });
+  // C-REP-1 · Barrera final: ningún músculo grande con ≥ 4 series directas en dos días seguidos (también con lo previo).
+  sinChoques(out, prev);
   // C-DESCARGA-1 · Mismos ejercicios y peso, series −50 %, margen 4, cardio continuo con sus minutos.
   if (desc.toca) {
     out.forEach(d => {
@@ -381,15 +473,15 @@ export function planReglas(S, semana, { hechas = [] } = {}) {
   // validar (tiempo C-TIEMPO-1/2, tareas del lugar C-EST-4…), sin rellenar principales para no pasar el techo semanal
   // (C-VOL-2). Los cambios no se repiten en la explicación: ya los dirá el check-in de ese día.
   out.forEach((d, i) => {
-    const v = validarSesion(S, d, { lugar: d.lugar, minutos: d.minutos, futuro: true, origen: 'plan', k: i, tipo: d.tipo, vistaPrevia: true });
+    const v = validarSesion(paraDia(S, d), d, { lugar: d.lugar, minutos: d.minutos, futuro: true, origen: 'plan', k: i, tipo: d.tipo, vistaPrevia: true });
     Object.assign(d, { calentamiento: v.sesion.calentamiento, ejercicios: v.sesion.ejercicios, vuelta: v.sesion.vuelta, explicacion: v.sesion.explicacion });
   });
   // El repaso puede cambiar algún ejercicio: el techo semanal y C-REP-1 vuelven a mandar (C-VOL-2: nunca se pasa).
-  ajustarVolumen(S, out, obj, { rellenar: false });
-  for (let g = 0; g < 20; g++) { const ch = choquesSeguidos(out)[0]; if (!ch) break; recortarDia(out.find(d => d.diaSemana === ch.dias[1]), ch.m, 3); }
-  completarPrincipales(S, out, obj);
+  ajustarVolumen(S, out, obj, { rellenar: false, previos: prev });
+  sinChoques(out, prev);
+  completarPrincipales(S, out, obj, prev);
   out.forEach(sincronizarDosis);
-  const vol = volumenSemana(out);
+  const vol = volumenSemana(semanaT());
   const hechasTxt = hechas.length ? ` Ya llevas ${hechas.length} sesión${hechas.length > 1 ? 'es' : ''} esta semana y lo que queda lo tiene en cuenta.` : '';
   const zonas = S.perfil.lesiones.filter(l => l.activa).map(l => (ZONAS[l.zona] || {}).corta).filter(Boolean);
   const [lo, hi] = obj.banda;
@@ -404,13 +496,24 @@ export function planReglas(S, semana, { hechas = [] } = {}) {
       out.some(d => d.lugar !== 'piscina') && `Volumen semanal (series): ${GRANDES.map(m => `${minus(MUSCULOS[m])} ${Math.round(vol[m] || 0)}`).join(', ')}. Para tu nivel: ${lo}-${hi}, sin pasar de ${obj.musculos.pecho.techo}.`,
       zonas.length ? `Lesiones (${lista(zonas.map(minus))}): fuera lo que las carga y rehabilitación en cada sesión.` : '',
       (() => { const np = out.filter(d => d.lugar === 'piscina').length; return np ? `Piscina ${np} día${np > 1 ? 's' : ''}: ${tiene(S, 'natacion') ? 'técnica y resistencia en el agua' : 'cardio y trabajo sin impacto'}.` : ''; })(),
+      conFijos && textoJuntos(out),
       ...t.notas,
     ].filter(Boolean).join(' '),
     progresion: 'Doble progresión: cuando llegues al tope de repeticiones en todas las series, la app te sube el paso mínimo de peso. Si un ejercicio lleva 4 sesiones sin mejorar, se cambia por una variante. Tras 5 semanas constantes (8 si empiezas), una semana de descarga con la mitad de series.',
-    dias: out.map(d => ({ diaSemana: d.diaSemana, nombre: d.nombre, foco: d.foco, lugar: d.lugar, minutos: d.minutos, tipo: d.tipo, explicacion: d.explicacion, calentamiento: d.calentamiento, ejercicios: d.ejercicios, vuelta: d.vuelta })),
+    dias: out.map(d => ({ diaSemana: d.diaSemana, nombre: d.nombre, foco: d.foco, lugar: d.lugar, minutos: d.minutos, tipo: d.tipo, explicacion: d.explicacion, calentamiento: d.calentamiento, ejercicios: d.ejercicios, vuelta: d.vuelta, ...(d.juntos ? { juntos: true } : {}) })),
     hechos: {},
   };
 }
+
+// «Con tu pareja: lunes y viernes en el gimnasio, miércoles en la piscina.» (C-JUNTOS-4)
+export function textoJuntos(dias) {
+  const j = dias.filter(d => d.juntos);
+  if (!j.length) return '';
+  const porLugar = {};
+  j.forEach(d => { (porLugar[d.lugar] = porLugar[d.lugar] || []).push(minus(DIAS[d.diaSemana])); });
+  return `Con tu pareja: ${Object.entries(porLugar).map(([l, ds]) => `${lista(ds)} en ${LUGAR_EN[l] || minus(LUGARES[l])}`).join(', ')}.`;
+}
+const LUGAR_EN = { gym: 'el gimnasio', piscina: 'la piscina', casa: 'casa', calle: 'la calle' };
 
 // ── Estado de la semana ──
 export const planDeLaSemana = S => (S.plan && S.plan.semana === semanaISO() ? S.plan : null);
@@ -453,7 +556,7 @@ export const siguientePendiente = S => estadoDias(S).find(x => x.estado === 'pen
 // Sin ningún día libre no se borra nada: el plan sigue igual y se dice.
 // quitarHoy: viene de «Hoy no puedo»; si no queda ningún día libre, se apunta que hoy no se entrena (E13).
 // «2 días: lunes (Cuerpo completo A) y jueves (Cuerpo completo B).»
-const resumenDias = dias => `${dias.length} día${dias.length === 1 ? '' : 's'}: ${lista(dias.map(d => `${minus(DIAS[d.diaSemana])} (${minusNombre(d.nombre)})`))}.`;
+export const resumenDias = dias => `${dias.length} día${dias.length === 1 ? '' : 's'}: ${lista(dias.map(d => `${minus(DIAS[d.diaSemana])} (${minusNombre(d.nombre)})`))}.`;
 export function reorganizar(libres, { quitarHoy = false } = {}) {
   const S = estado(), p = planDeLaSemana(S); if (!p) return null;
   const hoy = diaSemana();
@@ -465,13 +568,10 @@ export function reorganizar(libres, { quitarHoy = false } = {}) {
   if (!libres.length) return pendientes.length ? 'No queda ningún día libre esta semana: dejo el plan como está.' : 'Ya has hecho todos los días de esta semana.';
   let nuevos, nota;
   if (pendientes.length <= libres.length) {
-    nuevos = pendientes.map((d, i) => ({ ...d, diaSemana: libres[i], ejercicios: d.ejercicios.map(x => ({ ...x })) }));
+    // Un día común que cambia de día deja de serlo (C-JUNTOS-6): la próxima sincronización lo vuelve a cuadrar.
+    nuevos = pendientes.map((d, i) => { const { juntos: j, ...resto } = d; return { ...resto, diaSemana: libres[i], ejercicios: d.ejercicios.map(x => ({ ...x })), ...(j && d.diaSemana === libres[i] ? { juntos: true } : {}) }; });
     // C-REP-1 también al mover días: el que queda detrás no repite el músculo cargado.
-    for (let g = 0; g < 20; g++) {
-      const ch = choquesSeguidos([...hechos, ...nuevos])[0]; if (!ch) break;
-      const d = nuevos.find(x => x.diaSemana === ch.dias[1]) || nuevos.find(x => x.diaSemana === ch.dias[0]); if (!d) break;
-      recortarDia(d, ch.m, 3);
-    }
+    sinChoques(nuevos, hechos);
     const mov = pendientes.map((d, i) => [d, libres[i]]).filter(([d, n]) => d.diaSemana !== n);
     nota = mov.length ? `Muevo ${lista(mov.map(([d, n]) => `${minus(DIAS[d.diaSemana])} (${minusNombre(d.nombre)}) al ${minus(DIAS[n])}`))}.` : 'Todo sigue en su día.';
   } else {
@@ -487,7 +587,7 @@ export function reorganizar(libres, { quitarHoy = false } = {}) {
       return { diaSemana: d, nombre: libres.length === 1 ? 'Cuerpo completo (resumen de la semana)' : dia.nombre, foco: dia.foco, lugar, minutos: dia.minutos, tipo: 'fullA', explicacion: [`Rehecho al reorganizar la semana: prioriza ${lista(faltan.map(m => minus(MUSCULOS[m])))}, que aún no has trabajado.`, ...dia.explicacion], calentamiento: dia.calentamiento, ejercicios: dia.ejercicios, vuelta: dia.vuelta };
     });
     // C-REP-1 también al rehacer: el día siguiente no repite el músculo cargado.
-    for (let g = 0; g < 20; g++) { const ch = choquesSeguidos([...hechos, ...nuevos])[0]; if (!ch) break; const d = nuevos.find(x => x.diaSemana === ch.dias[1]) || nuevos.find(x => x.diaSemana === ch.dias[0]); if (!d) break; recortarDia(d, ch.m, 3); }
+    sinChoques(nuevos, hechos);
     nota = `Quedaban ${pendientes.length} días y puedes ${libres.length}: lo junto en ${libres.length === 1 ? 'una sesión de cuerpo completo' : 'sesiones de cuerpo completo'} priorizando ${lista(faltan.map(m => minus(MUSCULOS[m]))) || 'lo más importante'}.`;
   }
   nuevos.forEach(sincronizarDosis);

@@ -4,7 +4,7 @@
 // flecha atrás, controles de un toque (segmentos, chips, selector ± del dolor) y la acción fija abajo; cada
 // toque la repinta en su sitio, sin volver arriba (E3).
 
-import { acciones, ir } from '../../nucleo/router.js';
+import { acciones, ir, pintar } from '../../nucleo/router.js';
 import { estado, cambiar, escuchar, hoyISO } from '../../nucleo/estado.js';
 import { h, ICONOS, abrirHoja, cerrarHoja, aviso, confirmar, $, $$, es, mmss, plural } from '../../nucleo/ui.js';
 import { enLinea, esTopeIA } from '../../nucleo/api.js';
@@ -21,6 +21,7 @@ import {
   motivoCheckinCompleto, resumenUnToque, dolorReciente,
 } from './entrenador.js';
 import { esLibre } from '../../modo.js';
+import { emparejado, apuntarPedida, sincronizar, sincronizarAntesDePlan, avisoJuntos, preguntarPareja, avisoCambioPareja, cerrarCambioPareja } from './juntos.js';
 
 export { planDeLaSemana, planDeHoy, estadoDias };
 
@@ -89,12 +90,13 @@ function hojaCheckin({ arriba = false } = {}) {
   const panel = abrirHoja(`<h2>Antes de empezar</h2>
     ${lineaSinRed()}
     <p class="ci-intro">${mia ? `Haces <b>${h(mia.nombre)}</b>${dia && ci.ocuparDia ? `, que cuenta como el día «${h(dia.nombre)}» de tu plan` : ''}. Dime cómo estás y la ajusto a hoy.`
-    : dia ? `Toca <b>${h(dia.nombre)}</b> en ${h(minus(lugarDia(S, dia)))}. Dime cómo estás y lo ajusto.` : 'Hoy no hay día en tu plan. Te preparo una sesión con lo que te falta esta semana.'}</p>
+    : dia ? `Toca <b>${h(dia.nombre)}</b> en ${h(minus(lugarDia(S, { ...dia, juntos: false })))}${dia.juntos && lugarEfectivo(S, dia.lugar) === dia.lugar ? ', con tu pareja' : ''}. Dime cómo estás y lo ajusto.` : 'Hoy no hay día en tu plan. Te preparo una sesión con lo que te falta esta semana.'}</p>
     ${mias.length ? `<div class="grupo mis-sesiones-ci"><p class="grupo-et" id="ci-g-que">Qué sesión</p><div class="chips" role="group" aria-labelledby="ci-g-que">
       ${chip(!mia, dia ? 'La de mi plan' : 'La que me prepares', 'data-act="entrenador.ciMia" data-v=""')}
       ${mias.map(m => (miaVetada(S, m) ? chip(false, m.nombre, `disabled aria-disabled="true" aria-describedby="ci-mia-no-${h(m.id)}"`) : chip(mia && mia.id === m.id, m.nombre, `data-act="entrenador.ciMia" data-v="${h(m.id)}"`))).join('')}</div>
       ${mias.filter(m => miaVetada(S, m)).map(m => `<p class="ayuda" id="ci-mia-no-${h(m.id)}" data-mia-no>${h(motivoMiaVetada(m))}</p>`).join('')}
       ${mia && dia ? `<div class="chips">${casilla('entrenador.ciOcupar', ci.ocuparDia, `Cuenta como el día «${h(dia.nombre)}» del plan`)}</div>` : ''}</div>` : ''}
+    ${mia ? '' : chipPareja(dia)}
     <div class="grupo"><p class="grupo-et" id="ci-g-lugar">Dónde</p>${segmento('ci-g-lugar', lugaresCi(S, mia).map(l => [l, LUGARES[l]]), ci.lugar, v => `data-act="entrenador.ci" data-k="lugar" data-v="${h(v)}"`)}${avisoSinPiscina(S)}</div>
     <div class="grupo"><p class="grupo-et" id="ci-g-min">Tiempo <small>minutos</small></p>${segmento('ci-g-min', opcionesMin(ci.minutos).map(m => [m, String(m)]), ci.minutos, v => `data-act="entrenador.ci" data-k="minutos" data-v="${+v}" aria-label="${+v} minutos"`)}</div>
     <div class="grupo"><p class="grupo-et" id="ci-g-energia">Energía: <b>${ENERGIA[ci.energia]}</b></p>${segmento('ci-g-energia', [1, 2, 3, 4, 5].map(n => [n, String(n)]), ci.energia, v => `data-act="entrenador.ci" data-k="energia" data-v="${+v}" aria-label="${+v}: ${ENERGIA[v]}"`)}</div>
@@ -126,12 +128,17 @@ const bloqueAlarma = () => `<div class="grupo alarma-ci"><p class="grupo-et">Se�
       <ul class="señales-cortas">${SEÑALES_CORTAS.map(t => `<li>${h(t)}</li>`).join('')}</ul>
       <details class="tecnica"><summary>Ver la lista completa</summary><ul class="tecnica-texto">${SEÑALES.map(t => `<li>${h(t)}</li>`).join('')}</ul></details>
       <div class="chips">${casilla('entrenador.ciAlarma', ci.alarma, '<b>Hoy noto alguna de estas señales</b> · si la marcas, hoy no se entrena', 'casilla--alarma')}</div></div>`;
+// C-JUNTOS-8 · En un día común con barra libre que pide ayudante: «Hoy voy con mi pareja» (marcado de serie). Sin
+// ella, ese día no cuenta como acompañado para la barra. Solo sale si cambia la sesión.
+const chipPareja = dia => (preguntarPareja(dia, ci) ? `<div class="grupo"><div class="chips">${casilla('entrenador.ciPareja', ci.conPareja !== false, 'Hoy voy con mi pareja')}</div>
+    <p class="ayuda">Si al final no viene, desmárcalo: con la barra te dejo margen y te propongo alternativas seguras.</p></div>` : '');
 // El paso de un toque: qué se va a hacer, la alarma y dos botones.
 function hojaUnToque(S, top = 0) {
   const r = resumenUnToque(S, ci);
   const panel = abrirHoja(`<h2>Antes de empezar</h2>
     ${lineaSinRed()}
     <p class="ci-intro">${h(r.texto)}${r.dolor ? ` ${h(r.dolor)}` : ''}</p>
+    ${chipPareja(r.pv.dia)}
     ${bloqueAlarma()}
     <div class="ci-accion">
       <button type="button" class="boton boton--ancho" data-act="entrenador.crearHoy">${ci.alarma ? 'Hoy no entreno' : 'Todo bien, empezar'}</button>
@@ -219,8 +226,10 @@ export function abrirCheckin(diaPlan = null, op = {}) {
 // Lugares del check-in: los del perfil y, con una de «Mis sesiones», también el suyo (PR 16).
 // El lugar de un día del plan tal como se hará (C-AYUDA-6: un plan de antes de marcar la epilepsia o de quitar el
 // acompañante puede traer piscina), con el porqué si cambia.
+// Un día común con la pareja lleva delante «Juntos ·» (C-JUNTOS-4): el mismo día y el mismo sitio en los dos móviles.
 export const lugarDia = (S, d) => {
   const l = lugarEfectivo(S, d.lugar);
+  if (l === d.lugar && d.juntos) return `Juntos · ${LUGARES[d.lugar] || ''}`;
   return l === d.lugar ? LUGARES[d.lugar] || '' : `${LUGARES[l]} (sin piscina: con epilepsia, solo si entrenas con alguien)`;
 };
 // Sin la piscina si con epilepsia no hay acompañante (C-AYUDA-6), y se dice por qué.
@@ -402,6 +411,12 @@ function hojaReorganizar() {
 const ETIQUETA = { hecho: 'Hecho', hoy: 'Hoy', pendiente: '', saltado: 'No hecho', noPuedo: 'Hoy no puedes' };
 // Un «Hoy no puedo» de un día que ya pasó es un día no entrenado.
 const etiquetaDia = d => (d.estado === 'noPuedo' && d.diaSemana < diaSemana() ? 'No entrenado' : ETIQUETA[d.estado]);
+// «El móvil de tu pareja ha cambiado» (C-JUNTOS-9), con su botón para cerrarlo. Lo usan Hoy y Perfil.
+export function avisoCambioJuntos() {
+  const t = avisoCambioPareja();
+  return t ? `<div class="aviso aviso--aviso" role="status" data-juntos-cambio>${ICONOS.alerta}<div class="aviso-texto"><p>${h(t)}</p>
+    <div class="aviso-acciones"><button type="button" class="boton boton--secundario" data-act="entrenador.juntosCambioVisto">Entendido</button></div></div><span></span></div>` : '';
+}
 export function tarjetaPlan(S) {
   const p = planDeLaSemana(S);
   if (!p) return '';
@@ -412,6 +427,8 @@ export function tarjetaPlan(S) {
     <div class="bloque-fila"><h2 class="bloque-titulo" id="t-semana">Tu semana</h2><p>${p.fuente === 'ia' ? 'entrenador IA' : 'hecha por la app'}</p></div>
     ${p.resumen ? `<p class="plan-resumen">${h(p.resumen)}</p>` : ''}
     ${notaFalloPlan(p)}
+    ${avisoJuntos() ? `<p class="plan-cambio" data-juntos-aviso>${h(avisoJuntos())}</p>` : ''}
+    ${avisoCambioJuntos()}
     ${saltados.length ? `<div class="aviso aviso--aviso" role="status">${ICONOS.alerta}<div class="aviso-texto"><b>No hiciste ${saltados.map(d => h(minus(DIAS[d.diaSemana]))).join(' ni ')}</b><p>${saltados.map(d => h(d.nombre)).join(', ')}.</p>
       <div class="aviso-acciones"><button type="button" class="boton boton--secundario" data-act="entrenador.reorg">Reorganizar lo que queda</button></div></div><span></span></div>` : ''}
     ${ultimoCambio ? `<p class="plan-cambio">${h(ultimoCambio.texto)}</p>` : ''}
@@ -494,6 +511,9 @@ escuchar(motivo => {
 });
 
 async function montarPlan(datos, conIA) {
+  // Entrenar juntos (C-JUNTOS-9): lo que pide se comparte antes y se lee lo de la pareja (como mucho unos segundos;
+  // si no llega, el plan sale con la última semana común sabida y se recoloca en la siguiente sincronización).
+  if (emparejado()) { apuntarPedida(datos.dias, datos.lugares); await sincronizarAntesDePlan(); }
   const usaIA = conIA && enLinea();
   const r = usaIA
     ? await conEspera('plan', 'Tu entrenador está montando la semana', o => crearPlanSemana(datos, { conIA: true, ...o }))
@@ -502,6 +522,7 @@ async function montarPlan(datos, conIA) {
   if ($('.hoja') && !$('.hoja.espera')) cerrarHoja();
   if (r.descartada) { aviso('Mientras tanto cambió tu semana: la dejo como está.', 'info'); return; }
   aviso(r.aviso || 'Semana lista', r.aviso ? 'info' : '');
+  if (emparejado()) sincronizar(); // la pareja ve los días nuevos en su próxima sincronización
 }
 
 
@@ -523,6 +544,7 @@ if (typeof window !== 'undefined') { window.addEventListener('online', alCambiar
 
 acciones({
   'entrenador.prepararHoy': () => abrirCheckin(),
+  'entrenador.juntosCambioVisto': () => { cerrarCambioPareja(); pintar(); },
   'entrenador.ci': el => { const k = el.dataset.k; ci[k] = k === 'lugar' ? el.dataset.v : +el.dataset.v; hojaCheckin(); },
   'entrenador.ciDolor': el => ponerDolor(el.dataset.z, el.value),
   // Selector ± del dolor: un punto arriba o abajo (en los extremos no hace nada).
@@ -532,6 +554,7 @@ acciones({
     return ponerDolor(z, (+ci.dolorHoy[z] || 0) + +el.dataset.v);
   },
   'entrenador.ciAlarma': el => { ci.alarma = el.checked; hojaCheckin(); },
+  'entrenador.ciPareja': el => { ci.conPareja = el.checked; hojaCheckin(); },
   // «Algo ha cambiado»: del paso de un toque al check-in completo (M21).
   'entrenador.ciCompleto': () => { ci.completo = true; hojaCheckin({ arriba: true }); },
   'entrenador.ciRespAlarma': el => {

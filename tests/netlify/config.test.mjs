@@ -86,6 +86,7 @@ test('cada función de Netlify declara su ruta /api (Functions v2) y el fondo es
     'copia.mjs': { path: '/api/copia', fondo: false },
     'entrenador.mjs': { path: '/api/entrenador', fondo: false },
     'entrenador-fondo.mjs': { path: '/api/entrenador-fondo', fondo: true },
+    'juntos.mjs': { path: '/api/juntos', fondo: false },
   });
 });
 

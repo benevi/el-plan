@@ -89,7 +89,7 @@ export function prefsNormales(p = {}) {
 const clavesPrefs = new WeakMap();
 export function clavePrefs(p) {
   if (clavesPrefs.has(p)) return clavesPrefs.get(p);
-  const k = JSON.stringify([p.dieta, p.sinLactosa, p.alergias, p.evitar, p.embarazo, p.hipertension, p.renal]);
+  const k = JSON.stringify([p.dieta, p.sinLactosa, p.alergias, p.evitar, p.embarazo, p.hipertension, p.renal, p.juntos ? p.juntos.k : 0]);
   if (Object.isFrozen(p)) clavesPrefs.set(p, k);
   return k;
 }
@@ -132,7 +132,28 @@ export function adaptar(lista, p, clave = null) {
   if (ck) cache.set(ck, out);
   return out;
 }
-export const adaptarReceta = (rec, p) => adaptar(rec.i, p, 'r:' + rec.id);
+// C-NUT-JUNTOS-10: en un plato común (p.juntos.r), primero los cambios de los dos (los de seguridad de cada uno,
+// mezclados en p.juntos.s: { alimento: sustituto | '' (se quita) }), así se cocina una vez lo que vale a los dos, y
+// después los de esta persona (solo de gusto: «No lo quiero»). Los de los dos van marcados con `pareja`.
+const cacheJuntos = new Map();
+export function adaptarReceta(rec, p) {
+  const j = p.juntos;
+  if (!j || !j.r.has(rec.id)) return adaptar(rec.i, p, 'r:' + rec.id);
+  const ck = rec.id + '|' + clavePrefs(p);
+  if (cacheJuntos.has(ck)) return cacheJuntos.get(ck);
+  const base = [], deLosDos = [];
+  for (const [id, g] of rec.i) {
+    if (!Object.prototype.hasOwnProperty.call(j.s, id)) { base.push([id, g]); continue; }
+    const a = j.s[id] || null;
+    deLosDos.push({ de: id, a, pareja: true });
+    if (a) base.push([a, g]);
+  }
+  const ad = adaptar(base, p);
+  const out = ad ? { i: ad.i, cambios: [...deLosDos, ...ad.cambios] } : null;
+  if (cacheJuntos.size > 5000) cacheJuntos.clear();
+  cacheJuntos.set(ck, out);
+  return out;
+}
 export const adaptarComplemento = (c, p) => adaptar(c.i, p, 'c:' + c.id);
 
 // ── Raciones con valores de cocina (C-NUT-MENU-3) ──

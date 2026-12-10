@@ -907,3 +907,12 @@ function ajustarTiempo(S, s, ctx, cambios, op = {}) {
   const pasa = T() > limite + 0.01 ? ` Hoy dura unos ${dura} minutos, más de los ${ctx.minutos} que pides, porque el trabajo de tu ${lista(zs.map(nombreZona)) || 'lesión'} no se puede quitar: si puedes, elige ${ctx.minutos + 15} minutos.` : ` Si quieres fuerza, elige ${ctx.minutos + 15} minutos.`;
   return `Con ${ctx.minutos} minutos no caben ${cardioTxt}${zs.length ? `, el trabajo de tu ${lista(zs.map(nombreZona))}` : ''} y fuerza. Hoy: ${zs.length ? 'cardio y rehabilitación' : 'cardio'}.${pasa}`;
 }
+
+// ── Entrenar juntos (C-JUNTOS-4) ──
+// Un día común con la pareja va en el lugar acordado aunque la IA diga otro: la app lo corrige y lo dice.
+// fijos: { diaSemana: lugar }. Devuelve { lugar, cambio } (cambio '' si la IA ya lo puso bien).
+export function lugarJuntos(diaSemana, lugarIA, fijos = {}) {
+  const l = fijos[diaSemana];
+  if (!l) return { lugar: lugarIA, cambio: '' };
+  return { lugar: l, cambio: l === lugarIA ? '' : `Ajustado por la app: este día entrenas con tu pareja en ${LUGAR_TXT[l] || l}.` };
+}

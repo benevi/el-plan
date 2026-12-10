@@ -288,6 +288,8 @@ function diaPlan(d) {
     calentamiento: lista(d.calentamiento, 40).map(t => tarea(t, false)).filter(Boolean),
     ejercicios: lista(d.ejercicios, 60).map(ejercicioPlan).filter(Boolean),
     vuelta: lista(d.vuelta, 40).map(t => tarea(t, false)).filter(Boolean),
+    // Día común con la pareja (entrenar juntos, C-JUNTOS-4): opcional; los planes de antes no lo llevan.
+    ...(d.juntos === true ? { juntos: true } : {}),
   };
 }
 function plan(p, sesiones) {
@@ -404,6 +406,8 @@ export function normalizarEstado(x) {
   const a = esObjeto(x.ajustes) ? x.ajustes : {};
   const ajustes = { codigo: '', vibrar: bool(a.vibrar, true), sonido: bool(a.sonido, true) };
   const modo = enLista(a.modoSesion, ['foco', 'lista']); if (modo) ajustes.modoSesion = modo;
+  // Identificador de este móvil para entrenar juntos (opcional; viaja con las copias para recuperar su hueco).
+  if (typeof a.idJuntos === 'string' && /^[0-9a-f]{32}$/.test(a.idJuntos)) ajustes.idJuntos = a.idJuntos;
   const estado = {
     version: VERSION_DATOS,
     dueño: x.dueño,

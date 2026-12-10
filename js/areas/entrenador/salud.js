@@ -9,7 +9,7 @@
 //   protesis, epilepsia, asma, equilibrio: bool, vistoBueno: { campo: true } }
 
 import { EJERCICIOS } from '../../datos/ejercicios.js';
-import { BARRA_CON_AYUDANTE, acompañado } from '../../reglas/ayudante.js';
+import { BARRA_CON_AYUDANTE, acompañadoSalud } from '../../reglas/ayudante.js';
 
 export const CAMPOS_SALUD = {
   hipertension: 'Tensión alta',
@@ -84,7 +84,7 @@ export function restriccionesSalud(S) {
   if (med.includes('betabloqueantes')) r.notas.push('Con betabloqueantes el pulso no sirve de guía: usa el esfuerzo de 0 a 10.');
   if (med.includes('anticoagulantes')) fuera(CAIDA);
   // C-AYUDA-5 · Con epilepsia o anticoagulantes, la barra libre pesada solo con alguien que ayude.
-  const conAyuda = acompañado(S);
+  const conAyuda = acompañadoSalud(S); // entrenar juntos no basta (C-JUNTOS-8)
   const barra = [s.epilepsia && 'tu epilepsia', med.includes('anticoagulantes') && 'los anticoagulantes'].filter(Boolean);
   if (barra.length && !conAyuda) {
     fuera(BARRA_LIBRE);

@@ -16,7 +16,13 @@
 //           seg: ['embarazo' | 'hipertension' | 'renal'],   // cuidados con que se montó (C-NUT-SEG-5/7/8)
 //           dias: [7 × { comida: { platos: [{ r, f }], extras: [{ c, k }] } }],
 //           avisos?: [{ tipo: 'seguridad' | 'objetivo' | 'frecuencia' | 'variedad', texto }],
-//           motivos?: [motivo] } | null,   // motivos de C-NUT-SEG-2 con que se montó (pantallas: si cambian, se rehace)
+//           motivos?: [motivo],   // motivos de C-NUT-SEG-2 con que se montó (pantallas: si cambian, se rehace)
+//           fuente?: 'ia',        // lo eligió la IA (parte 3, C-NUT-IA); sin ella, las reglas
+//           ia?: { firmas: [7 × 'idReceta,…'], resumen?, dias?: [7 × nota], ajustados? },  // notas de la IA y los platos
+//                                  // para los que se escribieron (si el día cambia, su nota ya no se enseña)
+//           iaFallo?: { motivo },   // lo hizo la app aunque se pidió a la IA: «… porque {motivo}»
+//           juntos?: { h, f: [7 × 'ids de la comida|ids de la cena'], ia?, a? } } | null,   // menú para los dos
+//                                  // (C-NUT-JUNTOS-8): huella de los platos comunes con que se montó y cuáles eran
 //   compra?: { semana, tachados: [idAlimento] },  // lo tachado en la lista de la compra de esa semana (pantallas)
 //   desdeComida?: ['diabetes']    // lo que marcó Comida en Perfil › Salud (para quitarlo si se desmarca aquí)
 // }
@@ -83,6 +89,27 @@ export function normalizarMenu(m) {
     .filter(a => a.texto);
   if (avisos.length) out.avisos = avisos;
   if (Array.isArray(m.motivos)) out.motivos = MOTIVOS_SEG.filter(k => m.motivos.includes(k));
+  // La IA (parte 3): quién lo hizo, sus notas con los platos para los que se escribieron, o por qué lo hizo la app.
+  if (m.fuente === 'ia') out.fuente = 'ia';
+  if (esObjeto(m.ia) && Array.isArray(m.ia.firmas) && m.ia.firmas.length === 7) {
+    const ia = { firmas: m.ia.firmas.map(f => (typeof f === 'string' && f.length <= 600 && /^[\w,-]*$/.test(f) ? f : '')) };
+    const resumen = texto(m.ia.resumen, 400);
+    if (resumen) ia.resumen = resumen;
+    if (Array.isArray(m.ia.dias) && m.ia.dias.length === 7) { const dias = m.ia.dias.map(t => texto(t, 300)); if (dias.some(Boolean)) ia.dias = dias; }
+    const aj = num(m.ia.ajustados, 0, 40, 0, true);
+    if (aj) ia.ajustados = aj;
+    out.ia = ia;
+  }
+  if (esObjeto(m.iaFallo)) { const motivo = texto(m.iaFallo.motivo, 200); if (motivo) out.iaFallo = { motivo }; }
+  // Menú para los dos (C-NUT-JUNTOS-8): la huella de los platos comunes con que se montó y sus ids por día (comida|cena).
+  if (esObjeto(m.juntos) && typeof m.juntos.h === 'string' && /^[0-9a-z]{1,16}$/.test(m.juntos.h) && Array.isArray(m.juntos.f) && m.juntos.f.length === 7
+    && m.juntos.f.every(f => typeof f === 'string' && f.length <= 400 && /^[\w,-]*\|[\w,-]*$/.test(f))) {
+    // `a`: la versión para los dos (C-NUT-JUNTOS-10), { alimento: sustituto | '' }. Solo la forma: un id que no
+    // existe deja el plato sin receta válida (plato() da null) y el menú se rehace.
+    const ID = /^[a-z0-9-]{1,40}$/;
+    const a = esObjeto(m.juntos.a) ? Object.entries(m.juntos.a).filter(([de, x]) => ID.test(de) && typeof x === 'string' && (x === '' || ID.test(x))).slice(0, 60) : [];
+    out.juntos = { h: m.juntos.h, f: [...m.juntos.f], ...(m.juntos.ia === true ? { ia: true } : {}), ...(a.length ? { a: Object.fromEntries(a) } : {}) };
+  }
   return out;
 }
 

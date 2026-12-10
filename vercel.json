@@ -6,6 +6,9 @@
     },
     "api/copia.js": {
       "maxDuration": 30
+    },
+    "api/juntos.js": {
+      "maxDuration": 30
     }
   },
   "redirects": [
