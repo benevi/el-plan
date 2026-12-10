@@ -4,7 +4,7 @@
 // flecha atrás, controles de un toque (segmentos, chips, selector ± del dolor) y la acción fija abajo; cada
 // toque la repinta en su sitio, sin volver arriba (E3).
 
-import { acciones, ir } from '../../nucleo/router.js';
+import { acciones, ir, pintar } from '../../nucleo/router.js';
 import { estado, cambiar, escuchar, hoyISO } from '../../nucleo/estado.js';
 import { h, ICONOS, abrirHoja, cerrarHoja, aviso, confirmar, $, $$, es, mmss, plural } from '../../nucleo/ui.js';
 import { enLinea, esTopeIA } from '../../nucleo/api.js';
@@ -21,7 +21,7 @@ import {
   motivoCheckinCompleto, resumenUnToque, dolorReciente,
 } from './entrenador.js';
 import { esLibre } from '../../modo.js';
-import { emparejado, apuntarPedida, sincronizar, sincronizarAntesDePlan, avisoJuntos, preguntarPareja } from './juntos.js';
+import { emparejado, apuntarPedida, sincronizar, sincronizarAntesDePlan, avisoJuntos, preguntarPareja, avisoCambioPareja, cerrarCambioPareja } from './juntos.js';
 
 export { planDeLaSemana, planDeHoy, estadoDias };
 
@@ -411,6 +411,12 @@ function hojaReorganizar() {
 const ETIQUETA = { hecho: 'Hecho', hoy: 'Hoy', pendiente: '', saltado: 'No hecho', noPuedo: 'Hoy no puedes' };
 // Un «Hoy no puedo» de un día que ya pasó es un día no entrenado.
 const etiquetaDia = d => (d.estado === 'noPuedo' && d.diaSemana < diaSemana() ? 'No entrenado' : ETIQUETA[d.estado]);
+// «El móvil de tu pareja ha cambiado» (C-JUNTOS-9), con su botón para cerrarlo. Lo usan Hoy y Perfil.
+export function avisoCambioJuntos() {
+  const t = avisoCambioPareja();
+  return t ? `<div class="aviso aviso--aviso" role="status" data-juntos-cambio>${ICONOS.alerta}<div class="aviso-texto"><p>${h(t)}</p>
+    <div class="aviso-acciones"><button type="button" class="boton boton--secundario" data-act="entrenador.juntosCambioVisto">Entendido</button></div></div><span></span></div>` : '';
+}
 export function tarjetaPlan(S) {
   const p = planDeLaSemana(S);
   if (!p) return '';
@@ -422,6 +428,7 @@ export function tarjetaPlan(S) {
     ${p.resumen ? `<p class="plan-resumen">${h(p.resumen)}</p>` : ''}
     ${notaFalloPlan(p)}
     ${avisoJuntos() ? `<p class="plan-cambio" data-juntos-aviso>${h(avisoJuntos())}</p>` : ''}
+    ${avisoCambioJuntos()}
     ${saltados.length ? `<div class="aviso aviso--aviso" role="status">${ICONOS.alerta}<div class="aviso-texto"><b>No hiciste ${saltados.map(d => h(minus(DIAS[d.diaSemana]))).join(' ni ')}</b><p>${saltados.map(d => h(d.nombre)).join(', ')}.</p>
       <div class="aviso-acciones"><button type="button" class="boton boton--secundario" data-act="entrenador.reorg">Reorganizar lo que queda</button></div></div><span></span></div>` : ''}
     ${ultimoCambio ? `<p class="plan-cambio">${h(ultimoCambio.texto)}</p>` : ''}
@@ -537,6 +544,7 @@ if (typeof window !== 'undefined') { window.addEventListener('online', alCambiar
 
 acciones({
   'entrenador.prepararHoy': () => abrirCheckin(),
+  'entrenador.juntosCambioVisto': () => { cerrarCambioPareja(); pintar(); },
   'entrenador.ci': el => { const k = el.dataset.k; ci[k] = k === 'lugar' ? el.dataset.v : +el.dataset.v; hojaCheckin(); },
   'entrenador.ciDolor': el => ponerDolor(el.dataset.z, el.value),
   // Selector ± del dolor: un punto arriba o abajo (en los extremos no hace nada).

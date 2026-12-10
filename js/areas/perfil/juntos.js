@@ -5,8 +5,9 @@ import { rutas, acciones, pintar, ir, rutaActual } from '../../nucleo/router.js'
 import { h, ICONOS, aviso, confirmar, $ } from '../../nucleo/ui.js';
 import { esLibre } from '../../modo.js';
 import { DIAS, LUGARES } from '../../datos/constantes.js';
-import { leerJuntos, emparejado, codigoNuevo, leerCodigo, codigoBonito, enlaceDe, emparejar, desemparejar, sincronizar, comunActual, avisoJuntos, escucharJuntos } from '../entrenador/juntos.js';
+import { leerJuntos, emparejado, codigoNuevo, leerCodigo, codigoBonito, enlaceDe, emparejar, desemparejar, sincronizar, comunActual, avisoJuntos, avisoCambioPareja, escucharJuntos } from '../entrenador/juntos.js';
 import { ponerGrupo } from './grupo.js';
+import { avisoCambioJuntos } from '../entrenador/indice.js';
 
 const QUE = 'Con el mismo código en los dos móviles, los días que coincidís os tocan el mismo día y en el mismo sitio. Cada uno sigue con su sesión, su nivel y sus lesiones. Solo se comparten los días y los lugares, cifrados; nada de salud, pesos ni sesiones.';
 
@@ -25,6 +26,7 @@ export function tarjetaJuntos() {
   const cuerpo = emparejado()
     ? `<p>Código: <b class="codigo-juntos">${h(codigoBonito(J.codigo))}</b></p>
       <p data-juntos-estado role="status">${h(estadoTexto())}</p>
+      ${avisoCambioJuntos()}
       <div class="campo"><label for="p-juntos-enlace">Enlace para tu pareja</label><input id="p-juntos-enlace" type="text" readonly value="${h(enlaceDe(J.codigo))}"></div>
       <div class="fila-botones">${puedeCopiar() ? '<button type="button" class="boton boton--secundario" data-act="perfil.juntosCopiar">Copiar enlace</button>' : ''}${puedeCompartir() ? '<button type="button" class="boton boton--secundario" data-act="perfil.juntosCompartir">Compartir</button>' : ''}</div>
       <div class="fila-botones"><button type="button" class="boton boton--secundario" data-act="perfil.juntosSync">Comprobar ahora</button><button type="button" class="boton boton--texto" data-act="perfil.juntosSalir">Dejar de entrenar juntos</button></div>`
@@ -83,7 +85,7 @@ rutas({ juntos: { titulo: 'Entrenar juntos', vista, pestaña: 'perfil', probar: 
 // Repintar cuando cambia lo que se enseña (estado o aviso), no en cada escritura: así no se pierde lo que se teclea.
 let visto = '';
 escucharJuntos(() => {
-  const ahora = `${emparejado()}|${avisoJuntos()}|${JSON.stringify(comunActual())}`;
+  const ahora = `${emparejado()}|${avisoJuntos()}|${avisoCambioPareja()}|${JSON.stringify(comunActual())}`;
   if (ahora === visto) return;
   visto = ahora;
   // Solo donde se ve algo de esto (Perfil y Hoy), sin hoja abierta y sin pisar lo que se teclea.
