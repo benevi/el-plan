@@ -202,15 +202,23 @@ export function menuConPropuesta(ctx, propuesta, { sinCifras = false, fijos = nu
   // 1) Hueco a hueco: lo de la IA si vale; si no, el del menú de reglas; si tampoco, el primer candidato que valga.
   let cambiados = 0;
   const orden = fijos ? [...comidas.filter(esFijo), ...comidas.filter(c => !esFijo(c))] : comidas;
+  // Lo que la IA pide en los huecos que faltan: el plato que sustituye a uno que no vale no debe gastar el tope de
+  // repeticiones de un plato que la IA usa más adelante (si no, uno que no vale tumba otros que sí).
+  const porVenir = new Map();
+  for (let d = 0; d < 7; d++) for (const c of orden) for (const id of (Array.isArray(prop.dias[d].huecos[c]) ? prop.dias[d].huecos[c] : [])) porVenir.set(id, (porVenir.get(id) || 0) + 1);
+  const noRoba = (c, ids) => ids.every(id => !porVenir.get(id) || (usadas.get(id) || 0) + porVenir.get(id) < topeDe(c));
   for (let d = 0; d < 7; d++) {
     for (const c of orden) {
       const pedido = prop.dias[d].huecos[c];
+      if (Array.isArray(pedido)) for (const id of pedido) porVenir.set(id, (porVenir.get(id) || 0) - 1);
       const ia = opcion(d, c, pedido);
       if (ia) { poner(d, c, ia, esFijo(c) ? 'fijo' : 'ia'); continue; }
       if (esFijo(c)) return deReglas('los platos comunes no valían');
       if (!fijos || (pedido && pedido.length)) cambiados++;
       const deR = reglas.dias[d][c].platos.map(x => x.r);
-      const otro = opcion(d, c, deR) || opciones(c).map(ids => opcion(d, c, ids)).find(Boolean)
+      let sinRobar = null;
+      for (const ids of [deR, ...opciones(c)]) { const x = opcion(d, c, ids); if (x && noRoba(c, x)) { sinRobar = x; break; } }
+      const otro = sinRobar || opcion(d, c, deR) || opciones(c).map(ids => opcion(d, c, ids)).find(Boolean)
         || opcion(d, c, deR, { sinTope: true }) || opciones(c).map(ids => opcion(d, c, ids, { sinTope: true })).find(Boolean);
       if (!otro) return deReglas('la IA no propuso platos que valieran');
       poner(d, c, otro, 'app');
