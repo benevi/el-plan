@@ -124,7 +124,10 @@ test('emparejados: la comida y la cena, las mismas que calcula el otro móvil, c
   assert.match($$('.comida-comun')[0].closest('section').textContent, /Comida/);
   // Lo que ha publicado este móvil: solo sus candidatas (en códigos) y la semana; nada de salud ni cifras.
   const mio = await loMio();
-  assert.deepEqual(Object.keys(mio.menu).sort(), ['ad', 'gu', 'h', 'ia', 'ids', 'no', 'semana', 'v', 'vuelta']);
+  assert.deepEqual(Object.keys(mio.menu).sort(), ['ad', 'gu', 'h', 'ia', 'ids', 'no', 'r', 'semana', 'v', 'vuelta']);
+  // C-NUT-JUNTOS-11: las raciones de los platos comunes que sirve (solo códigos y factores), las mismas que tiene.
+  assert.deepEqual(Object.keys(mio.menu.r).sort(), ['f', 'h', 'v']);
+  assert.deepEqual(C.leerRaciones(mio.menu.r), C.leerRaciones(C.escribirRaciones(C.racionesDe(menu()))));
   assert.equal(C.normalizarMenuJuntos(mio.menu).h, menu().juntos.h, 'publica la huella del menú común que sirve');
   assert.doesNotMatch(JSON.stringify(mio), /kcal|prote|peso|altura|sexo|objetivo|salud/);
   // El otro móvil llega a los mismos platos comunes con lo que tiene (simetría), y no hay nada que no pueda comer.
@@ -153,6 +156,36 @@ test('emparejados: la comida y la cena, las mismas que calcula el otro móvil, c
     await a.tic();
     assert.equal($$('.comida-comun').length, 1);
   }
+});
+
+test('C-NUT-JUNTOS-11: la lista de la compra de la comida y la cena comunes, para los dos', async () => {
+  for (let k = 0; k < 3 && $('.hoja'); k++) { a.clic('[data-cerrar-hoja]'); await a.tic(); }
+  const cantidades = () => $$('.compra-sec li').map(x => x.textContent.replace(/\s+/g, ' ').trim()).join('|');
+  // La pareja aún no publica sus raciones (una versión anterior): solo las propias, y se dice.
+  await escribeLaPareja({ h: menu().juntos.h });
+  await JM.sincronizar();
+  await a.ir('hoy'); await a.ir('comida/compra'); await a.tic();
+  assert.match($('.compra-juntos').textContent, /La comida y la cena comunes son para los dos, pero aún no tengo las raciones de tu pareja: la lista lleva solo las tuyas/);
+  const soloMias = cantidades();
+  // Las publica: la lista las suma y lo dice.
+  const suyas = C.racionesDe(menu());
+  suyas.platos = suyas.platos.map(x => ({ ...x, f: 0.8 }));
+  await escribeLaPareja({ h: menu().juntos.h, r: suyas });
+  await JM.sincronizar();
+  await a.ir('hoy'); await a.ir('comida/compra'); await a.tic();
+  assert.match($('.compra-juntos').textContent, /La comida y la cena comunes van para los dos: la lista suma tus raciones y las de tu pareja/);
+  assert.notEqual(cantidades(), soloMias, 'la lista cambia con las raciones de la pareja');
+  // Unas raciones que no se entienden (un factor fuera de rango): otra vez solo las propias.
+  const malas = C.escribirRaciones(suyas);
+  const k = malas.f.search(/[0-9a-z]{6}/);
+  malas.f = malas.f.slice(0, k + 5) + 'z' + malas.f.slice(k + 6);
+  const doc = suPublicacion({ h: menu().juntos.h }); doc.r = malas;
+  await escribeLaPareja({}, doc);
+  await JM.sincronizar();
+  await a.ir('hoy'); await a.ir('comida/compra'); await a.tic();
+  assert.match($('.compra-juntos').textContent, /aún no tengo las raciones de tu pareja/);
+  assert.equal(cantidades(), soloMias);
+  await a.ir('comida');
 });
 
 test('desactivarlo en Ajustes vuelve al menú propio; activarlo, al común', async () => {
@@ -264,7 +297,7 @@ test('B5: lo publicado mira los cambios de la pareja, la clave lleva el recetari
   // La clave de lo guardado lleva el recetario (otra versión de la app no reutiliza cálculos viejos).
   const suyo = guardado().suyo.doc;
   assert.equal(guardado().pub.k, huella([NJ.claveRecetario(), JSON.stringify(misPrefs()), C.normalizarMenuJuntos(suyo).ad]));
-  const sinH = d => ({ ...d, h: '' });
+  const sinH = d => ({ ...d, h: '', r: undefined }); // lo servido y sus raciones no cuentan
   await esperar(() => guardado().res && guardado().res.k === huella([NJ.claveRecetario(), SEMANA, NJ.semillaPareja(JM.leerJuntos()), sinH(NJ.miPublicacion(S(), SEMANA)), sinH(suyo)]), { que: 'la resolución guardada con su clave' });
   // Llega algo nuevo de la pareja (otra vuelta y otro cambio): la línea de Hoy no lo calcula al momento…
   const antes = guardado();

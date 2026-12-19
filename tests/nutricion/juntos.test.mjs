@@ -78,7 +78,9 @@ test('C-NUT-JUNTOS-2: códigos cortos sin choques, ida y vuelta, y lo publicado 
   // Lo más grande posible: todas las recetas, el máximo de cambios, 12 rechazos y una elección de la IA. El documento
   // lleva además la disponibilidad (unos 400 caracteres) y se cifra en base64url (× 4/3, más 28 bytes de iv y etiqueta).
   const platos = C.eleccionReglas(ids, SEMANA, 1);
-  const grande = C.publicacion({ semana: SEMANA, ids: RECETAS.map(r => r.id), ad, gu: ids, vuelta: 999, no: Array(12).fill('zzzzzzzzzzzzz'), h: 'zzzzzzzzzzzzz', ia: { base: 'abcdefghijklm', platos } });
+  // Y las raciones de los 28 huecos de comida y cena (C-NUT-JUNTOS-11).
+  const r = { h: 'zzzzzzzzzzzzzzzz', platos: Array.from({ length: 28 }, (_, k) => ({ d: Math.floor(k / 4), c: k % 4 < 2 ? 'comida' : 'cena', i: k % 2, r: RECETAS[k].id, f: 1.8 })) };
+  const grande = C.publicacion({ semana: SEMANA, ids: RECETAS.map(r => r.id), ad, gu: ids, vuelta: 999, no: Array(12).fill('zzzzzzzzzzzzz'), h: 'zzzzzzzzzzzzz', ia: { base: 'abcdefghijklm', platos }, r });
   const cifrado = Math.ceil((JSON.stringify(grande).length + 450 + 28) * 4 / 3);
   assert.ok(cifrado < LIMITE_DOC, `${cifrado} caracteres`);
 });
@@ -87,10 +89,10 @@ test('C-NUT-JUNTOS-2: nada de salud ni cifras, cada campo a un largo fijo y form
   const largos = new Set();
   for (const x of Object.values(PERFILES)) {
     const p = pub(x, { vuelta: 1, no: ['abc'], h: 'h1' });
-    assert.deepEqual(Object.keys(p).sort(), ['ad', 'gu', 'h', 'ia', 'ids', 'no', 'semana', 'v', 'vuelta']);
+    assert.deepEqual(Object.keys(p).sort(), ['ad', 'gu', 'h', 'ia', 'ids', 'no', 'r', 'semana', 'v', 'vuelta']);
     assert.match(p.ids, /^[0-9a-z]*-*$/);
     assert.doesNotMatch(JSON.stringify(p), /renal|tca|kcal|prote|peso|embaraz|tension|alerg|gluten|lacteo|vegan|vegetar/i);
-    largos.add([p.ids.length, p.ad.length, p.gu.length, p.h.length, p.vuelta.length, JSON.stringify(p.no).length, JSON.stringify(p.ia).length].join(','));
+    largos.add([p.ids.length, p.ad.length, p.gu.length, p.h.length, p.vuelta.length, JSON.stringify(p.no).length, JSON.stringify(p.ia).length, JSON.stringify(p.r).length].join(','));
   }
   // B3: los rechazos y la elección de la IA, también a un largo fijo: con o sin ellos, el mismo tamaño.
   const pl0 = C.eleccionReglas(C.idsPublicables(prefsDe(PERFILES.hombre)), SEMANA, 1);
@@ -126,6 +128,94 @@ test('C-NUT-JUNTOS-2: nada de salud ni cifras, cada campo a un largo fijo y form
   const mal = [...bien]; mal[3] = 'zzzzz|' + mal[3].split('|')[1];
   assert.equal(C.desempaquetarPlatos(mal), null);
   assert.equal(C.normalizarMenuJuntos({ v: 2, semana: SEMANA, ids: '', ad, ia: { base: 'abc', p: mal } }).ia, undefined);
+});
+
+// La lista de la compra para los dos (C-NUT-JUNTOS-11): cada uno publica el factor de sus raciones de los platos
+// comunes, y la lista suma las del otro.
+const gramosDe = l => { const o = {}; for (const s of l.secciones) for (const x of s.items) o[x.id] = x.gramos; return o; };
+const estadoLista = x => ({ perfil: {}, medidas: [], nutricion: { comidas: 4, dieta: 'omnivora', alergias: [], evitar: [], gustos: {}, ...x.n } });
+test('C-NUT-JUNTOS-11: la lista de la compra suma las raciones de la pareja en la comida y la cena comunes', () => {
+  const A = PERFILES.hombre, B = PERFILES.mujer;
+  const r = resolver(A, B);
+  const ma = menuDe(A, r).menu, mb = menuDe(B, r).menu;
+  // Lo que publica él: solo los códigos de sus platos comunes y el factor redondeado a 0,1; y lo lee ella.
+  const enviado = C.publicacion({ semana: SEMANA, ids: [], h: ma.juntos.h, r: C.racionesDe(ma) });
+  assert.deepEqual(Object.keys(enviado.r).sort(), ['f', 'h', 'v']);
+  assert.match(enviado.r.f, /^([0-9a-z]{6}|-{6}){28}$/);
+  const llega = C.normalizarMenuJuntos(JSON.parse(JSON.stringify(enviado)));
+  const suyas = C.racionesPareja(mb, llega.r);
+  const comunes = mb.dias.reduce((n, d) => n + d.comida.platos.length + d.cena.platos.length, 0);
+  assert.ok(comunes >= 14);
+  assert.equal(suyas.length, comunes, 'todos los platos comunes');
+  for (const x of suyas) {
+    const f = ma.dias[x.d][x.c].platos[x.i].f;
+    assert.equal(x.f, Math.round(Math.min(1.8, Math.max(0.3, f)) * 10) / 10);
+    assert.equal(x.r, mb.dias[x.d][x.c].platos[x.i].r);
+  }
+  // La suma: lo de ella más esos platos con las raciones de él, ingrediente a ingrediente.
+  const SB = estadoLista(B);
+  const solo = gramosDe(M.listaCompra(mb, SB)), juntos = gramosDe(M.listaCompra(mb, SB, { pareja: suyas }));
+  const deEl = structuredClone(mb);
+  for (const d of deEl.dias) for (const cm of Object.values(d)) { cm.platos = []; cm.extras = []; }
+  for (const x of suyas) deEl.dias[x.d][x.c].platos[x.i] = { r: x.r, f: x.f };
+  const suyo = gramosDe(M.listaCompra(deEl, SB));
+  for (const id of new Set([...Object.keys(solo), ...Object.keys(suyo)])) {
+    assert.ok(Math.abs((juntos[id] || 0) - (solo[id] || 0) - (suyo[id] || 0)) <= 1, `${id}: ${juntos[id]} ≠ ${solo[id]} + ${suyo[id]}`);
+  }
+  assert.ok(Object.values(juntos).reduce((a, b) => a + b, 0) > Object.values(solo).reduce((a, b) => a + b, 0) * 1.3);
+  // Solo los días que cubre la lista.
+  const desdeJueves = gramosDe(M.listaCompra(mb, SB, { dias: [3, 4, 5, 6], pareja: suyas }));
+  const soloJueves = gramosDe(M.listaCompra(mb, SB, { dias: [3, 4, 5, 6] }));
+  const deElJueves = structuredClone(deEl); for (let d = 0; d < 3; d++) for (const cm of Object.values(deElJueves.dias[d])) cm.platos = [];
+  const suyoJueves = gramosDe(M.listaCompra(deElJueves, SB));
+  for (const id of Object.keys(desdeJueves)) assert.ok(Math.abs(desdeJueves[id] - (soloJueves[id] || 0) - (suyoJueves[id] || 0)) <= 1, id);
+  // Un plato común cambiado a mano aquí ya no se suma (ya no es para los dos).
+  const cambiado = structuredClone(mb);
+  cambiado.dias[2].cena.platos = [{ r: 'tortilla-francesa-ensalada', f: 1 }];
+  const sinEse = C.racionesPareja(cambiado, llega.r);
+  assert.equal(sinEse.length, comunes - mb.dias[2].cena.platos.length);
+  assert.ok(sinEse.every(x => !(x.d === 2 && x.c === 'cena')));
+});
+
+test('C-NUT-JUNTOS-11: sin las raciones de la pareja, o si no se entienden, la lista lleva solo las propias', () => {
+  const A = PERFILES.hombre, B = PERFILES.mujer;
+  const r = resolver(A, B);
+  const ma = menuDe(A, r).menu, mb = menuDe(B, r).menu;
+  const bien = C.publicacion({ semana: SEMANA, ids: [], h: ma.juntos.h, r: C.racionesDe(ma) });
+  const leer = rr => { const n = C.normalizarMenuJuntos({ ...bien, r: rr }); assert.ok(n, 'el resto del documento sigue valiendo'); return n.r; };
+  // Una versión anterior (sin el campo): el documento vale y no hay raciones.
+  const { r: _, ...viejo } = bien;
+  assert.equal(C.normalizarMenuJuntos(viejo).r, undefined);
+  // Formas raras: el campo entero se ignora.
+  const f = bien.r.f;
+  const lleno = f.search(/[0-9a-z]{6}/);
+  for (const [que, rr] of [
+    ['otra versión', { ...bien.r, v: 2 }],
+    ['otro largo', { ...bien.r, f: f.slice(6) }],
+    ['más largo', { ...bien.r, f: f + '------' }],
+    ['código desconocido', { ...bien.r, f: f.slice(0, lleno) + 'zzzzza' + f.slice(lleno + 6) }],
+    ['factor enorme', { ...bien.r, f: f.slice(0, lleno + 5) + 'z' + f.slice(lleno + 6) }],
+    ['factor 0', { ...bien.r, f: f.slice(0, lleno + 5) + '0' + f.slice(lleno + 6) }],
+    ['símbolos', { ...bien.r, f: f.slice(0, lleno) + '<scrip' + f.slice(lleno + 6) }],
+    ['huella rara', { ...bien.r, h: '<x>' }],
+    ['no es un objeto', 'abc'],
+    ['lista', [1, 2]],
+  ]) assert.equal(leer(rr), undefined, que);
+  // Bien formado pero de otro menú común (otra huella) o con otro plato en un hueco: tampoco se suma nada.
+  assert.equal(C.racionesPareja(mb, C.leerRaciones({ ...bien.r, h: C.escribirRaciones({ h: 'otra', platos: [] }).h })), null);
+  const otroPlato = C.escribirRaciones({ h: ma.juntos.h, platos: [{ d: 0, c: 'comida', i: 0, r: RECETAS.find(x => x.id !== mb.dias[0].comida.platos[0].r && x.c.includes('comida')).id, f: 1 }] });
+  assert.equal(C.racionesPareja(mb, C.leerRaciones(otroPlato)), null);
+  assert.equal(C.racionesPareja(mb, null), null);
+  // Y la lista con `pareja` nula o vacía es la de siempre.
+  const SB = estadoLista(B);
+  assert.deepEqual(M.listaCompra(mb, SB, { pareja: null }), M.listaCompra(mb, SB));
+  assert.deepEqual(M.listaCompra(mb, SB, { pareja: [] }), M.listaCompra(mb, SB));
+  // Sin menú común (menú propio) no se publican raciones: los 28 huecos vacíos, con el mismo largo.
+  const propio = M.montarSemana(ctxDe(A));
+  assert.equal(C.racionesDe(propio), null);
+  const vacio = C.publicacion({ semana: SEMANA, ids: [] }).r;
+  assert.equal(JSON.stringify(vacio).length, JSON.stringify(bien.r).length);
+  assert.equal(vacio.f, '-'.repeat(6 * 28));
 });
 
 test('C-NUT-JUNTOS-3: la resolución es simétrica y determinista (f(a, b) = f(b, a), y lo mismo cada vez)', () => {

@@ -1069,7 +1069,9 @@ export function cantidadCompra(id, g) {
   const total = Math.max(tam, Math.ceil(g / tam) * tam);
   return { n: total, unidad: 'g', texto: `${a.n}: ${kg(total)}` };
 }
-export function listaCompra(menu, fuente, { dias = [0, 1, 2, 3, 4, 5, 6] } = {}) {
+// `pareja` (C-NUT-JUNTOS-11): las raciones de la pareja en los platos comunes ([{ d, c, i, r, f }], de
+// racionesPareja): se suman con la versión para los dos de cada plato (sin los gustos propios de esta persona).
+export function listaCompra(menu, fuente, { dias = [0, 1, 2, 3, 4, 5, 6], pareja = null } = {}) {
   const p = prefsPantalla(fuente, menu);
   const suma = new Map();
   const sumar = l => l.forEach(([id, g]) => suma.set(id, (suma.get(id) || 0) + g));
@@ -1079,6 +1081,14 @@ export function listaCompra(menu, fuente, { dias = [0, 1, 2, 3, 4, 5, 6] } = {})
     for (const cm of Object.values(dia)) {
       for (const x of cm.platos) { const pl = plato(x, p); if (pl) sumar(pl.i); }
       for (const x of cm.extras) { const ex = extra(x, p); if (ex) sumar(ex.i); }
+    }
+  }
+  if (Array.isArray(pareja) && pareja.length) {
+    const pp = { ...p, evitar: [] };
+    for (const x of pareja) {
+      if (!dias.includes(x.d)) continue;
+      const pl = plato({ r: x.r, f: x.f }, pp);
+      if (pl) sumar(pl.i);
     }
   }
   const secciones = Object.keys(SECCIONES).map(s => ({ id: s, nombre: SECCIONES[s], items: [], ...(s === 'basicos' ? { casa: true } : {}) }));
