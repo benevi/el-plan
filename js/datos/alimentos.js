@@ -21,7 +21,9 @@
 //   curados, ahumados y salsas de soja; fuera con hipertensión, C-NUT-SEG-7), revisar (producto comercial cuya
 //   receta cambia según la marca: se marcan sus alérgenos posibles y la pantalla pide mirar la etiqueta, C-NUT-ALER-4),
 //   udn (nombre de la unidad de compra). `fam` agrupa también las variantes de un mismo alimento (pasta, pasta integral
-//   y sin gluten; leches; yogures…): «No lo quiero» quita todas (C-NUT-VAR-5).
+//   y sin gluten; leches; yogures…): «No lo quiero» quita todas (C-NUT-VAR-5). casa (C-NUT-COMPRA-3): 1, lo que
+//   seguro que hay en casa (aceite, harina, miel, pan rallado); 2, lo de despensa que dura (arroz, pasta, avena,
+//   legumbres secas, tomate triturado, cacao) y va a «Seguro que lo tienes en casa» si la semana usa poco.
 
 import { ALERGENOS } from './constantes.js';
 export { ALERGENOS };
@@ -90,9 +92,9 @@ const FILAS = [
   ['datiles', 'Dátiles', 282, 2.5, 63, 0.4, 8, DE, 'paq:200', { ...fruta, potasio: true }], // ~650 mg de potasio por 100 g
   ['pasas', 'Uvas pasas', 300, 3.1, 69, 0.5, 3.7, DE, 'paq:200', { ...fruta, al: ['sulfitos'] }],
   // ── Legumbres y proteína vegetal ──
-  ['lentejas', 'Lentejas (secas)', 331, 24, 50, 1.5, 11, DE, 'paq:500', { gr: 'legumbre', fam: 'lentejas' }],
-  ['garbanzos', 'Garbanzos (secos)', 361, 19.3, 50, 6, 15, DE, 'paq:500', { gr: 'legumbre', fam: 'garbanzos' }],
-  ['alubias', 'Alubias blancas (secas)', 315, 21, 45, 1.5, 17, DE, 'paq:500', { gr: 'legumbre', fam: 'alubias' }],
+  ['lentejas', 'Lentejas (secas)', 331, 24, 50, 1.5, 11, DE, 'paq:500', { gr: 'legumbre', fam: 'lentejas', casa: 2 }],
+  ['garbanzos', 'Garbanzos (secos)', 361, 19.3, 50, 6, 15, DE, 'paq:500', { gr: 'legumbre', fam: 'garbanzos', casa: 2 }],
+  ['alubias', 'Alubias blancas (secas)', 315, 21, 45, 1.5, 17, DE, 'paq:500', { gr: 'legumbre', fam: 'alubias', casa: 2 }],
   ['lentejas-cocidas', 'Lentejas cocidas (bote)', 100, 8, 14, 0.5, 4, DE, 'paq:250', { gr: 'legumbre', fam: 'lentejas', udn: 'bote' }],
   ['garbanzos-cocidos', 'Garbanzos cocidos (bote)', 122, 7, 16, 2.4, 5, DE, 'paq:250', { gr: 'legumbre', fam: 'garbanzos', udn: 'bote' }],
   ['alubias-cocidas', 'Alubias blancas cocidas (bote)', 92, 6.5, 12, 0.5, 6, DE, 'paq:250', { gr: 'legumbre', fam: 'alubias', udn: 'bote' }],
@@ -104,24 +106,24 @@ const FILAS = [
   ['tempeh', 'Tempeh', 195, 20, 4, 10.8, 5, RE, 'paq:200', { gr: 'soja', fam: 'tempeh', al: ['soja'] }],
   ['seitan', 'Seitán', 130, 25, 4, 2, 0.5, RE, 'paq:250', { gr: 'seitan', fam: 'seitan', al: ['gluten', 'soja'], revisar: true }], // suele llevar salsa de soja
   // ── Cereales, pan y tubérculos secos ──
-  ['arroz', 'Arroz', 350, 7, 78, 0.6, 1.4, DE, 'paq:1000', { gr: 'cereal', fam: 'arroz' }],
-  ['arroz-integral', 'Arroz integral', 349, 7.5, 72, 2.7, 3.5, DE, 'paq:1000', { gr: 'cereal', fam: 'arroz' }],
-  ['pasta-integral', 'Pasta integral', 342, 13, 63, 2.5, 8, DE, 'paq:500', { gr: 'cereal', fam: 'pasta', al: ['gluten'] }],
-  ['pasta', 'Pasta', 353, 12.5, 71, 1.5, 3, DE, 'paq:500', { gr: 'cereal', fam: 'pasta', al: ['gluten'] }],
+  ['arroz', 'Arroz', 350, 7, 78, 0.6, 1.4, DE, 'paq:1000', { gr: 'cereal', fam: 'arroz', casa: 2 }],
+  ['arroz-integral', 'Arroz integral', 349, 7.5, 72, 2.7, 3.5, DE, 'paq:1000', { gr: 'cereal', fam: 'arroz', casa: 2 }],
+  ['pasta-integral', 'Pasta integral', 342, 13, 63, 2.5, 8, DE, 'paq:500', { gr: 'cereal', fam: 'pasta', al: ['gluten'], casa: 2 }],
+  ['pasta', 'Pasta', 353, 12.5, 71, 1.5, 3, DE, 'paq:500', { gr: 'cereal', fam: 'pasta', al: ['gluten'], casa: 2 }],
   ['pasta-sin-gluten', 'Pasta sin gluten', 353, 7, 77, 1.5, 2, DE, 'paq:500', { gr: 'cereal', fam: 'pasta' }],
   ['fideos-arroz', 'Fideos de arroz', 353, 6, 80, 0.6, 1.6, DE, 'paq:200', { gr: 'cereal' }],
   ['quinoa', 'Quinoa', 364, 14, 60, 6, 7, DE, 'paq:500', { gr: 'cereal' }],
   ['cuscus', 'Cuscús', 355, 12.8, 72, 0.6, 5, DE, 'paq:500', { gr: 'cereal', al: ['gluten'] }],
-  ['copos-avena', 'Copos de avena', 373, 13.5, 59, 7, 10, DE, 'paq:500', { gr: 'cereal', al: ['gluten'] }],
+  ['copos-avena', 'Copos de avena', 373, 13.5, 59, 7, 10, DE, 'paq:500', { gr: 'cereal', al: ['gluten'], casa: 2 }],
   ['pan-integral', 'Pan integral', 245, 9, 41, 3.5, 7, PA, 'ud:400', { gr: 'cereal', fam: 'pan', al: ['gluten'], udn: 'barra' }],
   ['pan-blanco', 'Pan blanco', 258, 8.5, 51, 1.6, 2.2, PA, 'ud:250', { gr: 'cereal', fam: 'pan', al: ['gluten'], udn: 'barra' }], // BEDCA (pan de barra); con el riñón, menos fósforo y potasio que el integral
   ['pan-sin-gluten', 'Pan sin gluten', 253, 4, 45, 5, 6, PA, 'paq:300', { gr: 'cereal', fam: 'pan' }],
   ['tortilla-trigo', 'Tortillas de trigo (wraps)', 300, 8.5, 48, 7.5, 3, PA, 'paq:240', { gr: 'cereal', fam: 'tortilla', al: ['gluten'], ent: 40 }],
   ['tortilla-maiz', 'Tortillas de maíz', 220, 5.7, 40, 2.8, 6, PA, 'paq:300', { gr: 'cereal', fam: 'tortilla', ent: 30 }],
   ['tortitas-arroz', 'Tortitas de arroz', 387, 8, 80, 3, 4, DE, 'paq:130', { gr: 'cereal' }],
-  ['pan-rallado', 'Pan rallado', 370, 12, 71, 4, 4, DE, 'paq:250', { gr: 'cereal', al: ['gluten'] }],
-  ['harina', 'Harina de trigo', 349, 10, 73, 1.2, 3, DE, 'paq:1000', { gr: 'cereal', al: ['gluten'] }],
-  ['maicena', 'Harina fina de maíz', 356, 0.3, 88, 0.1, 0.9, DE, 'paq:400', { gr: 'cereal' }],
+  ['pan-rallado', 'Pan rallado', 370, 12, 71, 4, 4, DE, 'paq:250', { gr: 'cereal', al: ['gluten'], casa: 1 }],
+  ['harina', 'Harina de trigo', 349, 10, 73, 1.2, 3, DE, 'paq:1000', { gr: 'cereal', al: ['gluten'], casa: 1 }],
+  ['maicena', 'Harina fina de maíz', 356, 0.3, 88, 0.1, 0.9, DE, 'paq:400', { gr: 'cereal', casa: 1 }],
   // ── Lácteos, bebidas vegetales y huevos ──
   ['leche-semi', 'Leche semidesnatada', 46, 3.2, 4.7, 1.6, 0, LA, 'ml:1000', { gr: 'lacteo', fam: 'leche', o: 'l', al: ['lacteos'], lac: true }],
   ['leche-sin-lactosa', 'Leche semidesnatada sin lactosa', 46, 3.2, 4.7, 1.6, 0, LA, 'ml:1000', { gr: 'lacteo', fam: 'leche', o: 'l', al: ['lacteos'] }],
@@ -190,12 +192,12 @@ const FILAS = [
   ['semillas-sesamo', 'Semillas de sésamo', 580, 17.7, 11.7, 49.7, 11.8, DE, 'paq:100', { gr: 'fruto-seco', al: ['sesamo'] }],
   ['tahini', 'Tahini (crema de sésamo)', 600, 17, 12, 54, 9, DE, 'paq:250', { gr: 'fruto-seco', al: ['sesamo'], udn: 'tarro' }],
   // ── Aceite, conservas y salsas ──
-  ['aceite-oliva', 'Aceite de oliva virgen extra', 899, 0, 0, 99.9, 0, DE, 'ml:1000', { gr: 'grasa', udn: 'botella' }],
+  ['aceite-oliva', 'Aceite de oliva virgen extra', 899, 0, 0, 99.9, 0, DE, 'ml:1000', { gr: 'grasa', udn: 'botella', casa: 1 }],
   ['aceitunas', 'Aceitunas', 147, 1, 0.5, 15, 3, DE, 'paq:200', { gr: 'grasa', udn: 'bote' }],
-  ['tomate-triturado', 'Tomate triturado (bote)', 33, 1.6, 5, 0.3, 1.9, DE, 'paq:400', { ...verdura, udn: 'bote' }],
+  ['tomate-triturado', 'Tomate triturado (bote)', 33, 1.6, 5, 0.3, 1.9, DE, 'paq:400', { ...verdura, udn: 'bote', casa: 2 }],
   ['piquillo', 'Pimientos del piquillo (lata)', 26, 1, 4, 0.3, 1.7, DE, 'paq:150', { ...verdura, udn: 'lata' }],
   ['maiz', 'Maíz dulce (lata)', 86, 3, 15, 1.2, 2.4, DE, 'paq:140', { gr: 'cereal', udn: 'lata' }],
-  ['leche-coco', 'Leche de coco', 230, 2.3, 3.3, 24, 0, DE, 'ml:400', { gr: 'grasa', udn: 'lata' }],
+  ['leche-coco', 'Leche de coco', 230, 2.3, 3.3, 24, 0, DE, 'ml:200', { gr: 'grasa', udn: 'brick' }],
   ['caldo-verduras', 'Caldo de verduras', 5, 0.3, 0.6, 0.2, 0, DE, 'ml:1000', { gr: 'caldo', al: ['apio'] }],
   ['caldo-pollo', 'Caldo de pollo', 7, 1, 0.3, 0.2, 0, DE, 'ml:1000', { gr: 'caldo', o: 'c', al: ['apio'] }],
   ['caldo-pescado', 'Caldo de pescado', 10, 1.5, 0.5, 0.2, 0, DE, 'ml:1000', { gr: 'caldo', o: 'p', al: ['pescado', 'apio'] }],
@@ -203,10 +205,10 @@ const FILAS = [
   ['tamari', 'Tamari (salsa de soja sin gluten)', 62, 10.5, 5, 0, 0.8, DE, 'bas', { al: ['soja'], sal: true }],
   ['mostaza', 'Mostaza', 70, 4, 5, 3.3, 3, DE, 'bas', { al: ['mostaza'] }],
   ['vinagre', 'Vinagre de vino', 18, 0, 0.5, 0, 0, DE, 'bas', { al: ['sulfitos'] }],
-  ['miel', 'Miel', 305, 0.3, 76, 0, 0.2, DE, 'paq:500', { o: 'a', udn: 'tarro' }],
+  ['miel', 'Miel', 305, 0.3, 76, 0, 0.2, DE, 'paq:500', { o: 'a', udn: 'tarro', casa: 1 }],
   ['mermelada', 'Mermelada', 278, 0.4, 69, 0.1, 1.1, DE, 'paq:350', { udn: 'tarro' }], // USDA FDC (jams and preserves)
   ['chocolate-negro', 'Chocolate negro 85 %', 570, 9.5, 23, 46, 11, DE, 'paq:100', { al: ['soja'], udn: 'tableta' }],
-  ['cacao', 'Cacao puro en polvo', 326, 20, 15, 14, 30, DE, 'paq:250' ],
+  ['cacao', 'Cacao puro en polvo', 326, 20, 15, 14, 30, DE, 'paq:250', { casa: 2 }],
   ['cafe', 'Café', 2, 0.1, 0, 0, 0, BA, 'bas'],
   ['agua', 'Agua', 0, 0, 0, 0, 0, BA, 'bas'],
   // ── Especias y hierbas (básicos: la lista no les pone cantidad) ──
@@ -234,6 +236,7 @@ export const ALIMENTOS = Object.freeze(Object.fromEntries(FILAS.map(([id, n, kca
     id, n, kcal, p, h, g, f, sec, compra: Object.freeze({ tipo, tam: tam ? +tam : null }),
     al: Object.freeze(x.al || []), o: x.o || 'v', gr: x.gr || null, fam: x.fam || id,
     lac: !!x.lac, ent: x.ent || null, noEmb: !!x.noEmb, sal: !!x.sal, potasio: !!x.potasio, revisar: !!x.revisar, udn: x.udn || null,
+    casa: x.casa === 1 || x.casa === 2 ? x.casa : 0,
   })];
 })));
 

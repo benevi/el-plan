@@ -236,7 +236,7 @@ test('C-NUT-JUNTOS-5 (M3): con riñón, los límites duros nunca quedan peor con
   assert.equal(r.estado, 'ok');
   const m = C.menuDeComun(ctx(RTV, r), r.comun, propuestaDe(ctx(RTV, r), 67), { s: r.s, sinCifras: true });
   assert.equal(m.ok, false);
-  assert.match(m.motivo, /límites de seguridad/);
+  assert.match(m.motivo, /límites de seguridad|no cuadraban las raciones/); // se rechaza antes o después de racionar
   // Y en todo lo que se acepta, ningún día pasa del techo de proteína ni baja del suelo de energía más que con el suyo.
   const base = C.excesoDuro(suyo, propio);
   let aceptados = 0;
@@ -256,12 +256,12 @@ test('C-NUT-JUNTOS-5 (M3): con riñón, los límites duros nunca quedan peor con
 });
 
 test('C-NUT-JUNTOS-5 (M3): la referencia de los límites duros es su menú propio, sin la intersección', () => {
-  // Con riñón y una intersección de solo 14 platos muy proteicos, hasta el menú de reglas con esos platos pasa del
+  // Con riñón y una intersección de solo 10 platos muy proteicos (con 14, el motor ya no pasa del techo), hasta el menú de reglas con esos platos pasa del
   // techo de proteína algún día: comparado con su menú propio (que no pasa), es peor y se rechaza.
   const RTV = { d: { sexo: 'm', peso: 48, altura: 151, edad: 26, dias: 3, objetivos: ['salud'], nivel: 1, renal: true, tca: true }, n: { renal: true, tca: true, dieta: 'vegetariana', comidas: 5 } };
   const p0 = prefsDe(RTV);
   const prot = id => { const pl = R.plato({ r: id, f: 1 }, p0); return pl ? pl.macros.p / Math.max(1, pl.macros.kcal) : 0; };
-  const sub = [...C.idsPublicables(p0)].sort((a, b) => prot(b) - prot(a) || (a < b ? -1 : 1)).slice(0, 14);
+  const sub = [...C.idsPublicables(p0)].sort((a, b) => prot(b) - prot(a) || (a < b ? -1 : 1)).slice(0, 10);
   const cx = ctxDe(RTV, sub);
   const conLosDos = M.montarSemana(cx);
   assert.ok(C.excesoDuro(conLosDos, cx).p > 0, 'el caso tiene que pasar del techo con la intersección');

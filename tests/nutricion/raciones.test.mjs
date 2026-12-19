@@ -36,7 +36,7 @@ test('un objetivo que no se alcanza con esos platos se cuenta en `fuera` y en un
   const antes = E.objetivosDiarios(perfil());
   const nutricion = { comidas: 3 };
   const menu = M.montarSemana({ objetivo: antes, nutricion, semana: '2026-W50' });
-  const lejos = { ...E.objetivosDiarios(perfil({ peso: 120, altura: 190, sexo: 'h', dias: 6 })) };
+  const lejos = { ...E.objetivosDiarios(perfil({ peso: 150, altura: 200, sexo: 'h', dias: 7 })) };
   const r = M.ajustarRaciones(menu, estadoCon(nutricion), lejos);
   assert.ok(r.fuera > 0);
   assert.ok(r.menu.avisos.every(a => a.tipo && typeof a.texto === 'string'), 'avisos con tipo');

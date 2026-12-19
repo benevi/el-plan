@@ -53,6 +53,7 @@ test('C-NUT-MENU-3: gramos con valores de cocina en todo el menú', () => {
     const a = ALIMENTOS[id];
     if (a.compra.tipo === 'bas') continue;
     if (a.ent) { assert.equal(g % a.ent, 0, `${id} ${g}`); continue; }
+    if (a.compra.tipo === 'ud' && g % a.compra.tam === 0) continue; // un yogur o un skyr enteros de complemento
     if (g >= 200) assert.equal(g % 25, 0, `${id} ${g}`);
     else if (g >= 50) assert.equal(g % 10, 0, `${id} ${g}`);
     else if (g >= 10) assert.equal(g % 5, 0, `${id} ${g}`);
@@ -238,7 +239,7 @@ test('C-NUT-VAR-4: los platos de temporada salen en su época', () => {
 
 test('C-NUT-CAMBIO-1: cambiar un plato por otro equivalente sin romper reglas', () => {
   const { menu, p, nutricion } = menuDe({ alergias: ['huevo'] });
-  let probados = 0;
+  let probados = 0, pocas = 0;
   for (const x of platos(menu)) {
     const alt = M.alternativas(menu, x.dia, x.c, x.j, estadoDe(nutricion));
     const r = M.cambiarPlato(menu, x.dia, x.c, x.j, estadoDe(nutricion));
@@ -248,8 +249,12 @@ test('C-NUT-CAMBIO-1: cambiar un plato por otro equivalente sin romper reglas', 
     assert.notEqual(r.plato.r, x.r);
     assert.ok(RC.receta(r.plato.r).c.includes(E.TIPO_COMIDA[x.c]));
     assert.equal(RC.receta(r.plato.r).pl, RC.receta(x.r).pl);
-    assert.ok(Math.abs(nuevo.macros.kcal - viejo.macros.kcal) / viejo.macros.kcal <= 0.15, `${x.r} → ${r.plato.r}`);
-    assert.ok(Math.abs(nuevo.macros.p - viejo.macros.p) <= Math.max(8, viejo.macros.p * 0.25));
+    // La primera, a ±15 % de energía y con la proteína parecida si hay alguna así; si no, a ±30 % y 40 % (C-NUT-CAMBIO-1).
+    const cerca = z => Math.abs(z.kcal - viejo.macros.kcal) / viejo.macros.kcal <= 0.15 && Math.abs(z.p - viejo.macros.p) <= Math.max(8, viejo.macros.p * 0.25);
+    const dk = Math.abs(nuevo.macros.kcal - viejo.macros.kcal) / viejo.macros.kcal, dp = Math.abs(nuevo.macros.p - viejo.macros.p);
+    if (alt.some(cerca)) assert.ok(dk <= 0.15 && dp <= Math.max(8, viejo.macros.p * 0.25), `${x.r} → ${r.plato.r}`);
+    else assert.ok(dk <= 0.3 && dp <= Math.max(8, viejo.macros.p * 0.4), `${x.r} → ${r.plato.r}`);
+    if (alt.length < M.MIN_ALTERNATIVAS) pocas++;
     assert.ok(nuevo.i.every(([id]) => !ALIMENTOS[id].al.includes('huevo')));
     // Sin repetir en la semana ni la proteína del otro plato principal, y con las frecuencias intactas.
     const ids = platos(r.menu).map(z => z.r);
@@ -263,6 +268,7 @@ test('C-NUT-CAMBIO-1: cambiar un plato por otro equivalente sin romper reglas', 
     assert.ok(f.legumbre >= 3 && f.pescado >= 3 && f.azul >= 1 && f.carneRoja <= 2, JSON.stringify(f));
   }
   assert.ok(probados >= 20, `${probados} platos con alternativa`);
+  assert.ok(pocas <= probados / 4, `${pocas} de ${probados} platos con menos de tres alternativas`);
   // El menú de entrada no se toca, y «saltar» va rotando.
   const antes = JSON.stringify(menu);
   const x = platos(menu).find(z => z.c === 'cena');

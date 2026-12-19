@@ -557,7 +557,7 @@ function hojaAlternativas(s) {
   const S = estado(), sl = slotDe(S, s);
   if (!sl) return;
   const c = contexto(S);
-  const alt = alternativas(sl.m, sl.d, sl.c, sl.i, S).slice(0, 6);
+  const alt = alternativas(sl.m, sl.d, sl.c, sl.i, S).slice(0, 5);
   const actual = plato(sl.x, c.p);
   abrirHoja(`<h2>Cambiar «${h(actual ? nombrePlato(actual) : '')}»</h2>
     <p class="hoja-texto-2">Platos de la misma comida, parecidos en energía y proteína, que respetan tus alergias y la variedad de la semana.${esComun(sl.m, sl.d, sl.c) ? ' Es un plato común con tu pareja: si lo cambias, el cambio es solo para ti.' : ''}</p>
