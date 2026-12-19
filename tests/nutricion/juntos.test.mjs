@@ -196,16 +196,42 @@ test('C-NUT-JUNTOS-11: lo publicado no delata el riñón ni la relación difíci
   const tres = C.escribirRaciones(pub);
   const k = tres.f.search(/[0-9a-z]{6}/);
   assert.equal(C.leerRaciones({ ...tres, f: tres.f.slice(0, k + 5) + '3' + tres.f.slice(k + 6) }), null);
-  // Con riñón o relación difícil con la comida (neutro): la ración base de cada plato común, con la misma huella y
-  // los mismos huecos que cualquiera; la forma no se distingue de la de alguien con raciones normales.
-  const neutro = C.racionesDe(raro, { neutro: true }), normal = C.racionesDe(ma);
-  assert.equal(neutro.h, normal.h);
-  assert.deepEqual(neutro.platos.map(({ d, c, i, r: id }) => [d, c, i, id]), normal.platos.map(({ d, c, i, r: id }) => [d, c, i, id]));
-  for (const x of neutro.platos) assert.equal(x.f, M.acotarPlato(x.r, x.c, 1));
-  const en = C.escribirRaciones(neutro), en2 = C.escribirRaciones(normal);
-  assert.equal(en.h, en2.h);
-  assert.equal(en.f.length, en2.f.length);
-  assert.equal(en.f.replace(/[0-9a-z]/g, 'x'), en2.f.replace(/[0-9a-z]/g, 'x'), 'los mismos huecos llenos');
+});
+
+// Con riñón o relación difícil con la comida: se publica lo que racionaría alguien sin ese cuidado con los mismos
+// platos (racionesSinCuidado), nunca nada calculado con él. Se compara con quien no lo tiene en muchas semanas.
+const sinCuidado = x => ({ d: { ...x.d, renal: false, tca: false }, n: { ...x.n, renal: false, tca: false } });
+const huecosBase = pub => {
+  const l = C.leerRaciones(C.escribirRaciones(pub));
+  return l.platos.filter(x => x.f === Math.round(M.acotarPlato(x.r, x.c, 1) * 10) / 10).length / l.platos.length;
+};
+test('C-NUT-JUNTOS-11: con el riñón o la relación difícil con la comida, lo publicado se reparte como el de cualquiera', () => {
+  const otro = { renal: PERFILES.mujer, tca: PERFILES.hombre };
+  for (const cuidado of ['renal', 'tca']) {
+    const X = PERFILES[cuidado], gemelo = sinCuidado(X);
+    const con = [], sin = [];
+    for (let k = 0; k < 8; k++) {
+      const semilla = 1000 + k * 7;
+      const r = resolver(X, otro[cuidado], {}, {}, semilla), rg = resolver(gemelo, otro[cuidado], {}, {}, semilla);
+      const menu = menuDe(X, r).menu, mg = menuDe(gemelo, rg).menu;
+      const pub = C.racionesSinCuidado(menu, ctxDe(gemelo));
+      assert.ok(pub, `${cuidado}: publica sus raciones`);
+      const normal = C.racionesDe(menu);
+      assert.equal(pub.h, normal.h);
+      assert.deepEqual(pub.platos.map(({ d, c, i, r: id }) => [d, c, i, id]), normal.platos.map(({ d, c, i, r: id }) => [d, c, i, id]), 'los mismos huecos');
+      // Nada calculado con el cuidado: cambiar las raciones propias (las del riñón o las de la relación difícil con
+      // la comida) no cambia nada de lo publicado.
+      const otras = structuredClone(menu);
+      for (const d of otras.dias) for (const cm of Object.values(d)) for (const x of cm.platos) x.f = 0.3;
+      assert.deepEqual(C.racionesSinCuidado(otras, ctxDe(gemelo)), pub);
+      con.push(huecosBase(pub)); sin.push(huecosBase(C.racionesDe(mg)));
+    }
+    // Ni todo a la ración base ni una proporción de huecos base distinta de la de quien no tiene ese cuidado.
+    const media = v => v.reduce((a, b) => a + b, 0) / v.length;
+    assert.ok(con.every(x => x < 1), `${cuidado}: una semana entera a la ración base`);
+    assert.ok(media(con) < 0.3, `${cuidado}: ${(100 * media(con)).toFixed(0)} % de huecos a la ración base`);
+    assert.ok(Math.abs(media(con) - media(sin)) < 0.1, `${cuidado}: ${(100 * media(con)).toFixed(0)} % frente a ${(100 * media(sin)).toFixed(0)} %`);
+  }
 });
 
 test('C-NUT-JUNTOS-11: sin las raciones de la pareja, o si no se entienden, la lista lleva solo las propias', () => {

@@ -21,7 +21,7 @@
 
 import { RECETAS } from '../../datos/recetas.js';
 import { ALIMENTOS, SUSTITUTOS } from '../../datos/alimentos.js';
-import { candidatas, restringir, preferencias, montarSemana, rangoPlato, acotarPlato, clase, FRECUENCIA, PROCESADA_HIPERTENSION, prefsDeCtx, resumenDia, desvio, limitesDuros } from './motor.js';
+import { candidatas, restringir, preferencias, montarSemana, racionarSemana, rangoPlato, clase, FRECUENCIA, PROCESADA_HIPERTENSION, prefsDeCtx, resumenDia, desvio, limitesDuros } from './motor.js';
 import { adaptar, vale } from './recetario.js';
 import { menuConPropuesta } from './propuesta.js';
 import { huella } from '../../reglas/juntos.js';
@@ -256,22 +256,30 @@ export function leerRaciones(x) {
   return { h, platos };
 }
 // Las raciones de los platos comunes que sirve este móvil (lo que publica): solo los huecos que siguen siendo comunes.
-// Cada factor, dentro del margen normal del plato (rangoPlato sin cuidados, y nunca por debajo de 0,4): un plato más
-// pequeño o más grande de lo normal (el riñón, un suelo de energía) no se distingue. Con `neutro` (el riñón, la relación
-// difícil con la comida) cada plato común va con su ración base (1, o lo más cerca dentro de su margen): la misma forma
-// que la de cualquiera, sin decir nada de lo que come.
-export function racionesDe(menu, { neutro = false } = {}) {
+// Cada factor, dentro del margen normal del plato (rangoPlato sin cuidados, y nunca por debajo de 0,4).
+export function racionesDe(menu) {
   if (!menu || !menu.juntos || !Array.isArray(menu.dias)) return null;
   const platos = [];
   menu.dias.forEach((dd, d) => PRINCIPALES.forEach(c => {
     if (!esComun(menu, d, c)) return;
     dd[c].platos.slice(0, 2).forEach((x, i) => {
       const [, hi] = rangoPlato(x.r, c);
-      const f = neutro ? acotarPlato(x.r, c, 1) : Math.min(hi, Math.max(RACION_MIN, +x.f || 1));
-      platos.push({ d, c, i, r: x.r, f: Math.max(RACION_MIN, f) });
+      platos.push({ d, c, i, r: x.r, f: Math.max(RACION_MIN, Math.min(hi, +x.f || 1)) });
     });
   }));
   return { h: menu.juntos.h, platos };
+}
+// Con el riñón o la relación difícil con la comida (C-NUT-JUNTOS-11) no se publica nada calculado con ese cuidado:
+// los factores salen de racionar los mismos platos como lo haría una persona sin él (`ctxBase`: su objetivo y sus
+// preferencias sin el riñón ni la relación difícil con la comida). Así lo publicado se reparte como el de cualquiera
+// y la lista de la pareja es una aproximación razonable. null si no se puede (y entonces no se publica nada).
+export function racionesSinCuidado(menu, ctxBase) {
+  if (!menu || !menu.juntos || !Array.isArray(menu.dias) || !ctxBase) return null;
+  const ids = menu.dias.map(dd => Object.fromEntries(Object.entries(dd).map(([c, cm]) => [c, cm.platos.map(x => x.r)])));
+  let otro;
+  try { otro = racionarSemana(ctxBase, ids); } catch { return null; }
+  const dias = menu.dias.map((dd, d) => Object.fromEntries(Object.entries(dd).map(([c, cm]) => [c, { ...cm, platos: cm.platos.map((x, i) => ({ ...x, f: otro.dias[d][c].platos[i].f })) }])));
+  return racionesDe({ ...menu, dias });
 }
 // Las raciones de la pareja que valen para la lista de este menú: las de su mismo menú común (misma huella) y solo en
 // huecos que aquí también son comunes y con el mismo plato. Si algo no cuadra (otro menú, un plato distinto), null:

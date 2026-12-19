@@ -16,9 +16,10 @@ import { RECETAS } from '../../datos/recetas.js';
 import { ALIMENTOS, SUSTITUTOS } from '../../datos/alimentos.js';
 import { preferencias } from './motor.js';
 import { contextoMenu } from './ia.js';
+import { datosNutricion, objetivosDiarios } from './energia.js';
 import {
   idsPublicables, adaptacionesDe, variantesDe, publicacion, resolverComun, menuDeComun, normalizarMenuJuntos, otraVersion,
-  racionesDe, racionesPareja, VERSION_MENU_JUNTOS, MAX_VUELTA,
+  racionesDe, racionesSinCuidado, racionesPareja, VERSION_MENU_JUNTOS, MAX_VUELTA,
 } from './comun.js';
 
 export const CLAVE_MENU_JUNTOS = 'pipos4-juntos-menu';
@@ -81,16 +82,28 @@ function misDatos(S, { rapido = false } = {}) {
 function mioDe(semana, x = leer()) { return x.mio && x.mio.semana === semana ? x.mio : { semana, vuelta: 0, no: [] }; }
 // La huella del menú común que sirve este móvil esta semana ('' si sirve el suyo): la pareja la compara con la suya.
 const servido = (S, semana) => { const m = S && S.nutricion && S.nutricion.menu; return m && m.semana === semana && m.juntos ? m.juntos.h : ''; };
+// Las raciones que publicaría una persona sin el riñón ni la relación difícil con la comida, con su mismo perfil y los
+// mismos platos (memorizado: solo cambia con el menú o el perfil).
+const memoSinCuidado = { k: null, v: null };
+function racionesSinCuidadoDe(S, menu) {
+  const n = { ...S.nutricion, renal: false, tca: false, menu: null };
+  const objetivo = objetivosDiarios(datosNutricion({ ...S, nutricion: n }));
+  if (!objetivo.ok) return null;
+  const ctx = { objetivo, nutricion: n, semana: menu.semana, semilla: 0, anteriores: [] };
+  const k = huella([JSON.stringify(menu.dias.map(dd => Object.values(dd).map(cm => cm.platos.map(x => x.r)))), menu.juntos && menu.juntos.h, JSON.stringify(objetivo), JSON.stringify(n)]);
+  if (memoSinCuidado.k !== k) { memoSinCuidado.k = k; memoSinCuidado.v = racionesSinCuidado(menu, ctx); }
+  return memoSinCuidado.v;
+}
 export function miPublicacion(S, semana = semanaISO(), op = {}) {
   if (!menuJuntosPosible(S) || menuJuntosApagado()) return undefined;
   const d = misDatos(S, op);
   if (!d) return null;
   const m = mioDe(semana);
   const menu = S.nutricion.menu;
-  // C-NUT-JUNTOS-11: con el riñón o la relación difícil con la comida, la ración base de cada plato común (no se
-  // publica nada de lo que come, y el documento tiene la misma forma que el de cualquiera).
+  // C-NUT-JUNTOS-11: con el riñón o la relación difícil con la comida, las raciones de una persona sin ese cuidado
+  // con los mismos platos y su mismo perfil (nunca nada calculado con el cuidado).
   const n = S.nutricion;
-  const r = menu && menu.semana === semana ? racionesDe(menu, { neutro: n.renal === true || n.tca === true }) : null;
+  const r = !menu || menu.semana !== semana ? null : n.renal === true || n.tca === true ? racionesSinCuidadoDe(S, menu) : racionesDe(menu);
   return publicacion({ semana, ids: d.ids, ad: d.ad, gu: d.gu, vuelta: m.vuelta || 0, no: m.no || [], h: servido(S, semana), ia: m.ia || null, r });
 }
 

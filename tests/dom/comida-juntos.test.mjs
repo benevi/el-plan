@@ -58,6 +58,7 @@ const JM = await import(modulo('js/areas/entrenador/juntos.js'));
 const NJ = await import(modulo('js/areas/nutricion/juntos.js'));
 const C = await import(modulo('js/areas/nutricion/comun.js'));
 const M = await import(modulo('js/areas/nutricion/motor.js'));
+const E = await import(modulo('js/areas/nutricion/energia.js'));
 const R = await import(modulo('js/areas/nutricion/recetario.js'));
 const IA = await import(modulo('js/areas/nutricion/ia.js'));
 const NI = await import(modulo('js/areas/nutricion/indice.js'));
@@ -193,16 +194,18 @@ test('C-NUT-JUNTOS-11: la lista de la compra de la comida y la cena comunes, par
   await a.ir('hoy'); await a.ir('comida/compra'); await a.tic();
   assert.match($('.compra-juntos').textContent, /van para los dos/);
   assert.equal(cantidades(), soloMias);
-  // A1/M1: con relación difícil con la comida, lo publicado es la ración base de cada plato común (con la huella y
-  // los mismos huecos que cualquiera): no dice nada de lo que come.
+  // A1/M1: con relación difícil con la comida, lo publicado es lo que racionaría alguien sin ese cuidado con los mismos
+  // platos (con la huella y los mismos huecos que cualquiera): no dice nada de lo que come.
   a.estado.cambiar(X => { X.nutricion.tca = true; }, 'nutricion');
   await esperar(() => menu() && menu().juntos, { max: 8000, que: 'el menú común con TCA' });
   await JM.sincronizar();
   const mio = (await loMio()).menu;
   const leido = C.leerRaciones(mio.r);
   assert.equal(leido.h, menu().juntos.h);
-  assert.deepEqual(leido, C.leerRaciones(C.escribirRaciones(C.racionesDe(menu(), { neutro: true }))));
-  assert.ok(leido.platos.length > 0 && leido.platos.every(x => x.f === Math.round(M.acotarPlato(x.r, x.c, 1) * 10) / 10));
+  const est = S(), n = { ...est.nutricion, tca: false, renal: false, menu: null };
+  const ctx = { objetivo: E.objetivosDiarios(E.datosNutricion({ ...est, nutricion: n })), nutricion: n, semana: menu().semana, semilla: 0, anteriores: [] };
+  assert.deepEqual(leido, C.leerRaciones(C.escribirRaciones(C.racionesSinCuidado(menu(), ctx))));
+  assert.ok(leido.platos.length > 0 && !leido.platos.every(x => x.f === Math.round(M.acotarPlato(x.r, x.c, 1) * 10) / 10), 'no todo a la ración base');
   a.estado.cambiar(X => { delete X.nutricion.tca; }, 'nutricion');
   await esperar(() => menu() && menu().juntos, { max: 8000, que: 'el menú común otra vez' });
   api.reiniciar();
