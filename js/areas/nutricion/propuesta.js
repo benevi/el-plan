@@ -17,7 +17,7 @@
 //   que no debe (suplementos, ayunos, salud, cifras, peso o cuerpo, enlaces, órdenes). Con TCA, ningún texto de la
 //   IA: ni notas ni resumen (C-NUT-IA-5).
 
-import { candidatas, restringir, prefsDeCtx, montarSemana, racionarSemana, resumenSemana, resumenDia, dentro, desvio, limitesDuros, estacion, clase, FRECUENCIA, PROCESADA_HIPERTENSION } from './motor.js';
+import { candidatas, restringir, prefsDeCtx, montarSemana, racionarSemana, resumenSemana, resumenDia, dentro, desvio, limitesDuros, tolerancia, fueraDe, estacion, clase, FRECUENCIA, PROCESADA_HIPERTENSION } from './motor.js';
 import { TIPO_COMIDA, REPARTO } from './energia.js';
 
 export const COMIDAS_IA = ['desayuno', 'mediamanana', 'comida', 'merienda', 'cena'];
@@ -147,11 +147,12 @@ export function menuConPropuesta(ctx, propuesta, { sinCifras = false, fijos = nu
   const vecesReglas = new Map();
   for (const id of reglas.dias.flatMap(dd => Object.values(dd).flatMap(cm => cm.platos.map(x => x.r)))) vecesReglas.set(id, (vecesReglas.get(id) || 0) + 1);
   const tope = Math.max(1, ...vecesReglas.values());
-  // Y en desayunos, medias mañanas y meriendas, si hay menos platos que huecos de ese tipo.
+  // Y en desayunos, medias mañanas y meriendas, si hay menos platos que huecos de ese tipo. Los que llevan huevo no
+  // cuentan: con un huevo al día y cuatro a la semana (C-NUT-FREC-1), el motor no siempre puede usarlos.
   const topeDe = c => {
     if (PRINCIPAL(c)) return tope;
     const t = TIPO_COMIDA[c], n = comidas.filter(cc => TIPO_COMIDA[cc] === t).length * 7;
-    return Math.max(tope, Math.ceil(n / Math.max(1, cand[t].filter(x => x.rec.pl === 'unico').length)));
+    return Math.max(tope, Math.ceil(n / Math.max(1, cand[t].filter(x => x.rec.pl === 'unico' && !x.huevo).length)));
   };
   // Lo mismo con comida y cena de la misma clase o familia (p. ej. vegana sin soja: todo es legumbre o seitán): si
   // el menú de reglas no puede evitarlo, tampoco se le exige a la IA.
@@ -201,15 +202,23 @@ export function menuConPropuesta(ctx, propuesta, { sinCifras = false, fijos = nu
   // 1) Hueco a hueco: lo de la IA si vale; si no, el del menú de reglas; si tampoco, el primer candidato que valga.
   let cambiados = 0;
   const orden = fijos ? [...comidas.filter(esFijo), ...comidas.filter(c => !esFijo(c))] : comidas;
+  // Lo que la IA pide en los huecos que faltan: el plato que sustituye a uno que no vale no debe gastar el tope de
+  // repeticiones de un plato que la IA usa más adelante (si no, uno que no vale tumba otros que sí).
+  const porVenir = new Map();
+  for (let d = 0; d < 7; d++) for (const c of orden) for (const id of (Array.isArray(prop.dias[d].huecos[c]) ? prop.dias[d].huecos[c] : [])) porVenir.set(id, (porVenir.get(id) || 0) + 1);
+  const noRoba = (c, ids) => ids.every(id => !porVenir.get(id) || (usadas.get(id) || 0) + porVenir.get(id) < topeDe(c));
   for (let d = 0; d < 7; d++) {
     for (const c of orden) {
       const pedido = prop.dias[d].huecos[c];
+      if (Array.isArray(pedido)) for (const id of pedido) porVenir.set(id, (porVenir.get(id) || 0) - 1);
       const ia = opcion(d, c, pedido);
       if (ia) { poner(d, c, ia, esFijo(c) ? 'fijo' : 'ia'); continue; }
       if (esFijo(c)) return deReglas('los platos comunes no valían');
       if (!fijos || (pedido && pedido.length)) cambiados++;
       const deR = reglas.dias[d][c].platos.map(x => x.r);
-      const otro = opcion(d, c, deR) || opciones(c).map(ids => opcion(d, c, ids)).find(Boolean)
+      let sinRobar = null;
+      for (const ids of [deR, ...opciones(c)]) { const x = opcion(d, c, ids); if (x && noRoba(c, x)) { sinRobar = x; break; } }
+      const otro = sinRobar || opcion(d, c, deR) || opciones(c).map(ids => opcion(d, c, ids)).find(Boolean)
         || opcion(d, c, deR, { sinTope: true }) || opciones(c).map(ids => opcion(d, c, ids, { sinTope: true })).find(Boolean);
       if (!otro) return deReglas('la IA no propuso platos que valieran');
       poner(d, c, otro, 'app');
@@ -291,7 +300,11 @@ export function menuConPropuesta(ctx, propuesta, { sinCifras = false, fijos = nu
   let menu;
   try { menu = racionarSemana(ctx, platos); } catch (e) { return deReglas('la IA no propuso platos que valieran'); }
   const fuera = m => m.dias.filter(dd => !dentro(resumenDia(dd, p), ctx.objetivo)).length;
-  if (fuera(menu) > fuera(reglas)) return deReglas('con los platos de la IA no cuadraban las raciones');
+  // Más días fuera que las reglas, y además más lejos en total: con un objetivo que ni las reglas alcanzan (vegana sin
+  // soja con mucha proteína), un día justo en el borde no decide.
+  const tol = tolerancia(ctx.objetivo);
+  const lejos = m => m.dias.reduce((s, dd) => { const v = desvio(resumenDia(dd, p), ctx.objetivo); return s + fueraDe(v.k, tol.k) + fueraDe(v.p, tol.p); }, 0);
+  if (fuera(menu) > fuera(reglas) && lejos(menu) > lejos(reglas) * 1.1 + 1e-6) return deReglas('con los platos de la IA no cuadraban las raciones');
   // Y nunca más días que las reglas por debajo del suelo de seguridad o por encima del techo (C-NUT-SEG-8).
   const duros = limitesDuros(ctx.objetivo);
   const rotos = m => m.dias.filter(dd => { const v = desvio(resumenDia(dd, p), ctx.objetivo); return v.k < duros.sueloK - 0.005 || v.p > duros.techoP + 0.005; }).length;

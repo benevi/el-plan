@@ -144,3 +144,21 @@
 /* Menú para los dos (C-NUT-JUNTOS-6): la línea discreta y la marca de la comida y la cena comunes. */
 .comida-juntos { margin: var(--e-1) 0 var(--e-3); }
 .comida-comun { margin-left: var(--e-2); padding: 0 var(--e-2); border-radius: 999px; background: var(--acento-tinte); color: var(--acento); font-size: var(--t-secundario); font-weight: var(--f-peso-medio); white-space: nowrap; vertical-align: 1px; }
+
+/* Lo de casa (C-NUT-COMPRA-3): al final y plegado, sin competir con lo que hay que comprar. */
+.compra-casa { background: transparent; box-shadow: none; border: 1px solid var(--borde-fino); }
+.compra-casa h2 { color: var(--texto-2); }
+.compra-casa .ayuda { margin: var(--e-1) 0 0; }
+.compra-casa-mas summary { display: flex; align-items: center; justify-content: space-between; gap: var(--e-3); min-height: var(--toque-min); cursor: pointer; list-style: none; color: var(--texto-2); }
+.compra-casa-mas summary::-webkit-details-marker { display: none; }
+.compra-casa-mas summary::after { content: ''; width: 8px; height: 8px; border-right: 2px solid var(--texto-2); border-bottom: 2px solid var(--texto-2); transform: rotate(45deg); margin: 0 var(--e-1) var(--e-1) 0; flex: none; }
+.compra-casa-mas[open] summary::after { transform: rotate(-135deg); margin-bottom: 0; }
+.compra-juntos { margin: var(--e-2) 0 0; color: var(--texto-2); font-size: var(--t-secundario); }
+
+/* Resumen del día: energía y proteína a la vista; el resto, plegado (una línea discreta). */
+.comida-mas { margin-top: var(--e-3); font-size: var(--t-secundario); color: var(--texto-2); }
+.comida-mas summary { display: flex; align-items: center; min-height: var(--toque-min); cursor: pointer; list-style: none; gap: var(--e-2); }
+.comida-mas summary::-webkit-details-marker { display: none; }
+.comida-mas summary::after { content: ''; width: 7px; height: 7px; border-right: 2px solid var(--texto-2); border-bottom: 2px solid var(--texto-2); transform: rotate(45deg); margin-bottom: 3px; }
+.comida-mas[open] summary::after { transform: rotate(-135deg); margin-bottom: -3px; }
+.comida-resumen .comida-mas .meta { margin-top: 0; }

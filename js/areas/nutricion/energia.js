@@ -45,7 +45,8 @@ export const REPARTO = {
   4: { desayuno: 0.25, comida: 0.35, merienda: 0.15, cena: 0.25 },
   5: { desayuno: 0.20, mediamanana: 0.10, comida: 0.35, merienda: 0.10, cena: 0.25 },
 };
-export const NOMBRE_COMIDA = { desayuno: 'Desayuno', mediamanana: 'Media mañana', comida: 'Comida', merienda: 'Merienda', cena: 'Cena' };
+// La comida principal, «Comida del mediodía»: «Comida» a secas se confundía con el nombre de la pestaña (las claves no cambian).
+export const NOMBRE_COMIDA = { desayuno: 'Desayuno', mediamanana: 'Media mañana', comida: 'Comida del mediodía', merienda: 'Merienda', cena: 'Cena' };
 // La media mañana usa las recetas de merienda.
 export const TIPO_COMIDA = { desayuno: 'desayuno', mediamanana: 'merienda', comida: 'comida', merienda: 'merienda', cena: 'cena' };
 

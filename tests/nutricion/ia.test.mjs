@@ -94,7 +94,8 @@ test('C-NUT-IA-3: un alérgeno colado (pescado con alergia al pescado, jamón en
   const conPescado = M.montarSemana({ ...sinAler, semilla: 3 }); // menú omnívoro con pescado
   const conAler = ctxDe({ nutricion: { alergias: ['pescado'] } });
   const r = P.menuConPropuesta(conAler, propuestaDe(conPescado));
-  assert.ok(r.cambiados >= 3, 'los huecos con pescado se cambian');
+  // Los huecos con pescado se cambian (o, si son más de un tercio, se queda el menú de reglas entero).
+  assert.ok(r.cambiados >= 3 || (r.fuente === 'reglas' && /muchos platos/.test(r.motivo)), 'los huecos con pescado se cambian');
   const { p } = cumpleReglas(r.menu, conAler);
   for (const id of idsDe(r.menu)) {
     const ad = R.adaptarReceta(R.receta(id), p);
