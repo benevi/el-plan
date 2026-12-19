@@ -224,6 +224,14 @@ test('C-NUT-JUNTOS-11: con el riñón o la relación difícil con la comida, lo 
       const otras = structuredClone(menu);
       for (const d of otras.dias) for (const cm of Object.values(d)) for (const x of cm.platos) x.f = 0.3;
       assert.deepEqual(C.racionesSinCuidado(otras, ctxDe(gemelo)), pub);
+      // Si no se puede racionar así (sin contexto, o uno que falla), la misma forma de siempre, con su huella y sus
+      // huecos: nunca un `r` vacío que solo publicaría quien tiene el cuidado.
+      for (const malo of [null, { ...ctxDe(gemelo), objetivo: { ok: false } }]) {
+        const sinCtx = C.racionesSinCuidado(menu, malo);
+        assert.equal(sinCtx.h, normal.h);
+        assert.deepEqual(sinCtx.platos.map(({ d, c, i, r: id }) => [d, c, i, id]), normal.platos.map(({ d, c, i, r: id }) => [d, c, i, id]));
+        assert.ok(C.leerRaciones(C.escribirRaciones(sinCtx)), 'se lee como cualquier otra');
+      }
       con.push(huecosBase(pub)); sin.push(huecosBase(C.racionesDe(mg)));
     }
     // Ni todo a la ración base ni una proporción de huecos base distinta de la de quien no tiene ese cuidado.

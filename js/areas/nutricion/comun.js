@@ -272,13 +272,17 @@ export function racionesDe(menu) {
 // Con el riñón o la relación difícil con la comida (C-NUT-JUNTOS-11) no se publica nada calculado con ese cuidado:
 // los factores salen de racionar los mismos platos como lo haría una persona sin él (`ctxBase`: su objetivo y sus
 // preferencias sin el riñón ni la relación difícil con la comida). Así lo publicado se reparte como el de cualquiera
-// y la lista de la pareja es una aproximación razonable. null si no se puede (y entonces no se publica nada).
+// y la lista de la pareja es una aproximación razonable. Si no se puede racionar así (o falta `ctxBase`), cada plato
+// va en el centro de su margen normal (rangoPlato sin cuidados, redondeado a 0,05): la misma forma que la de
+// cualquiera (huella y huecos), sin nada del cuidado, y nunca una forma que solo tendría quien lo tiene.
+const centroPlato = (id, c) => { const [lo, hi] = rangoPlato(id, c); return Math.round((lo + hi) / 2 * 20) / 20; };
 export function racionesSinCuidado(menu, ctxBase) {
-  if (!menu || !menu.juntos || !Array.isArray(menu.dias) || !ctxBase) return null;
+  if (!menu || !menu.juntos || !Array.isArray(menu.dias)) return null;
   const ids = menu.dias.map(dd => Object.fromEntries(Object.entries(dd).map(([c, cm]) => [c, cm.platos.map(x => x.r)])));
-  let otro;
-  try { otro = racionarSemana(ctxBase, ids); } catch { return null; }
-  const dias = menu.dias.map((dd, d) => Object.fromEntries(Object.entries(dd).map(([c, cm]) => [c, { ...cm, platos: cm.platos.map((x, i) => ({ ...x, f: otro.dias[d][c].platos[i].f })) }])));
+  let otro = null;
+  try { if (ctxBase) otro = racionarSemana(ctxBase, ids); } catch { otro = null; }
+  const f = (d, c, i, x) => (otro ? otro.dias[d][c].platos[i].f : centroPlato(x.r, c));
+  const dias = menu.dias.map((dd, d) => Object.fromEntries(Object.entries(dd).map(([c, cm]) => [c, { ...cm, platos: cm.platos.map((x, i) => ({ ...x, f: f(d, c, i, x) })) }])));
   return racionesDe({ ...menu, dias });
 }
 // Las raciones de la pareja que valen para la lista de este menú: las de su mismo menú común (misma huella) y solo en

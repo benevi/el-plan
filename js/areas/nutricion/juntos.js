@@ -88,8 +88,7 @@ const memoSinCuidado = { k: null, v: null };
 function racionesSinCuidadoDe(S, menu) {
   const n = { ...S.nutricion, renal: false, tca: false, menu: null };
   const objetivo = objetivosDiarios(datosNutricion({ ...S, nutricion: n }));
-  if (!objetivo.ok) return null;
-  const ctx = { objetivo, nutricion: n, semana: menu.semana, semilla: 0, anteriores: [] };
+  const ctx = objetivo.ok ? { objetivo, nutricion: n, semana: menu.semana, semilla: 0, anteriores: [] } : null;
   const k = huella([JSON.stringify(menu.dias.map(dd => Object.values(dd).map(cm => cm.platos.map(x => x.r)))), menu.juntos && menu.juntos.h, JSON.stringify(objetivo), JSON.stringify(n)]);
   if (memoSinCuidado.k !== k) { memoSinCuidado.k = k; memoSinCuidado.v = racionesSinCuidado(menu, ctx); }
   return memoSinCuidado.v;
