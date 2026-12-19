@@ -22,7 +22,7 @@
 //   receta cambia según la marca: se marcan sus alérgenos posibles y la pantalla pide mirar la etiqueta, C-NUT-ALER-4),
 //   udn (nombre de la unidad de compra). `fam` agrupa también las variantes de un mismo alimento (pasta, pasta integral
 //   y sin gluten; leches; yogures…): «No lo quiero» quita todas (C-NUT-VAR-5). casa (C-NUT-COMPRA-3): 1, lo que
-//   seguro que hay en casa (aceite, harina, miel, pan rallado); 2, lo de despensa que dura (arroz, pasta, avena,
+//   seguro que hay en casa (harina, miel, pan rallado); 2, lo de despensa que dura (aceite, arroz, pasta, avena,
 //   legumbres secas, tomate triturado, cacao) y va a «Seguro que lo tienes en casa» si la semana usa poco.
 
 import { ALERGENOS } from './constantes.js';
@@ -192,7 +192,7 @@ const FILAS = [
   ['semillas-sesamo', 'Semillas de sésamo', 580, 17.7, 11.7, 49.7, 11.8, DE, 'paq:100', { gr: 'fruto-seco', al: ['sesamo'] }],
   ['tahini', 'Tahini (crema de sésamo)', 600, 17, 12, 54, 9, DE, 'paq:250', { gr: 'fruto-seco', al: ['sesamo'], udn: 'tarro' }],
   // ── Aceite, conservas y salsas ──
-  ['aceite-oliva', 'Aceite de oliva virgen extra', 899, 0, 0, 99.9, 0, DE, 'ml:1000', { gr: 'grasa', udn: 'botella', casa: 1 }],
+  ['aceite-oliva', 'Aceite de oliva virgen extra', 899, 0, 0, 99.9, 0, DE, 'ml:1000', { gr: 'grasa', udn: 'botella', casa: 2 }],
   ['aceitunas', 'Aceitunas', 147, 1, 0.5, 15, 3, DE, 'paq:200', { gr: 'grasa', udn: 'bote' }],
   ['tomate-triturado', 'Tomate triturado (bote)', 33, 1.6, 5, 0.3, 1.9, DE, 'paq:400', { ...verdura, udn: 'bote', casa: 2 }],
   ['piquillo', 'Pimientos del piquillo (lata)', 26, 1, 4, 0.3, 1.7, DE, 'paq:150', { ...verdura, udn: 'lata' }],

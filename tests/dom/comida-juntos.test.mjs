@@ -159,13 +159,14 @@ test('emparejados: la comida y la cena, las mismas que calcula el otro móvil, c
 });
 
 test('C-NUT-JUNTOS-11: la lista de la compra de la comida y la cena comunes, para los dos', async () => {
+  api.reiniciar(); // muchas sincronizaciones seguidas: sin el límite de ritmo de la función (no es lo que se prueba)
   for (let k = 0; k < 3 && $('.hoja'); k++) { a.clic('[data-cerrar-hoja]'); await a.tic(); }
   const cantidades = () => $$('.compra-sec li').map(x => x.textContent.replace(/\s+/g, ' ').trim()).join('|');
   // La pareja aún no publica sus raciones (una versión anterior): solo las propias, y se dice.
   await escribeLaPareja({ h: menu().juntos.h });
   await JM.sincronizar();
   await a.ir('hoy'); await a.ir('comida/compra'); await a.tic();
-  assert.match($('.compra-juntos').textContent, /La comida y la cena comunes son para los dos, pero aún no tengo las raciones de tu pareja: la lista lleva solo las tuyas/);
+  assert.match($('.compra-juntos').textContent, /Los platos de la comida y la cena comunes son para los dos, pero aún no tengo las raciones de tu pareja: la lista lleva solo las tuyas/);
   const soloMias = cantidades();
   // Las publica: la lista las suma y lo dice.
   const suyas = C.racionesDe(menu());
@@ -173,7 +174,7 @@ test('C-NUT-JUNTOS-11: la lista de la compra de la comida y la cena comunes, par
   await escribeLaPareja({ h: menu().juntos.h, r: suyas });
   await JM.sincronizar();
   await a.ir('hoy'); await a.ir('comida/compra'); await a.tic();
-  assert.match($('.compra-juntos').textContent, /La comida y la cena comunes van para los dos: la lista suma tus raciones y las de tu pareja/);
+  assert.match($('.compra-juntos').textContent, /Los platos de la comida y la cena comunes van para los dos: la lista suma tus raciones y las de tu pareja\. Lo demás es solo tuyo/);
   assert.notEqual(cantidades(), soloMias, 'la lista cambia con las raciones de la pareja');
   // Unas raciones que no se entienden (un factor fuera de rango): otra vez solo las propias.
   const malas = C.escribirRaciones(suyas);
@@ -185,6 +186,26 @@ test('C-NUT-JUNTOS-11: la lista de la compra de la comida y la cena comunes, par
   await a.ir('hoy'); await a.ir('comida/compra'); await a.tic();
   assert.match($('.compra-juntos').textContent, /aún no tengo las raciones de tu pareja/);
   assert.equal(cantidades(), soloMias);
+  // B1: la pareja publica sus raciones pero ninguno de sus huecos es común aquí (los cambió todos a mano): sí las
+  // tengo, no hay nada que sumar; no se dice que falten.
+  await escribeLaPareja({ h: menu().juntos.h, r: { h: menu().juntos.h, platos: [] } });
+  await JM.sincronizar();
+  await a.ir('hoy'); await a.ir('comida/compra'); await a.tic();
+  assert.match($('.compra-juntos').textContent, /van para los dos/);
+  assert.equal(cantidades(), soloMias);
+  // A1/M1: con relación difícil con la comida, lo publicado es la ración base de cada plato común (con la huella y
+  // los mismos huecos que cualquiera): no dice nada de lo que come.
+  a.estado.cambiar(X => { X.nutricion.tca = true; }, 'nutricion');
+  await esperar(() => menu() && menu().juntos, { max: 8000, que: 'el menú común con TCA' });
+  await JM.sincronizar();
+  const mio = (await loMio()).menu;
+  const leido = C.leerRaciones(mio.r);
+  assert.equal(leido.h, menu().juntos.h);
+  assert.deepEqual(leido, C.leerRaciones(C.escribirRaciones(C.racionesDe(menu(), { neutro: true }))));
+  assert.ok(leido.platos.length > 0 && leido.platos.every(x => x.f === Math.round(M.acotarPlato(x.r, x.c, 1) * 10) / 10));
+  a.estado.cambiar(X => { delete X.nutricion.tca; }, 'nutricion');
+  await esperar(() => menu() && menu().juntos, { max: 8000, que: 'el menú común otra vez' });
+  api.reiniciar();
   await a.ir('comida');
 });
 

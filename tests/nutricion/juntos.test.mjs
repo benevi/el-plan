@@ -177,6 +177,37 @@ test('C-NUT-JUNTOS-11: la lista de la compra suma las raciones de la pareja en l
   assert.ok(sinEse.every(x => !(x.d === 2 && x.c === 'cena')));
 });
 
+test('C-NUT-JUNTOS-11: lo publicado no delata el riñón ni la relación difícil con la comida', () => {
+  const A = PERFILES.hombre, B = PERFILES.mujer;
+  const r = resolver(A, B);
+  const ma = menuDe(A, r).menu;
+  // Platos más pequeños o más grandes de lo normal (como con el riñón, 0,3, o con un suelo de energía): se publican
+  // dentro del margen normal de cada plato, nunca por debajo de 0,4.
+  const raro = structuredClone(ma);
+  raro.dias.forEach((d, k) => { for (const c of ['comida', 'cena']) for (const x of d[c].platos) x.f = k % 2 ? 0.3 : 1.8; });
+  const pub = C.racionesDe(raro);
+  for (const x of pub.platos) {
+    const [, hi] = M.rangoPlato(x.r, x.c);
+    assert.ok(x.f >= 0.4 && x.f <= hi + 1e-9, `${x.r} ×${x.f}`);
+  }
+  const leido = C.leerRaciones(C.escribirRaciones(pub));
+  assert.ok(leido.platos.every(x => x.f >= 0.4), 'ningún factor publicado por debajo de 0,4');
+  // Y un 0,3 que llegue de fuera no se acepta (solo existiría con el riñón).
+  const tres = C.escribirRaciones(pub);
+  const k = tres.f.search(/[0-9a-z]{6}/);
+  assert.equal(C.leerRaciones({ ...tres, f: tres.f.slice(0, k + 5) + '3' + tres.f.slice(k + 6) }), null);
+  // Con riñón o relación difícil con la comida (neutro): la ración base de cada plato común, con la misma huella y
+  // los mismos huecos que cualquiera; la forma no se distingue de la de alguien con raciones normales.
+  const neutro = C.racionesDe(raro, { neutro: true }), normal = C.racionesDe(ma);
+  assert.equal(neutro.h, normal.h);
+  assert.deepEqual(neutro.platos.map(({ d, c, i, r: id }) => [d, c, i, id]), normal.platos.map(({ d, c, i, r: id }) => [d, c, i, id]));
+  for (const x of neutro.platos) assert.equal(x.f, M.acotarPlato(x.r, x.c, 1));
+  const en = C.escribirRaciones(neutro), en2 = C.escribirRaciones(normal);
+  assert.equal(en.h, en2.h);
+  assert.equal(en.f.length, en2.f.length);
+  assert.equal(en.f.replace(/[0-9a-z]/g, 'x'), en2.f.replace(/[0-9a-z]/g, 'x'), 'los mismos huecos llenos');
+});
+
 test('C-NUT-JUNTOS-11: sin las raciones de la pareja, o si no se entienden, la lista lleva solo las propias', () => {
   const A = PERFILES.hombre, B = PERFILES.mujer;
   const r = resolver(A, B);

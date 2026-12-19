@@ -21,7 +21,7 @@
 
 import { RECETAS } from '../../datos/recetas.js';
 import { ALIMENTOS, SUSTITUTOS } from '../../datos/alimentos.js';
-import { candidatas, restringir, preferencias, montarSemana, clase, FRECUENCIA, PROCESADA_HIPERTENSION, prefsDeCtx, resumenDia, desvio, limitesDuros } from './motor.js';
+import { candidatas, restringir, preferencias, montarSemana, rangoPlato, acotarPlato, clase, FRECUENCIA, PROCESADA_HIPERTENSION, prefsDeCtx, resumenDia, desvio, limitesDuros } from './motor.js';
 import { adaptar, vale } from './recetario.js';
 import { menuConPropuesta } from './propuesta.js';
 import { huella } from '../../reglas/juntos.js';
@@ -221,7 +221,8 @@ export const VERSION_RACIONES = 1;
 export const HUECOS_RACIONES = 7 * PRINCIPALES.length * 2;
 const LARGO_HUECO = LARGO_COD + 1;
 const VACIO = '-'.repeat(LARGO_HUECO);
-export const RACION_MIN = 0.3, RACION_MAX = 1.8;
+// El mínimo es el de cualquiera (FACTOR_MIN): el 0,3 del riñón nunca se publica (delataría el riñón).
+export const RACION_MIN = 0.4, RACION_MAX = 1.8;
 const hueco = (d, c, i) => (d * PRINCIPALES.length + PRINCIPALES.indexOf(c)) * 2 + i;
 // r: { h, platos: [{ d, c, i, r (id de receta), f }] } | null → la forma publicada (siempre del mismo largo).
 export function escribirRaciones(r) {
@@ -255,12 +256,20 @@ export function leerRaciones(x) {
   return { h, platos };
 }
 // Las raciones de los platos comunes que sirve este móvil (lo que publica): solo los huecos que siguen siendo comunes.
-export function racionesDe(menu) {
+// Cada factor, dentro del margen normal del plato (rangoPlato sin cuidados, y nunca por debajo de 0,4): un plato más
+// pequeño o más grande de lo normal (el riñón, un suelo de energía) no se distingue. Con `neutro` (el riñón, la relación
+// difícil con la comida) cada plato común va con su ración base (1, o lo más cerca dentro de su margen): la misma forma
+// que la de cualquiera, sin decir nada de lo que come.
+export function racionesDe(menu, { neutro = false } = {}) {
   if (!menu || !menu.juntos || !Array.isArray(menu.dias)) return null;
   const platos = [];
   menu.dias.forEach((dd, d) => PRINCIPALES.forEach(c => {
     if (!esComun(menu, d, c)) return;
-    dd[c].platos.slice(0, 2).forEach((x, i) => platos.push({ d, c, i, r: x.r, f: x.f }));
+    dd[c].platos.slice(0, 2).forEach((x, i) => {
+      const [, hi] = rangoPlato(x.r, c);
+      const f = neutro ? acotarPlato(x.r, c, 1) : Math.min(hi, Math.max(RACION_MIN, +x.f || 1));
+      platos.push({ d, c, i, r: x.r, f: Math.max(RACION_MIN, f) });
+    });
   }));
   return { h: menu.juntos.h, platos };
 }

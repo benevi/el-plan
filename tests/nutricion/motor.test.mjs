@@ -312,7 +312,9 @@ test('C-NUT-COMPRA: lista de la compra sumada, por secciones y en unidades de co
   assert.ok(!items.some(it => ALIMENTOS[it.id].al.includes('gluten')), 'la lista sigue los cambios de ingrediente');
   assert.equal(lista.secciones.at(-1).id, 'basicos', 'lo de casa, al final');
   assert.equal(lista.secciones.at(-1).casa, true);
-  assert.ok(items.some(it => it.id === 'aceite-oliva' && it.sec === 'basicos'), 'el aceite, en lo de casa');
+  // El aceite (B4): en lo de casa solo si la semana gasta menos del 40 % de la botella; si no, a comprar.
+  const aceite = items.find(it => it.id === 'aceite-oliva');
+  if (aceite) assert.equal(aceite.sec, aceite.gramos < M.USO_CASA * ALIMENTOS['aceite-oliva'].compra.tam ? 'basicos' : 'despensa');
   const orden = lista.secciones.map(s => s.id);
   assert.deepEqual(orden, Object.keys(SECCIONES).filter(k => orden.includes(k)), 'en el orden de la tienda');
   // Solo unos días: menos cosas.

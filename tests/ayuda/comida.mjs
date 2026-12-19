@@ -255,11 +255,23 @@ export async function recorridoComida(modo) {
     assert.equal($$('[data-cambio="comida.tachar"]').length, l.secciones.reduce((s, x) => s + x.items.length, 0));
     // Lo de casa (aceite, sal…), al final, plegado y fuera de la cuenta (C-NUT-COMPRA-3).
     assert.equal(l.secciones.at(-1).casa, true);
-    assert.equal($('details.compra-casa h2').textContent, 'Seguro que lo tienes en casa');
-    assert.equal($('details.compra-casa').open, false);
-    assert.ok($('details.compra-casa [data-id="aceite-oliva"]'));
+    // El encabezado, fuera del <summary> (B5); lo plegado son las cosas.
+    assert.equal($('.compra-casa > h2').textContent, 'Seguro que lo tienes en casa');
+    assert.equal($('.compra-casa summary h2'), null);
+    assert.equal($('.compra-casa details').open, false);
+    const casa = l.secciones.at(-1).items;
+    assert.match($('.compra-casa summary').textContent, new RegExp(`Ver las ${casa.length} cosas`));
+    assert.ok($(`.compra-casa details [data-id="${casa[0].id}"]`));
+    // Si solo se tacha algo de casa, la cuenta no cambia pero se puede desmarcar (B3).
+    const deCasa = $(`.compra-casa [data-cambio="comida.tachar"][data-id="${casa[0].id}"]`);
+    deCasa.checked = true; deCasa.dispatchEvent(new w.Event('change', { bubbles: true }));
+    await a.tic();
     const total = l.secciones.filter(x => !x.casa).reduce((s, x) => s + x.items.length, 0);
     assert.match($('#compra-cuenta').textContent, new RegExp(`0 de ${total} tachados`));
+    assert.equal($('[data-act="comida.desmarcar"]').hidden, false, 'se puede desmarcar lo de casa');
+    a.clic('[data-act="comida.desmarcar"]'); await a.tic();
+    assert.equal(nut().compra, undefined);
+    assert.equal($('[data-act="comida.desmarcar"]').hidden, true);
     const it = l.secciones[0].items[0];
     assert.ok($(`[data-cambio="comida.tachar"][data-id="${it.id}"]`).closest('li').textContent.includes(it.texto.slice(it.nombre.length + 2)));
     sinIA('compra');

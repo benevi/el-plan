@@ -87,8 +87,10 @@ export function miPublicacion(S, semana = semanaISO(), op = {}) {
   if (!d) return null;
   const m = mioDe(semana);
   const menu = S.nutricion.menu;
-  // C-NUT-JUNTOS-11: con relación difícil con la comida no se publica ninguna cifra, tampoco el tamaño de las raciones.
-  const r = menu && menu.semana === semana && S.nutricion.tca !== true ? racionesDe(menu) : null;
+  // C-NUT-JUNTOS-11: con el riñón o la relación difícil con la comida, la ración base de cada plato común (no se
+  // publica nada de lo que come, y el documento tiene la misma forma que el de cualquiera).
+  const n = S.nutricion;
+  const r = menu && menu.semana === semana ? racionesDe(menu, { neutro: n.renal === true || n.tca === true }) : null;
   return publicacion({ semana, ids: d.ids, ad: d.ad, gu: d.gu, vuelta: m.vuelta || 0, no: m.no || [], h: servido(S, semana), ia: m.ia || null, r });
 }
 

@@ -611,11 +611,12 @@ function datosCompra(S, c) {
   const desde = compraDesdeHoy && m.semana === semanaActual() ? indiceHoy() : 0;
   const dias = [0, 1, 2, 3, 4, 5, 6].filter(i => i >= desde);
   // La comida y la cena comunes, para los dos (C-NUT-JUNTOS-11): con las raciones de la pareja si las ha publicado.
+  // Solo los platos: el pan, la guarnición o el postre de cada uno no se publican.
   const rp = racionesDeLaPareja(S, m);
-  const pareja = rp && rp.platos && rp.platos.length ? rp.platos : null;
+  const pareja = rp && Array.isArray(rp.platos) ? rp.platos : null;
   const juntos = !rp ? null : pareja
-    ? { texto: 'La comida y la cena comunes van para los dos: la lista suma tus raciones y las de tu pareja.' }
-    : { texto: 'La comida y la cena comunes son para los dos, pero aún no tengo las raciones de tu pareja: la lista lleva solo las tuyas.' };
+    ? { texto: 'Los platos de la comida y la cena comunes van para los dos: la lista suma tus raciones y las de tu pareja. Lo demás es solo tuyo.' }
+    : { texto: 'Los platos de la comida y la cena comunes son para los dos, pero aún no tengo las raciones de tu pareja: la lista lleva solo las tuyas.' };
   return { ...listaCompra(m, S, { dias, pareja }), desde, ...(juntos ? { juntos } : {}) };
 }
 function vistaCompra(S, c) {
@@ -626,6 +627,8 @@ function vistaCompra(S, c) {
   const comprar = l.secciones.filter(x => !x.casa), casa = l.secciones.find(x => x.casa);
   const total = comprar.reduce((s, x) => s + x.items.length, 0);
   const marcados = comprar.reduce((s, x) => s + x.items.filter(it => hechos.has(it.id)).length, 0);
+  // «Desmarcar todo» también para lo de casa (si solo has tachado algo de ahí).
+  const algo = marcados || (casa && casa.items.some(it => hechos.has(it.id)));
   const share = typeof navigator !== 'undefined' && typeof navigator.share === 'function';
   const fila = it => { const t = textoCompra(it, c.cifras), on = hechos.has(it.id); return `<li class="${on ? 'tachado' : ''}"><label class="compra-item"><input type="checkbox" data-cambio="comida.tachar" data-id="${h(it.id)}"${on ? ' checked' : ''}><span class="crece"><span class="compra-nombre">${h(it.nombre)}</span>${t ? `<span class="compra-cant">${h(t)}</span>` : ''}${it.revisar ? '<span class="compra-revisar">Revisa la etiqueta: según la marca puede llevar alérgenos</span>' : ''}</span></label></li>`; };
   return `<p class="comida-volver"><a class="boton boton--texto" href="#comida">${ICONOS.atras}<span>Menú</span></a></p>
@@ -633,12 +636,13 @@ function vistaCompra(S, c) {
     <p class="comida-semana">${l.desde ? `De hoy al domingo: ${h(rangoSemana(m.semana, l.desde))}` : `Semana ${h(rangoSemana(m.semana))}`}</p>
     ${l.juntos ? `<p class="compra-juntos">${h(l.juntos.texto)}</p>` : ''}
     ${indiceHoy() > 0 && m.semana === semanaActual() ? segmento('Qué días', 'comida.compraDias', [['semana', 'Toda la semana'], ['hoy', 'De hoy al domingo']], compraDesdeHoy ? 'hoy' : 'semana', { ancho: true }) : ''}
-    <div class="compra-cab"><p class="meta" id="compra-cuenta" role="status">${marcados} de ${total} tachados</p><button type="button" class="boton boton--texto" data-act="comida.desmarcar"${marcados ? '' : ' hidden'}>Desmarcar todo</button></div>
+    <div class="compra-cab"><p class="meta" id="compra-cuenta" role="status">${marcados} de ${total} tachados</p><button type="button" class="boton boton--texto" data-act="comida.desmarcar"${algo ? '' : ' hidden'}>Desmarcar todo</button></div>
     ${comprar.map(sec => `<section class="tarjeta compra-sec" aria-labelledby="c-${h(sec.id)}"><h2 id="c-${h(sec.id)}">${h(sec.nombre)}</h2>
       <ul class="compra-lista">${sec.items.map(fila).join('')}</ul></section>`).join('')}
-    ${casa ? `<details class="tarjeta compra-sec compra-casa"><summary><h2 id="c-${h(casa.id)}">${h(casa.nombre)}</h2><span class="compra-casa-n">${casa.items.length} ${casa.items.length === 1 ? 'cosa' : 'cosas'}</span></summary>
+    ${casa ? `<section class="tarjeta compra-sec compra-casa" aria-labelledby="c-${h(casa.id)}"><h2 id="c-${h(casa.id)}">${h(casa.nombre)}</h2>
       <p class="ayuda">Aceite, sal, especias y lo de despensa que la semana apenas gasta. Míralo por si se te ha acabado algo.</p>
-      <ul class="compra-lista">${casa.items.map(fila).join('')}</ul></details>` : ''}
+      <details class="compra-casa-mas"><summary>Ver ${casa.items.length === 1 ? 'la cosa' : `las ${casa.items.length} cosas`}</summary>
+      <ul class="compra-lista">${casa.items.map(fila).join('')}</ul></details></section>` : ''}
     <button type="button" class="boton boton--ancho compra-compartir" data-act="comida.compartir">${ICONOS_COMIDA.compartir}<span>${share ? 'Compartir la lista' : 'Copiar la lista'}</span></button>
     <p class="ayuda">${marcados ? 'Se comparte lo que te falta por tachar.' : 'Se comparte como texto, sin pasar por ningún servidor.'}</p>`;
 }
@@ -985,8 +989,9 @@ acciones({
     const S = estado(), c = contexto(S), l = datosCompra(S, c), hechos = tachados(c.n, c.n.menu.semana);
     const comprar = l.secciones.filter(x => !x.casa);
     const total = comprar.reduce((s, x) => s + x.items.length, 0), marcados = comprar.reduce((s, x) => s + x.items.filter(it => hechos.has(it.id)).length, 0);
+    const algo = l.secciones.some(x => x.items.some(it => hechos.has(it.id)));
     const cuenta = $('#compra-cuenta'); if (cuenta) cuenta.textContent = `${marcados} de ${total} tachados`;
-    const quitar = $('#vista [data-act="comida.desmarcar"]'); if (quitar) quitar.hidden = !marcados;
+    const quitar = $('#vista [data-act="comida.desmarcar"]'); if (quitar) quitar.hidden = !algo;
   },
   'comida.desmarcar': () => cambiar(X => { if (X.nutricion) delete X.nutricion.compra; }, 'nutricion'),
   'comida.compartir': async () => {
