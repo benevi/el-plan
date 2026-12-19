@@ -299,7 +299,9 @@ test('C-NUT-COMPRA: lista de la compra sumada, por secciones y en unidades de co
   for (const it of items) {
     const a = ALIMENTOS[it.id];
     assert.equal(it.gramos, Math.round(suma.get(it.id)), it.id);
-    assert.equal(it.sec, a.compra.tipo === 'bas' ? 'basicos' : a.sec, it.id);
+    // C-NUT-COMPRA-3: lo de casa (sal, aceite, harina…, y el arroz o la pasta si se usa poco), al final.
+    const casa = a.compra.tipo === 'bas' || a.casa === 1 || (a.casa === 2 && it.gramos < M.USO_CASA * a.compra.tam);
+    assert.equal(it.sec, casa ? 'basicos' : a.sec, it.id);
     if (a.compra.tipo === 'bas') { assert.equal(it.n, null); continue; }
     const comprado = a.compra.tipo === 'g' ? it.n : it.n * a.compra.tam;
     assert.ok(comprado >= it.gramos * 0.85, `${it.id}: compra ${comprado} para ${it.gramos}`);
@@ -308,6 +310,9 @@ test('C-NUT-COMPRA: lista de la compra sumada, por secciones y en unidades de co
     assert.ok(it.texto.startsWith(a.n), it.texto);
   }
   assert.ok(!items.some(it => ALIMENTOS[it.id].al.includes('gluten')), 'la lista sigue los cambios de ingrediente');
+  assert.equal(lista.secciones.at(-1).id, 'basicos', 'lo de casa, al final');
+  assert.equal(lista.secciones.at(-1).casa, true);
+  assert.ok(items.some(it => it.id === 'aceite-oliva' && it.sec === 'basicos'), 'el aceite, en lo de casa');
   const orden = lista.secciones.map(s => s.id);
   assert.deepEqual(orden, Object.keys(SECCIONES).filter(k => orden.includes(k)), 'en el orden de la tienda');
   // Solo unos días: menos cosas.

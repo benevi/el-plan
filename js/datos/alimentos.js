@@ -30,7 +30,7 @@ export { ALERGENOS };
 
 export const SECCIONES = {
   fruteria: 'Frutería', carniceria: 'Carnicería', pescaderia: 'Pescadería', refrigerados: 'Charcutería y quesos',
-  lacteos: 'Lácteos y huevos', panaderia: 'Panadería', despensa: 'Despensa', congelados: 'Congelados', basicos: 'Básicos de casa',
+  lacteos: 'Lácteos y huevos', panaderia: 'Panadería', despensa: 'Despensa', congelados: 'Congelados', basicos: 'Seguro que lo tienes en casa',
 };
 
 const V = 'fruteria', CA = 'carniceria', PE = 'pescaderia', RE = 'refrigerados', LA = 'lacteos', PA = 'panaderia', DE = 'despensa', CO = 'congelados', BA = 'basicos';

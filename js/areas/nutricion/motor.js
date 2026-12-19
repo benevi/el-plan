@@ -1072,24 +1072,33 @@ export function cantidadCompra(id, g) {
 export function listaCompra(menu, fuente, { dias = [0, 1, 2, 3, 4, 5, 6] } = {}) {
   const p = prefsPantalla(fuente, menu);
   const suma = new Map();
+  const sumar = l => l.forEach(([id, g]) => suma.set(id, (suma.get(id) || 0) + g));
   for (const d of dias) {
     const dia = menu.dias[d];
     if (!dia) continue;
     for (const cm of Object.values(dia)) {
-      for (const x of cm.platos) { const pl = plato(x, p); if (pl) pl.i.forEach(([id, g]) => suma.set(id, (suma.get(id) || 0) + g)); }
-      for (const x of cm.extras) { const ex = extra(x, p); if (ex) ex.i.forEach(([id, g]) => suma.set(id, (suma.get(id) || 0) + g)); }
+      for (const x of cm.platos) { const pl = plato(x, p); if (pl) sumar(pl.i); }
+      for (const x of cm.extras) { const ex = extra(x, p); if (ex) sumar(ex.i); }
     }
   }
-  const secciones = Object.keys(SECCIONES).map(s => ({ id: s, nombre: SECCIONES[s], items: [] }));
+  const secciones = Object.keys(SECCIONES).map(s => ({ id: s, nombre: SECCIONES[s], items: [], ...(s === 'basicos' ? { casa: true } : {}) }));
   const porId = Object.fromEntries(secciones.map(s => [s.id, s]));
   for (const [id, g] of suma) {
     const a = ALIMENTOS[id];
     if (!a || g <= 0 || id === 'agua') continue;
-    const sec = a.compra.tipo === 'bas' ? 'basicos' : a.sec;
+    const sec = enCasa(a, g) ? 'basicos' : a.sec;
     porId[sec].items.push({ id, nombre: a.n, gramos: Math.round(g), ...cantidadCompra(id, g), ...(a.revisar ? { revisar: true } : {}) });
   }
   for (const s of secciones) s.items.sort((x, y) => x.nombre.localeCompare(y.nombre, 'es'));
+  // «Seguro que lo tienes en casa» va siempre al final (las pantallas lo enseñan plegado).
   return { secciones: secciones.filter(s => s.items.length) };
+}
+// C-NUT-COMPRA-3: lo que casi todo el mundo tiene en casa (sal, especias, aceite, harina, miel…) y lo de despensa que
+// dura (arroz, pasta, avena, legumbres secas…) si la semana usa menos del 40 % de un paquete.
+export const USO_CASA = 0.4;
+export function enCasa(a, g) {
+  if (a.compra.tipo === 'bas' || a.casa === 1) return true;
+  return a.casa === 2 && g < USO_CASA * a.compra.tam;
 }
 
 // ── Detalle de un plato para las pantallas ──

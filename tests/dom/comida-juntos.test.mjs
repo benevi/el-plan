@@ -229,7 +229,7 @@ test('si la pareja rechaza los platos comunes (su validador no los acepta), pasa
   assert.equal($$('.comida-comun').length, 0);
   // El menú propio sigue respetando lo suyo y Hoy enseña la comida del día.
   await a.ir('hoy'); await a.tic();
-  assert.match(a.vista().textContent, /de hoy/);
+  assert.match(a.vista().textContent, /Hoy, /);
 });
 
 test('si el otro móvil tiene otra versión del menú para los dos: se dice, y cada uno su menú', async () => {

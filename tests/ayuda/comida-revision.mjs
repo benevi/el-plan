@@ -87,7 +87,7 @@ export async function recorridoRevision(modo) {
         if (!cm.extras.length) continue;
         const txt = extra.textContent;
         assert.doesNotMatch(txt, /café con leche|vaso de leche|yogur natural|pan integral/i, `día ${d}, ${c}: ${txt}`);
-        for (const x of cm.extras) { const e = R.extra(x, p); assert.ok(txt.includes(N.nombreComplemento(e).toLowerCase()), `${x.c}: ${txt}`); }
+        for (const x of cm.extras) { const e = R.extra(x, p); assert.ok(txt.includes(N.nombreCorto(x, e)), `${x.c}: ${txt}`); if (e.cambios.length) assert.ok(txt.includes(N.nombreComplemento(e).toLowerCase()), `${x.c}: ${txt}`); }
         if (cm.extras.some(x => x.c === 'cafe-con-leche')) { cafes++; assert.match(txt, /café con bebida de soja/); }
       }
     }
