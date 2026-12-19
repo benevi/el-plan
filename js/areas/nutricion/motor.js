@@ -475,11 +475,11 @@ function complementoVale(k, cm, p, lacteosHoy, flexible) {
   if (LACTEOS.has(k.id) && (lacteosHoy >= maxLacteos(p) || cm.extras.some(x => LACTEOS.has(x.c)) || formas.some(f => f.lacteo))) return false;
   // Sin repetir el ingrediente principal de lo que ya hay en la comida (medio aguacate con una tostada de aguacate,
   // un vaso de leche con el café con leche).
-  // En la vegetariana y la vegana, con poca proteína de donde elegir, un complemento de proteína repetido solo cuesta y
-  // solo en un apuro (el rescate o un caso de seguridad): antes eso que quedarse lejos de la proteína.
+  // En un apuro (el rescate o un caso de seguridad), repetir solo cuesta: antes eso que quedarse fuera del objetivo
+  // (p. ej. con muchas alergias, o la vegetariana y la vegana con poca proteína de donde elegir).
   const pr = principalDe(k);
   if (pr && (cm.platos.some(x => ingredientesBase(x.r).has(pr)) || cm.extras.some(x => { const o = COMPL_ING.get(x.c); return o && o.has(pr); }))) {
-    if (!(flexible && k.tipo === 'proteina' && p.dieta !== 'omnivora')) return false;
+    if (!flexible) return false;
     extraCoste += 0.01;
   }
   return extraCoste;
@@ -521,8 +521,10 @@ function afinar(dia, comidas, p, obj, compl, puede, semana = new Map(), forzar =
   };
   // Con un suelo de energía o un techo de proteína (seguridad), los topes de la semana y la guarnición sobre un plato
   // con hidrato no son firmes: pasarse cuesta mucho, pero antes eso que quedarse por debajo del suelo.
-  // El rescate (`forzar`, sin caso de seguridad) solo afloja los topes de la semana y la regla de la guarnición: nunca
-  // el tamaño de los platos, los complementos por comida ni los topes del día.
+  // El rescate (`forzar`, sin caso de seguridad) afloja los topes de la semana y la regla de la guarnición, y deja que
+  // un plato pase de su tope hasta un 25 % (pasarse cuesta, penPlato): nunca platos más pequeños, más complementos por
+  // comida ni los topes del día. Sin eso, con muchas alergias (sin huevo, pescado, lácteos, soja ni frutos secos) la
+  // proteína no llega.
   const seguridad = esFlexible(p, obj), flexible = forzar || seguridad;
   const porDia = p.renal ? POR_DIA_RENAL : seguridad ? POR_DIA_FLEXIBLE : POR_DIA, maxComida = p.renal || seguridad ? 5 : 3;
   const maxDe = def => (seguridad && MAX_RENAL[def.id]) || def.max;
@@ -534,6 +536,7 @@ function afinar(dia, comidas, p, obj, compl, puede, semana = new Map(), forzar =
   const añadidos = c => dia[c].extras.reduce((s, x) => s + (x.añadido ? x.k : 0), 0);
   const porSemana = id => POR_SEMANA[id] ?? Infinity;
   const SOBRE_TOPE = 0.02;
+  const RESCATE_SOBRE = 1.25;
   // Cada cambio toca un solo plato o complemento: se prueba sumando su diferencia (macros memorizados por pieza) y
   // solo se copia el día al quedarse con el mejor cambio.
   // Memo en dos niveles (pieza → factor o unidades), sin montar cadenas en cada prueba.
@@ -604,7 +607,7 @@ function afinar(dia, comidas, p, obj, compl, puede, semana = new Map(), forzar =
       const nA = añadidos(c), cC = cortoDe(c);
       cm.platos.forEach((x, i) => {
         const m0 = mPlato(x.r, x.f), pen0 = penPlato(x.r, c, x.f, p.renal), c0 = corto(x.r, c, x.f);
-        const hi = seguridad ? FACTOR_MAX : rangoPlato(x.r, c, p.renal)[1], lo = Math.min(hi, p.renal ? FACTOR_MIN_RENAL : FACTOR_MIN);
+        const hi = seguridad ? FACTOR_MAX : forzar ? Math.min(FACTOR_MAX, abajo(rangoPlato(x.r, c, p.renal)[1] * RESCATE_SOBRE)) : rangoPlato(x.r, c, p.renal)[1], lo = Math.min(hi, p.renal ? FACTOR_MIN_RENAL : FACTOR_MIN);
         for (const d of [-0.2, -0.1, -0.05, 0.05, 0.1, 0.2]) {
           const f = r2(x.f + d);
           if (f < lo - 1e-9 || f > hi + 1e-9) continue;

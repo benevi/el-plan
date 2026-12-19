@@ -149,3 +149,34 @@ test('C-NUT-MENU-5: con todo esto, cada día sigue dentro de su objetivo', () =>
     if (fuera) assert.ok((menu.avisos || []).some(a => a.tipo === 'objetivo'), `${caso}: sin aviso`);
   }
 });
+
+// Con muchas alergias (sin frutos de cáscara, huevo, pescado, soja ni lácteos) la proteína cuesta: el rescate
+// (C-NUT-MENU-4) deja que repetir ingrediente cueste y que un plato pase de su tope hasta un 25 %. Antes de la regla de
+// no repetir se quedaban fuera 14 de estos 112 días; con ella firme también en el rescate, 20.
+test('C-NUT-MENU-4 y 5: con muchas alergias, el rescate no deja más días fuera ni repite ingrediente', () => {
+  let fuera = 0, dias = 0;
+  for (const d of [PERFILES.perder, PERFILES.musculo].map(x => ({ ...x, objetivos: x.sexo === 'm' ? ['perder', 'salud'] : ['perder'] }))) {
+    const objetivo = E.objetivosDiarios(d);
+    const nutricion = { comidas: 4, dieta: 'omnivora', alergias: ['frutos-cascara', 'huevo', 'pescado', 'soja', 'lacteos'] };
+    const p = M.preferencias(nutricion, objetivo);
+    for (let w = 30; w < 38; w++) {
+      const menu = M.montarSemana({ objetivo, nutricion, semana: `2026-W${w}`, semilla: w % 5 });
+      for (const dd of menu.dias) {
+        dias++;
+        if (!M.dentro(M.resumenDia(dd, p), objetivo)) fuera++;
+        for (const [c, cm] of Object.entries(dd)) {
+          for (const x of cm.platos) assert.ok(x.f <= M.rangoPlato(x.r, c)[1] * 1.25 + 1e-9, `${x.r} ×${x.f}`);
+          for (const x of cm.extras) {
+            const a = principal(x.c);
+            if (!a || fijo(c, x)) continue;
+            const yaEsta = cm.platos.some(y => RC.receta(y.r).i.some(([id, g]) => id === a && g >= 20))
+              || cm.extras.some(y => y !== x && (COMPL.get(y.c) || { i: [] }).i.some(([id, g]) => id === a && g >= 20));
+            assert.ok(!yaEsta, `${w} ${c}: ${x.c} repite ${a}`);
+          }
+        }
+      }
+    }
+  }
+  assert.equal(dias, 112);
+  assert.ok(fuera <= 16, `${fuera} de ${dias} días fuera`);
+});
