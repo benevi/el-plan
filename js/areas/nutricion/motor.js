@@ -300,8 +300,10 @@ const arriba = f => Math.ceil(f * 20 - 1e-9) / 20, abajo = f => Math.floor(f * 2
 const memoRango = new Map();
 // [mínimo, máximo] del factor de la receta `id` en la comida `c` (desayuno, mediamanana, comida, merienda o cena).
 export function rangoPlato(id, c, renal = false) {
-  const k = `${id}|${c}|${renal ? 1 : 0}`;
-  if (memoRango.has(k)) return memoRango.get(k);
+  let porId = memoRango.get(id);
+  if (!porId) { porId = [{}, {}]; memoRango.set(id, porId); }
+  const visto = porId[renal ? 1 : 0][c];
+  if (visto) return visto;
   const rec = receta(id);
   let lo = FACTOR_MIN, hi = FACTOR_MAX;
   if (rec) {
@@ -321,7 +323,7 @@ export function rangoPlato(id, c, renal = false) {
   hi = Math.max(renal ? FACTOR_MIN_RENAL : FACTOR_MIN, Math.min(FACTOR_MAX, abajo(hi)));
   if (lo > hi) lo = hi; // un plato muy grande de base: se queda en su tope
   const out = Object.freeze([r2(lo), r2(hi)]);
-  memoRango.set(k, out);
+  porId[renal ? 1 : 0][c] = out;
   return out;
 }
 // `duro`: el mínimo es FACTOR_MIN (o el del riñón), no el de rangoPlato (lo que puede hacer afinar en un apuro).
@@ -415,6 +417,19 @@ const COSTE = { 'aceite-extra': 0.00015, 'guarnicion-patata': 0.00004, 'guarnici
 const COSTE_RENAL = { 'aceite-extra': 0.0002, 'pan-aceite': 0.0001 };
 const costeDe = (id, p) => (p.renal ? COSTE_RENAL[id] ?? 0.0003 : COSTE[id] ?? 0.000025);
 const SIN_HIDRATO_EXTRA = new Set(['pan-rallado', 'harina', 'maicena']);
+export const PANES = new Set(['pan', 'tostada-aceite', 'pan-aceite']);
+// El ingrediente principal de un complemento (el de más gramos), salvo el aceite (va en casi todos los platos).
+const PRINCIPAL = new Map(COMPLEMENTOS.map(k => { const [id] = [...k.i].sort((a, b) => b[1] - a[1])[0] || []; return [k.id, id && id !== 'aceite-oliva' ? id : null]; }));
+const principalDe = k => PRINCIPAL.get(k.id) ?? null;
+// ¿Lleva ya la comida (sus platos o sus complementos) este ingrediente (con al menos 20 g)?
+const COMPL_ING = new Map(COMPLEMENTOS.map(k => [k.id, new Set(k.i.filter(([, g]) => g >= 20).map(([x]) => x))]));
+const memoIng = new Map();
+// Los ingredientes de la receta base con al menos 20 g (un chorrito de leche en un puré no cuenta).
+function ingredientesBase(id) {
+  let s = memoIng.get(id);
+  if (!s) { const rec = receta(id); s = new Set(rec ? rec.i.filter(([, g]) => g >= 20).map(([x]) => x) : []); memoIng.set(id, s); }
+  return s;
+}
 const memoForma = new Map();
 // Qué lleva ya un plato (de su receta base): cereal o patata, legumbre, pan, lácteo.
 export function formaPlato(id) {
@@ -451,11 +466,22 @@ function complementoVale(k, cm, p, lacteosHoy, flexible) {
     if (choca && !flexible) return false;
     if (choca) extraCoste = 0.01;
   }
-  if ((k.id === 'pan' || k.id === 'tostada-aceite') && formas.some(f => f.pan)) {
-    if (!flexible) return false;
-    extraCoste += 0.01;
+  // Un solo pan por comida (pan, tostada o pan con aceite: uno, aunque sea por dos) y ninguno si el plato ya lleva
+  // pan. Con el riñón (C-NUT-SEG-8), el pan con aceite es la energía sin proteína: sobre un plato con pan, cuesta.
+  if (PANES.has(k.id)) {
+    if (cm.extras.some(x => PANES.has(x.c))) return false;
+    if (formas.some(f => f.pan)) { if (!p.renal) return false; extraCoste += 0.01; }
   }
   if (LACTEOS.has(k.id) && (lacteosHoy >= maxLacteos(p) || cm.extras.some(x => LACTEOS.has(x.c)) || formas.some(f => f.lacteo))) return false;
+  // Sin repetir el ingrediente principal de lo que ya hay en la comida (medio aguacate con una tostada de aguacate,
+  // un vaso de leche con el café con leche).
+  // En la vegetariana y la vegana, con poca proteína de donde elegir, un complemento de proteína repetido solo cuesta y
+  // solo en un apuro (el rescate o un caso de seguridad): antes eso que quedarse lejos de la proteína.
+  const pr = principalDe(k);
+  if (pr && (cm.platos.some(x => ingredientesBase(x.r).has(pr)) || cm.extras.some(x => { const o = COMPL_ING.get(x.c); return o && o.has(pr); }))) {
+    if (!(flexible && k.tipo === 'proteina' && p.dieta !== 'omnivora')) return false;
+    extraCoste += 0.01;
+  }
   return extraCoste;
 }
 
@@ -485,45 +511,81 @@ function afinar(dia, comidas, p, obj, compl, puede, semana = new Map(), forzar =
   // desayuno no se lleve lo que le toca a la comida).
   const rep = REPARTO[comidas.length] || {};
   const bandaRep = Object.fromEntries(comidas.map(c => [c, [0.7 * (rep[c] || 0), 1.4 * (rep[c] || 1)]]));
-  const penRep = Kc => { let s = 0; for (const c of comidas) s += fueraDe(Kc[c] / tk, bandaRep[c]) ** 2; return 2 * s; };
-  const E = (k, pr, coste, Kc) => {
+  const termRep = (c, kc) => fueraDe(kc / tk, bandaRep[c]) ** 2;
+  // `rep`: lo que pesa el reparto (penRepCon), ya calculado.
+  const E = (k, pr, coste, rep) => {
     const dk = (k - tk) / tk, dp = (pr - tp) / tp;
     return fueraDe(dk, bk) ** 2 + fueraDe(dp, bp) ** 2 + 4 * (fueraDe(dk, t.k) + fueraDe(dp, t.p)) + 20 * duroK(dk) + pesoBlando * blandoP(dp) + roto(dk, dp)
       + 0.05 * ((dk - ck) ** 2 + (dp - cp) ** 2)
-      + penRep(Kc) + coste;
+      + rep + coste;
   };
   // Con un suelo de energía o un techo de proteína (seguridad), los topes de la semana y la guarnición sobre un plato
   // con hidrato no son firmes: pasarse cuesta mucho, pero antes eso que quedarse por debajo del suelo.
-  const flexible = forzar || esFlexible(p, obj);
-  const porDia = p.renal ? POR_DIA_RENAL : flexible ? POR_DIA_FLEXIBLE : POR_DIA, maxComida = p.renal || flexible ? 5 : 3;
-  const maxDe = def => (flexible && MAX_RENAL[def.id]) || def.max;
+  // El rescate (`forzar`, sin caso de seguridad) solo afloja los topes de la semana y la regla de la guarnición: nunca
+  // el tamaño de los platos, los complementos por comida ni los topes del día.
+  const seguridad = esFlexible(p, obj), flexible = forzar || seguridad;
+  const porDia = p.renal ? POR_DIA_RENAL : seguridad ? POR_DIA_FLEXIBLE : POR_DIA, maxComida = p.renal || seguridad ? 5 : 3;
+  const maxDe = def => (seguridad && MAX_RENAL[def.id]) || def.max;
+  // Parchear un plato pequeño: cada complemento añadido a una comida cuesta más cuanto más por debajo del centro de su
+  // margen están sus platos (mejor agrandar el plato que remendarlo con tres complementos). No con el riñón.
+  const PARCHE = p.renal ? 0 : 0.03;
+  const corto = (r, c, f) => { if (!PARCHE) return 0; const [lo, hi] = rangoPlato(r, c, false), m = (lo + hi) / 2; return Math.max(0, (m - f) / m); };
+  const cortoDe = c => dia[c].platos.reduce((s, x) => s + corto(x.r, c, x.f), 0);
+  const añadidos = c => dia[c].extras.reduce((s, x) => s + (x.añadido ? x.k : 0), 0);
   const porSemana = id => POR_SEMANA[id] ?? Infinity;
   const SOBRE_TOPE = 0.02;
   // Cada cambio toca un solo plato o complemento: se prueba sumando su diferencia (macros memorizados por pieza) y
   // solo se copia el día al quedarse con el mejor cambio.
-  const memo = new Map();
-  const pieza = (clave, calc) => { let m = memo.get(clave); if (!m) { const r = calc(); m = r ? { kcal: r.macros.kcal, p: r.macros.p } : { kcal: 0, p: 0 }; memo.set(clave, m); } return m; };
-  const mPlato = (r, f) => pieza('p' + r + '*' + f, () => plato({ r, f }, p));
-  const mExtra = (c, k) => pieza('e' + c + '*' + k, () => extra({ c, k }, p));
+  // Memo en dos niveles (pieza → factor o unidades), sin montar cadenas en cada prueba.
+  const memoP = new Map(), memoE = new Map();
+  const pieza = (memo, id, n, calc) => {
+    let porId = memo.get(id);
+    if (!porId) { porId = new Map(); memo.set(id, porId); }
+    let m = porId.get(n);
+    if (!m) { const r = calc(); m = r ? { kcal: r.macros.kcal, p: r.macros.p } : { kcal: 0, p: 0 }; porId.set(n, m); }
+    return m;
+  };
+  const mPlato = (r, f) => pieza(memoP, r, f, () => plato({ r, f }, p));
+  const mExtra = (c, k) => pieza(memoE, c, k, () => extra({ c, k }, p));
+  // Lo que dice complementoVale de cada complemento en cada comida: solo cambia si cambia esa comida o los lácteos del
+  // día (versión por comida).
+  const versionDe = Object.fromEntries(comidas.map(c => [c, 0]));
+  const memoCv = {};
+  const cvDe = (k, c, cm, lacteosHoy) => {
+    let m = memoCv[c];
+    if (!m || m.v !== versionDe[c] || m.l !== lacteosHoy) { m = { v: versionDe[c], l: lacteosHoy, r: new Map() }; memoCv[c] = m; }
+    let r = m.r.get(k.id);
+    if (r === undefined) { r = complementoVale(k, cm, p, lacteosHoy, flexible); m.r.set(k.id, r); }
+    return r;
+  };
   // Cada plato, dentro de su margen (lo que venga de fuera, p. ej. de una ración vieja, se lleva al margen).
-  dia = Object.fromEntries(Object.entries(dia).map(([c, cm]) => [c, { platos: cm.platos.map(x => ({ ...x, f: flexible ? x.f : acotarPlato(x.r, c, x.f, p.renal, true) })), extras: cm.extras.map(x => ({ ...x })) }]));
+  dia = Object.fromEntries(Object.entries(dia).map(([c, cm]) => [c, { platos: cm.platos.map(x => ({ ...x, f: seguridad ? x.f : acotarPlato(x.r, c, x.f, p.renal, true) })), extras: cm.extras.map(x => ({ ...x })) }]));
   let K = 0, P = 0, C = 0;
   const Kc = Object.fromEntries(comidas.map(c => [c, 0]));
   for (const c of comidas) {
     for (const x of dia[c].platos) { const m = mPlato(x.r, x.f); K += m.kcal; P += m.p; Kc[c] += m.kcal; C += penPlato(x.r, c, x.f, p.renal); }
     for (const x of dia[c].extras) { const m = mExtra(x.c, x.k); K += m.kcal; P += m.p; Kc[c] += m.kcal; if (x.añadido) C += costeDe(x.c, p) * x.k; }
+    C += PARCHE * añadidos(c) * cortoDe(c);
   }
-  let actual = E(K, P, C, Kc);
+  // El reparto con uno o dos cambios de energía en comidas (sin copiar nada): lo de ahora (repTotal) quitando y
+  // poniendo el término de las comidas que cambian.
+  let repTotal = 0;
+  const sumarRep = () => { repTotal = 0; for (const c of comidas) repTotal += termRep(c, Kc[c]); };
+  const penRepCon = (c1, d1, c2 = null, d2 = 0) => {
+    if (c2 === null || c2 === c1) return 2 * (repTotal - termRep(c1, Kc[c1]) + termRep(c1, Kc[c1] + d1 + d2));
+    return 2 * (repTotal - termRep(c1, Kc[c1]) - termRep(c2, Kc[c2]) + termRep(c1, Kc[c1] + d1) + termRep(c2, Kc[c2] + d2));
+  };
+  sumarRep();
+  let actual = E(K, P, C, 2 * repTotal);
   const copiar = d => Object.fromEntries(Object.entries(d).map(([c, cm]) => [c, { platos: cm.platos.map(x => ({ ...x })), extras: cm.extras.map(x => ({ ...x })) }]));
-  const conCambio = (cambios) => { const o = { ...Kc }; for (const [c, dk] of cambios) o[c] += dk; return o; };
-  for (let it = 0; it < (flexible ? 90 : 48); it++) {
+  for (let it = 0; it < (seguridad ? 90 : 48); it++) {
     let mejor = null;
     // Cambios sueltos; si ninguno mejora, se prueban de dos en dos (bajar un plato y subir otro o añadir un
     // complemento), que es lo que hace falta para bajar proteína sin bajar energía (techo de proteína y suelo de
     // energía a la vez) o para pasar energía de una comida a otra.
     const bajadas = [], subidas = [];
     const probar = (c, dk, dp, dc, aplicar, pieza = null) => {
-      const e = E(K + dk, P + dp, C + dc, conCambio([[c, dk]]));
+      const e = E(K + dk, P + dp, C + dc, penRepCon(c, dk));
       if (e < actual - 1e-7 && (!mejor || e < mejor.e)) mejor = { e, c, dk, dp, dc, aplicar, cambios: [[c, dk]] };
       if (pieza && dk < 0) bajadas.push({ c, dk, dp, dc, aplicar, pieza });
       else if (dk > 0) subidas.push({ c, dk, dp, dc, aplicar, pieza });
@@ -539,25 +601,26 @@ function afinar(dia, comidas, p, obj, compl, puede, semana = new Map(), forzar =
     const sobre = id => (quedanDia(id) <= 0 ? null : quedanSemana(id) > 0 ? 0 : flexible ? SOBRE_TOPE : null);
     for (const c of comidas) {
       const cm = dia[c];
+      const nA = añadidos(c), cC = cortoDe(c);
       cm.platos.forEach((x, i) => {
-        const m0 = mPlato(x.r, x.f), pen0 = penPlato(x.r, c, x.f, p.renal);
-        const hi = flexible ? FACTOR_MAX : rangoPlato(x.r, c, p.renal)[1], lo = Math.min(hi, p.renal ? FACTOR_MIN_RENAL : FACTOR_MIN);
+        const m0 = mPlato(x.r, x.f), pen0 = penPlato(x.r, c, x.f, p.renal), c0 = corto(x.r, c, x.f);
+        const hi = seguridad ? FACTOR_MAX : rangoPlato(x.r, c, p.renal)[1], lo = Math.min(hi, p.renal ? FACTOR_MIN_RENAL : FACTOR_MIN);
         for (const d of [-0.2, -0.1, -0.05, 0.05, 0.1, 0.2]) {
           const f = r2(x.f + d);
           if (f < lo - 1e-9 || f > hi + 1e-9) continue;
           const m = mPlato(x.r, f);
-          probar(c, m.kcal - m0.kcal, m.p - m0.p, penPlato(x.r, c, f, p.renal) - pen0, dd => { dd[c].platos[i].f = f; }, `${c}:${i}`);
+          probar(c, m.kcal - m0.kcal, m.p - m0.p, penPlato(x.r, c, f, p.renal) - pen0 + PARCHE * nA * (corto(x.r, c, f) - c0), dd => { dd[c].platos[i].f = f; }, `${c}:${i}`);
         }
       });
       cm.extras.forEach((x, i) => {
         if (!x.añadido) return;
         const m0 = mExtra(x.c, x.k), cu = costeDe(x.c, p);
-        probar(c, -m0.kcal, -m0.p, -cu * x.k - (x.sobre || 0), dd => { dd[c].extras.splice(i, 1); });
+        probar(c, -m0.kcal, -m0.p, -cu * x.k - (x.sobre || 0) - PARCHE * x.k * cC, dd => { dd[c].extras.splice(i, 1); });
         const def = compl.find(k => k.id === x.c);
         const so = sobre(x.c);
         if (def && x.k < maxDe(def) && so !== null && puedeHoy(x.c) && !LACTEOS.has(x.c)) {
           const m = mExtra(x.c, x.k + 1);
-          probar(c, m.kcal - m0.kcal, m.p - m0.p, cu + so, dd => { dd[c].extras[i].k = x.k + 1; dd[c].extras[i].sobre = (x.sobre || 0) + so; });
+          probar(c, m.kcal - m0.kcal, m.p - m0.p, cu + so + PARCHE * cC, dd => { dd[c].extras[i].k = x.k + 1; dd[c].extras[i].sobre = (x.sobre || 0) + so; });
         }
       });
       if (cm.extras.filter(x => x.añadido).length < maxComida) {
@@ -566,10 +629,10 @@ function afinar(dia, comidas, p, obj, compl, puede, semana = new Map(), forzar =
           const so = sobre(k.id);
           if (!k.c.includes(TIPO_COMIDA[c]) || cm.extras.some(x => x.c === k.id) || so === null) continue;
           if (k.tipo === 'fruta' && conFruta) continue; // una fruta por comida
-          const cv = complementoVale(k, cm, p, lacteosHoy, flexible);
+          const cv = cvDe(k, c, cm, lacteosHoy);
           if (cv === false || !puedeHoy(k.id)) continue;
           const m = mExtra(k.id, 1);
-          probar(c, m.kcal, m.p, costeDe(k.id, p) + so + cv, dd => { dd[c].extras.push({ c: k.id, k: 1, añadido: true, sobre: so + cv }); });
+          probar(c, m.kcal, m.p, costeDe(k.id, p) + so + cv + PARCHE * cC, dd => { dd[c].extras.push({ c: k.id, k: 1, añadido: true, sobre: so + cv }); });
         }
       }
     }
@@ -577,15 +640,14 @@ function afinar(dia, comidas, p, obj, compl, puede, semana = new Map(), forzar =
       for (const b of bajadas) {
         for (const u of subidas) {
           if (u.pieza && u.pieza === b.pieza) continue;
-          const cambios = [[b.c, b.dk], [u.c, u.dk]];
-          const e = E(K + b.dk + u.dk, P + b.dp + u.dp, C + b.dc + u.dc, conCambio(cambios));
-          if (e < actual - 1e-7 && (!mejor || e < mejor.e)) mejor = { e, dk: b.dk + u.dk, dp: b.dp + u.dp, dc: b.dc + u.dc, cambios, aplicar: dd => { b.aplicar(dd); u.aplicar(dd); } };
+          const e = E(K + b.dk + u.dk, P + b.dp + u.dp, C + b.dc + u.dc, penRepCon(b.c, b.dk, u.c, u.dk));
+          if (e < actual - 1e-7 && (!mejor || e < mejor.e)) mejor = { e, dk: b.dk + u.dk, dp: b.dp + u.dp, dc: b.dc + u.dc, cambios: [[b.c, b.dk], [u.c, u.dk]], aplicar: dd => { b.aplicar(dd); u.aplicar(dd); } };
         }
       }
     }
     if (!mejor) break;
     dia = copiar(dia); mejor.aplicar(dia);
-    K += mejor.dk; P += mejor.dp; C += mejor.dc; for (const [c, dk] of mejor.cambios) Kc[c] += dk; actual = mejor.e;
+    K += mejor.dk; P += mejor.dp; C += mejor.dc; for (const [c, dk] of mejor.cambios) { Kc[c] += dk; versionDe[c]++; } sumarRep(); actual = mejor.e;
   }
   return dia;
 }
@@ -594,7 +656,8 @@ function afinar(dia, comidas, p, obj, compl, puede, semana = new Map(), forzar =
 function afinarDia(dia, comidas, p, obj, compl, puede, semana) {
   const a = afinar(dia, comidas, p, obj, compl, puede, semana);
   if (esFlexible(p, obj) || dentro(resumenDia(limpiarMarcas(a), p), obj)) return a;
-  const b = afinar(dia, comidas, p, obj, compl, puede, semana, true);
+  // Desde lo ya afinado (no desde el principio): solo le queda lo que las reglas firmes no dejaban; mucho más rápido.
+  const b = afinar(a, comidas, p, obj, compl, puede, semana, true);
   const t = tolerancia(obj);
   const lejos = d => { const v = desvio(resumenDia(limpiarMarcas(d), p), obj); return fueraDe(v.k, t.k) + fueraDe(v.p, t.p); };
   return lejos(b) < lejos(a) - 1e-6 ? b : a;

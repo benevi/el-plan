@@ -17,6 +17,12 @@ const PERFILES = {
   perder: { sexo: 'm', peso: 62, altura: 163, edad: 39, dias: 3, objetivos: ['perder', 'salud'], nivel: 2, falta: [] },
   pequeña: { sexo: 'm', peso: 52, altura: 155, edad: 60, dias: 2, objetivos: ['perder'], nivel: 1, falta: [] },
 };
+const { COMPLEMENTOS } = await import(modulo('js/datos/recetas.js'));
+const COMPL = new Map(COMPLEMENTOS.map(k => [k.id, k]));
+// Lo que ya traía la comida (no lo añade el motor): el café con leche del desayuno y la fruta de postre de la comida.
+const fijo = (c, x) => x.c === 'cafe-con-leche' || (c === 'comida' && x.c === 'fruta-postre');
+// El ingrediente principal de un complemento (el de más gramos), salvo el aceite.
+const principal = id => { const k = COMPL.get(id); const [a] = k ? [...k.i].sort((x, y) => y[1] - x[1])[0] : []; return a && a !== 'aceite-oliva' ? a : null; };
 const gramos = pl => pl.i.reduce((s, [id, g]) => s + (ALIMENTOS[id].compra.tipo === 'bas' ? 0 : g), 0);
 
 // Los menús del barrido, montados una sola vez.
@@ -81,8 +87,19 @@ test('C-NUT-MENU-4: complementos con sentido (guarnición, lácteos, aceite, pan
         assert.ok(lac <= 1, `${caso} ${c}: ${lac} lácteos de complemento`);
         if (lac) assert.ok(!formas.some(f => f.lacteo), `${caso} ${c}: lácteo sobre un plato de lácteo`);
         lacteosDia += lac;
-        if (formas.some(f => f.pan)) assert.ok(!cm.extras.some(x => x.c === 'pan' || x.c === 'tostada-aceite'), `${caso} ${c}: pan con pan`);
-        assert.ok(cm.extras.length <= 5, `${caso} ${c}: ${cm.extras.length} complementos`);
+        // Un solo pan por comida (pan, tostada o pan con aceite) y ninguno si el plato ya lleva pan.
+        const panes = cm.extras.filter(x => M.PANES.has(x.c)).length;
+        assert.ok(panes <= 1, `${caso} ${c}: ${panes} panes de complemento (${cm.extras.map(x => x.c)})`);
+        if (formas.some(f => f.pan)) assert.ok(!panes, `${caso} ${c}: pan con pan`);
+        // Como mucho tres complementos añadidos (sin contar el café con leche ni la fruta de postre de la comida).
+        assert.ok(cm.extras.filter(x => !fijo(c, x)).length <= 3, `${caso} ${c}: ${cm.extras.map(x => x.c)}`);
+        // Sin repetir lo que ya lleva la comida (medio aguacate con tostada de aguacate, un vaso de leche con el café).
+        if (dieta === 'omnivora') for (const x of cm.extras) {
+          const pr = principal(x.c);
+          if (!pr) continue;
+          assert.ok(!cm.platos.some(y => RC.receta(y.r).i.some(([id, g]) => id === pr && g >= 20)), `${caso} ${c}: ${x.c} con ${cm.platos.map(y => y.r)}`);
+          assert.ok(!cm.extras.some(y => y !== x && (COMPL.get(y.c) || { i: [] }).i.some(([id, g]) => id === pr && g >= 20)), `${caso} ${c}: ${x.c} repite con ${cm.extras.map(y => y.c)}`);
+        }
         if (dieta === 'omnivora') assert.ok(!cm.extras.some(x => M.SOJA_COMPL.has(x.c)), `${caso} ${c}: soja de complemento`);
         for (const x of cm.extras) { dia.set(x.c, (dia.get(x.c) || 0) + x.k); semana.set(x.c, (semana.get(x.c) || 0) + x.k); }
       }
@@ -91,6 +108,27 @@ test('C-NUT-MENU-4: complementos con sentido (guarnición, lácteos, aceite, pan
     }
     for (const [id, max] of Object.entries(M.POR_SEMANA)) assert.ok((semana.get(id) || 0) <= max, `${caso}: ${id} ${semana.get(id)} veces en la semana`);
   }
+});
+
+test('C-NUT-MENU-4: mejor agrandar el plato que remendarlo (ningún plato pequeño con dos o más complementos añadidos)', () => {
+  // Un plato por debajo del 80 % del centro de su margen (rangoPlato) en una comida con dos o más complementos
+  // añadidos es un plato remendado. Única excepción: la vegetariana o vegana con más del 25 % de la energía en
+  // proteína, que tiene que sumar proteína como sea (yogur de soja, edamame, tofu).
+  let n = 0, platos = 0;
+  for (const { caso, menu, objetivo, dieta } of MENUS) {
+    const muchaProteina = dieta !== 'omnivora' && objetivo.proteina * 4 / objetivo.kcal > 0.25;
+    for (const d of menu.dias) for (const [c, cm] of Object.entries(d)) {
+      const añadidos = cm.extras.filter(x => !fijo(c, x)).reduce((s, x) => s + x.k, 0);
+      for (const x of cm.platos) {
+        platos++;
+        const [lo, hi] = M.rangoPlato(x.r, c);
+        if (añadidos < 2 || x.f >= 0.8 * (lo + hi) / 2 - 1e-9) continue;
+        assert.ok(muchaProteina, `${caso} ${c}: ${x.r} ×${x.f} (margen ${lo}-${hi}) con ${cm.extras.map(y => `${y.c}×${y.k}`)}`);
+        n++;
+      }
+    }
+  }
+  assert.ok(n < platos * 0.01, `${n} de ${platos}`);
 });
 
 test('C-NUT-0-3: con «como de todo», como mucho un plato de soja o seitán a la semana; en la vegetariana y la vegana, sin tope', () => {

@@ -304,7 +304,7 @@ export function menuConPropuesta(ctx, propuesta, { sinCifras = false, fijos = nu
   // soja con mucha proteína), un día justo en el borde no decide.
   const tol = tolerancia(ctx.objetivo);
   const lejos = m => m.dias.reduce((s, dd) => { const v = desvio(resumenDia(dd, p), ctx.objetivo); return s + fueraDe(v.k, tol.k) + fueraDe(v.p, tol.p); }, 0);
-  if (fuera(menu) > fuera(reglas) && lejos(menu) > lejos(reglas) * 1.05 + 1e-6) return deReglas('con los platos de la IA no cuadraban las raciones');
+  if (fuera(menu) > fuera(reglas) && lejos(menu) > lejos(reglas) * 1.1 + 1e-6) return deReglas('con los platos de la IA no cuadraban las raciones');
   // Y nunca más días que las reglas por debajo del suelo de seguridad o por encima del techo (C-NUT-SEG-8).
   const duros = limitesDuros(ctx.objetivo);
   const rotos = m => m.dias.filter(dd => { const v = desvio(resumenDia(dd, p), ctx.objetivo); return v.k < duros.sueloK - 0.005 || v.p > duros.techoP + 0.005; }).length;
