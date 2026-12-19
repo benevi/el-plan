@@ -2,11 +2,14 @@
 // 'libre'. Bienvenida con nombre y color, ni rastro de IA ni de la nube en ninguna pantalla ni hoja (y ni una
 // llamada a /api), semana y sesión por reglas, «Qué trabajar hoy» en vez del texto libre, copias solo a archivo
 // (que no se mezclan con las de Víctor y Virginia) y la nota de salud y datos en la bienvenida y en Ajustes.
+// Con la fecha fija en un miércoles: en sábado y domingo los días ya pasados de la semana no se marcan (E2) y el
+// recorrido sería otro. El fin de semana tiene su propia prueba al final.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { modulo, estadoBase } from '../ayuda/comun.mjs';
+import { modulo, estadoBase, fijarFecha } from '../ayuda/comun.mjs';
 import { montar, esperar } from '../ayuda/dom.mjs';
 
+let reloj = fijarFecha('2026-12-09T10:00'); // miércoles (semana 2026-W50)
 const llamadas = [];
 const a = await montar({
   hash: '',
@@ -16,7 +19,7 @@ const a = await montar({
     globalThis.fetch = espia; w.fetch = espia;
   },
 });
-after(() => a.cerrar());
+after(() => { reloj.restaurar(); a.cerrar(); });
 const { doc, w } = a;
 const $ = s => doc.querySelector(s);
 const $$ = s => [...doc.querySelectorAll(s)];
@@ -256,6 +259,34 @@ test('copias a archivo: la de esta persona vuelve; la de otra pide confirmación
   assert.throws(() => est.importar(JSON.stringify({ ...copia, persona: { nombre: '  ' } })), /no dice de quién es/);
   await a.ir('hoy');
   assert.equal(a.pantallaRota(), false);
+});
+
+test('fin de semana (E2): en sábado y en domingo se monta la semana desde hoy y se prepara la sesión de hoy', async () => {
+  for (const [fecha, hoy, nombre] of [['2026-12-19T10:00', 6, 'sábado'], ['2026-12-20T10:00', 7, 'domingo']]) {
+    reloj.restaurar(); reloj = fijarFecha(fecha);
+    est.cambiar(S => { S.plan = null; }, 'plan'); // semana sin plan (el del miércoles es de la anterior)
+    await a.ir('perfil'); await a.ir('hoy');
+    a.clic('[data-act="entrenador.plan"]');
+    await a.tic();
+    // Los días pasados ni se marcan ni se tocan; sin ningún día de hoy en adelante no hay botón que no sirva.
+    for (let d = 1; d < hoy; d++) assert.ok($(`.hoja [data-act="entrenador.psDia"][data-v="${d}"]`).disabled, `${nombre}: el día ${d} se puede tocar`);
+    assert.equal($('.hoja [data-act="entrenador.crearPlan"]'), null, nombre);
+    assert.match($('.hoja').textContent, /Marca al menos un día de hoy en adelante/);
+    a.clic(`.hoja [data-act="entrenador.psDia"][data-v="${hoy}"]`);
+    await a.tic();
+    assert.equal($$('.hoja [data-act="entrenador.crearPlan"]').length, 1, nombre);
+    assert.match($('.hoja [data-act="entrenador.crearPlan"]').textContent, /Montar mi semana/);
+    assert.match($('.hoja').textContent, /1 día por planificar/);
+    revisar('hoja de la semana en ' + nombre);
+    a.clic('.hoja [data-act="entrenador.crearPlan"]');
+    await esperar(() => est.estado().plan && !$('.hoja'));
+    assert.deepEqual(est.estado().plan.dias.map(d => d.diaSemana), [hoy], nombre);
+    assert.match(a.vista().textContent, /Hoy toca/);
+    a.clic('[data-act="entrenador.prepararHoy"]');
+    await esperar(() => $('.hoja.checkin [data-act="entrenador.crearHoy"]'));
+    revisar('check-in en ' + nombre);
+    await cerrarHojas();
+  }
 });
 
 test('la app no ha llamado nunca a /api (ni a ningún sitio)', async () => {
