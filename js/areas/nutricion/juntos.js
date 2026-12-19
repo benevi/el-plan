@@ -16,15 +16,18 @@ import { RECETAS } from '../../datos/recetas.js';
 import { ALIMENTOS, SUSTITUTOS } from '../../datos/alimentos.js';
 import { preferencias } from './motor.js';
 import { contextoMenu } from './ia.js';
+import { datosNutricion, objetivosDiarios } from './energia.js';
 import {
   idsPublicables, adaptacionesDe, variantesDe, publicacion, resolverComun, menuDeComun, normalizarMenuJuntos, otraVersion,
-  VERSION_MENU_JUNTOS, MAX_VUELTA,
+  racionesDe, racionesSinCuidado, racionesPareja, VERSION_MENU_JUNTOS, MAX_VUELTA,
 } from './comun.js';
 
 export const CLAVE_MENU_JUNTOS = 'pipos4-juntos-menu';
 // Lo que Perfil › Entrenar juntos dice que se comparte además (C-JUNTOS-10); vive aquí porque habla de comida.
 // Con lo que se puede deducir de ello (C-NUT-JUNTOS-2; texto aprobado por Víctor el 10-12-2026).
-export const QUE_COMPARTE_MENU = ' y, si usáis Comida, qué recetas le valen a cada uno para la comida y la cena y qué ingredientes cambia (de ahí se podría deducir alguna alergia o intolerancia, la dieta o si una receta se adapta por embarazo, lactancia o tensión alta)';
+// Con el tamaño de las raciones de los platos comunes, para la lista de la compra conjunta (C-NUT-JUNTOS-11; aprobado
+// por Víctor el 19-12-2026).
+export const QUE_COMPARTE_MENU = ' y, si usáis Comida, qué recetas le valen a cada uno para la comida y la cena y qué ingredientes cambia (de ahí se podría deducir alguna alergia o intolerancia, la dieta o si una receta se adapta por embarazo, lactancia o tensión alta), y el tamaño de las raciones de cada uno en la comida y la cena comunes, para que la lista de la compra sea para los dos (de ahí se podría hacer una idea aproximada de cuánto come cada uno)';
 const leer = () => { try { const x = JSON.parse(globalThis.localStorage.getItem(CLAVE_MENU_JUNTOS) || 'null'); return x && typeof x === 'object' && x.v === 1 ? x : { v: 1 }; } catch { return { v: 1 }; } };
 const escribir = x => { try { globalThis.localStorage.setItem(CLAVE_MENU_JUNTOS, JSON.stringify({ ...x, v: 1 })); } catch { /* sin espacio */ } };
 const oyentes = new Set();
@@ -79,12 +82,28 @@ function misDatos(S, { rapido = false } = {}) {
 function mioDe(semana, x = leer()) { return x.mio && x.mio.semana === semana ? x.mio : { semana, vuelta: 0, no: [] }; }
 // La huella del menú común que sirve este móvil esta semana ('' si sirve el suyo): la pareja la compara con la suya.
 const servido = (S, semana) => { const m = S && S.nutricion && S.nutricion.menu; return m && m.semana === semana && m.juntos ? m.juntos.h : ''; };
+// Las raciones que publicaría una persona sin el riñón ni la relación difícil con la comida, con su mismo perfil y los
+// mismos platos (memorizado: solo cambia con el menú o el perfil).
+const memoSinCuidado = { k: null, v: null };
+function racionesSinCuidadoDe(S, menu) {
+  const n = { ...S.nutricion, renal: false, tca: false, menu: null };
+  const objetivo = objetivosDiarios(datosNutricion({ ...S, nutricion: n }));
+  const ctx = objetivo.ok ? { objetivo, nutricion: n, semana: menu.semana, semilla: 0, anteriores: [] } : null;
+  const k = huella([JSON.stringify(menu.dias.map(dd => Object.values(dd).map(cm => cm.platos.map(x => x.r)))), menu.juntos && menu.juntos.h, JSON.stringify(objetivo), JSON.stringify(n)]);
+  if (memoSinCuidado.k !== k) { memoSinCuidado.k = k; memoSinCuidado.v = racionesSinCuidado(menu, ctx); }
+  return memoSinCuidado.v;
+}
 export function miPublicacion(S, semana = semanaISO(), op = {}) {
   if (!menuJuntosPosible(S) || menuJuntosApagado()) return undefined;
   const d = misDatos(S, op);
   if (!d) return null;
   const m = mioDe(semana);
-  return publicacion({ semana, ids: d.ids, ad: d.ad, gu: d.gu, vuelta: m.vuelta || 0, no: m.no || [], h: servido(S, semana), ia: m.ia || null });
+  const menu = S.nutricion.menu;
+  // C-NUT-JUNTOS-11: con el riñón o la relación difícil con la comida, las raciones de una persona sin ese cuidado
+  // con los mismos platos y su mismo perfil (nunca nada calculado con el cuidado).
+  const n = S.nutricion;
+  const r = !menu || menu.semana !== semana ? null : n.renal === true || n.tca === true ? racionesSinCuidadoDe(S, menu) : racionesDe(menu);
+  return publicacion({ semana, ids: d.ids, ad: d.ad, gu: d.gu, vuelta: m.vuelta || 0, no: m.no || [], h: servido(S, semana), ia: m.ia || null, r });
 }
 
 // ── Lo que llega de la pareja ──
@@ -118,7 +137,7 @@ escucharJuntos(() => avisar()); // emparejar, dejarlo, un fallo de red…
 // está calculado devuelve undefined y lo calcula después (y avisa).
 const memo = { k: '', r: null };
 let tCalculo = null;
-const sinH = d => (d && typeof d === 'object' ? { ...d, h: '' } : d); // lo servido no cambia la resolución
+const sinH = d => (d && typeof d === 'object' ? { ...d, h: '', r: undefined } : d); // lo servido (y sus raciones) no cambia la resolución
 export function comunDeseado(S, semana = semanaISO(), { rapido = false } = {}) {
   if (!menuJuntosPosible(S) || menuJuntosApagado()) return null;
   const J = leerJuntos(), x = leer();
@@ -183,6 +202,16 @@ export function menuComunPara(S, { semana = semanaISO(), semilla = 0, propuesta 
     rechazar(r.comun.huella, semana);
   }
   return null;
+}
+
+// La lista de la compra conjunta (C-NUT-JUNTOS-11). null: este menú no tiene platos comunes (la lista es solo suya).
+// { platos: [{ d, c, i, r, f }] } con las raciones de la pareja en los huecos comunes, o { platos: null } si la pareja
+// aún no las ha publicado (otra versión de la app, otro menú común o un documento que no se entiende).
+export function racionesDeLaPareja(S, menu) {
+  if (!menu || !menu.juntos || !menuJuntosPosible(S) || menuJuntosApagado()) return null;
+  const s = suyoDe();
+  const platos = s && s.semana === menu.semana && s.r ? racionesPareja(menu, s.r) : null;
+  return { platos };
 }
 
 // ¿Toma la pareja esta receta con otra variante de gusto? (para el aviso neutro de la receta; C-NUT-JUNTOS-10)

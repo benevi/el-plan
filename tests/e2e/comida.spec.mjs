@@ -141,7 +141,7 @@ async function recorrido(page, B, { libre = false, mirar = async () => {} } = {}
   await mirar('2c-menu-adaptado');
   // Hoy: la línea discreta
   await page.goto(B + '#hoy');
-  await expect(page.locator('.linea-comida')).toContainText('Comida de hoy');
+  await expect(page.locator('.linea-comida')).toContainText('Hoy, comida del mediodía');
   await mirar('8-hoy-con-comida');
 }
 

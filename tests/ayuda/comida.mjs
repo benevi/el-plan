@@ -103,17 +103,26 @@ export async function recorridoComida(modo) {
     assert.equal($('[data-act="comida.dia"][aria-pressed="true"]').dataset.v, '2');
     assert.match($('.comida-semana').textContent, /del 7 al 13 de diciembre/);
     assert.match($('.comida-dia-t').textContent, /Miércoles 9/);
-    assert.deepEqual($$('.comida-comida h2').map(x => x.textContent), ['Desayuno', 'Media mañana', 'Comida', 'Merienda', 'Cena']);
+    assert.deepEqual($$('.comida-comida h2').map(x => x.textContent), ['Desayuno', 'Media mañana', 'Comida del mediodía', 'Merienda', 'Cena']);
     const m = nut().menu, p = prefs();
     const r = M.resumenDia(m.dias[2], p);
     assert.match($('.comida-resumen').textContent, new RegExp(`Energía${r.kcal} de ${m.objetivo.kcal} kcal`));
     assert.ok($('.comida-resumen .avance i[data-var]'));
-    // Cada plato: nombre, ración en gramos, kcal y proteína (los de la receta escalada).
+    // Cada plato: nombre y una línea corta con la ración en gramos y su energía (los de la receta escalada); la
+    // proteína y el detalle, en la ficha.
     const x = m.dias[2].comida.platos[0], pl = R.plato(x, p);
     const fila = $('[data-act="comida.receta"][data-s="2.comida.0"]');
     assert.match(fila.textContent, new RegExp(pl.receta.n.replace(/[()]/g, '.')));
-    assert.match(fila.textContent, new RegExp(`Ración de unos \\d+ g · ${pl.macros.kcal} kcal · ${Math.round(pl.macros.p)} g de proteína`));
-    assert.match($$('.comida-comida')[0].textContent, /Además: café con leche/i);
+    assert.match(fila.textContent, new RegExp(`≈ \\d+ g · ${pl.macros.kcal} kcal$`));
+    assert.doesNotMatch(fila.textContent, /proteína/);
+    // Los complementos, en una línea corta; el total de la comida solo si suma algo más que su plato.
+    for (const [c, cm] of Object.entries(m.dias[2])) {
+      const sec = $(`#n-${c}-t`).closest('section'), cab = sec.querySelector('.comida-cab').textContent;
+      if (cm.extras.length) assert.match(sec.querySelector('.comida-extra').textContent, /^Además: /);
+      if (cm.platos.length === 1 && !cm.extras.length) assert.doesNotMatch(cab, /kcal/, c);
+      else assert.match(cab, /En total \d+ kcal · \d+ g prot\./, c);
+    }
+    assert.ok($('.comida-resumen details.comida-mas'), 'hidratos, grasa y fibra, plegados');
     assert.match(vista(), /no sustituyen el consejo de un dietista-nutricionista/);
     sinIA('menú');
     // Otro día
@@ -132,7 +141,7 @@ export async function recorridoComida(modo) {
     assert.ok(l);
     assert.equal(l.getAttribute('href'), '#comida');
     const pl = R.plato(nut().menu.dias[2].comida.platos[0], prefs());
-    assert.match(l.textContent, /Comida de hoy/);
+    assert.match(l.textContent, /Hoy, comida del mediodía/);
     assert.ok(l.textContent.includes(pl.receta.n), 'a las 13:30, la comida');
     await a.ir('comida');
   });
@@ -151,7 +160,7 @@ export async function recorridoComida(modo) {
     assert.ok(ing.some(t => t.startsWith(D.ALIMENTOS[id0].n) && t.endsWith(`${g0} ${D.ALIMENTOS[id0].compra.tipo === 'ml' ? 'ml' : 'g'}`)), `${id0} ${g0}`);
     assert.equal(hoja.querySelectorAll('ol li').length, pl.receta.pasos.length);
     assert.match(hoja.querySelector('.ficha-datos').textContent, new RegExp(`${pl.receta.t} min`));
-    assert.match(hoja.querySelector('.ficha-datos').textContent, /Para la comida del miércoles/);
+    assert.match(hoja.querySelector('.ficha-datos').textContent, /Para la comida del mediodía del miércoles/);
     assert.match(hoja.querySelector('.ficha-alergenos').textContent, /Alérgenos:/);
     const et = R.etiquetas(pl.i);
     for (const a2 of et.alergenos) assert.match(hoja.querySelector('.ficha-alergenos').textContent.toLowerCase(), new RegExp(D.ALERGENOS[a2].toLowerCase()));
@@ -176,7 +185,7 @@ export async function recorridoComida(modo) {
     a.clic('.hoja [data-act="comida.alternativas"]');
     await a.tic();
     const filas = $$('.hoja [data-act="comida.cambiar"]');
-    assert.deepEqual(filas.map(b => b.dataset.id), alt.slice(0, 6).map(y => y.r));
+    assert.deepEqual(filas.map(b => b.dataset.id), alt.slice(0, 5).map(y => y.r));
     assert.match(filas[0].textContent, new RegExp(`${alt[0].kcal} kcal`));
     sinIA('alternativas');
     a.clic(filas[1] || filas[0]);
@@ -243,9 +252,26 @@ export async function recorridoComida(modo) {
     await a.ir('comida/compra');
     const l = M.listaCompra(nut().menu, S());
     assert.deepEqual($$('.compra-sec h2').map(x => x.textContent), l.secciones.map(s => s.nombre));
-    const total = l.secciones.reduce((s, x) => s + x.items.length, 0);
-    assert.equal($$('[data-cambio="comida.tachar"]').length, total);
+    assert.equal($$('[data-cambio="comida.tachar"]').length, l.secciones.reduce((s, x) => s + x.items.length, 0));
+    // Lo de casa (aceite, sal…), al final, plegado y fuera de la cuenta (C-NUT-COMPRA-3).
+    assert.equal(l.secciones.at(-1).casa, true);
+    // El encabezado, fuera del <summary> (B5); lo plegado son las cosas.
+    assert.equal($('.compra-casa > h2').textContent, 'Seguro que lo tienes en casa');
+    assert.equal($('.compra-casa summary h2'), null);
+    assert.equal($('.compra-casa details').open, false);
+    const casa = l.secciones.at(-1).items;
+    assert.match($('.compra-casa summary').textContent, new RegExp(`Ver las ${casa.length} cosas`));
+    assert.ok($(`.compra-casa details [data-id="${casa[0].id}"]`));
+    // Si solo se tacha algo de casa, la cuenta no cambia pero se puede desmarcar (B3).
+    const deCasa = $(`.compra-casa [data-cambio="comida.tachar"][data-id="${casa[0].id}"]`);
+    deCasa.checked = true; deCasa.dispatchEvent(new w.Event('change', { bubbles: true }));
+    await a.tic();
+    const total = l.secciones.filter(x => !x.casa).reduce((s, x) => s + x.items.length, 0);
     assert.match($('#compra-cuenta').textContent, new RegExp(`0 de ${total} tachados`));
+    assert.equal($('[data-act="comida.desmarcar"]').hidden, false, 'se puede desmarcar lo de casa');
+    a.clic('[data-act="comida.desmarcar"]'); await a.tic();
+    assert.equal(nut().compra, undefined);
+    assert.equal($('[data-act="comida.desmarcar"]').hidden, true);
     const it = l.secciones[0].items[0];
     assert.ok($(`[data-cambio="comida.tachar"][data-id="${it.id}"]`).closest('li').textContent.includes(it.texto.slice(it.nombre.length + 2)));
     sinIA('compra');
@@ -295,7 +321,7 @@ export async function recorridoComida(modo) {
     // De hoy al domingo: menos cosas, y la cabecera (también la del texto) dice el rango de verdad.
     a.clic('[data-act="comida.compraDias"][data-v="hoy"]');
     await a.tic();
-    assert.ok($$('[data-cambio="comida.tachar"]').length < total);
+    assert.ok($$('.compra-sec:not(.compra-casa) [data-cambio="comida.tachar"]').length < total);
     assert.match($('.comida-semana').textContent, /De hoy al domingo: del 9 al 13 de diciembre/);
     compartido = null;
     w.navigator.share = async d => { compartido = d; };

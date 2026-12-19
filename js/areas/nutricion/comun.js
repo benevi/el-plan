@@ -21,7 +21,7 @@
 
 import { RECETAS } from '../../datos/recetas.js';
 import { ALIMENTOS, SUSTITUTOS } from '../../datos/alimentos.js';
-import { candidatas, restringir, preferencias, montarSemana, clase, FRECUENCIA, PROCESADA_HIPERTENSION, prefsDeCtx, resumenDia, desvio, limitesDuros } from './motor.js';
+import { candidatas, restringir, preferencias, montarSemana, racionarSemana, rangoPlato, clase, FRECUENCIA, PROCESADA_HIPERTENSION, prefsDeCtx, resumenDia, desvio, limitesDuros } from './motor.js';
 import { adaptar, vale } from './recetario.js';
 import { menuConPropuesta } from './propuesta.js';
 import { huella } from '../../reglas/juntos.js';
@@ -192,6 +192,8 @@ export function normalizarMenuJuntos(x) {
     const platos = desempaquetarPlatos(x.ia.p);
     if (platos) out.ia = { base, platos };
   }
+  const r = leerRaciones(x.r);
+  if (r) out.r = r;
   return out;
 }
 // ¿Es un documento de menú de otra versión de la app? (para decirlo en vez de «esperando»)
@@ -199,12 +201,103 @@ export const otraVersion = x => !!x && typeof x === 'object' && Number.isInteger
 // La forma que se publica (lo contrario de normalizarMenuJuntos), con cada campo a su largo fijo (B3: también los
 // rechazos, siempre MAX_NO, y la elección de la IA, siempre presente: vacía si no la hay).
 const rellenarNo = no => { const l = no.slice(-MAX_NO).map(h => rellenar(h, LARGO_H)); while (l.length < MAX_NO) l.push(rellenar('', LARGO_H)); return l; };
-export function publicacion({ semana, ids, ad = {}, gu = [], vuelta = 0, no = [], h = '', ia = null }) {
+export function publicacion({ semana, ids, ad = {}, gu = [], vuelta = 0, no = [], h = '', ia = null, r = null }) {
   return {
+    r: escribirRaciones(r),
     v: VERSION_MENU_JUNTOS, semana, ids: rellenar(empaquetar(ids), LARGO_IDS), ad: rellenar(empaquetarAd(ad), LARGO_AD),
     gu: rellenar(empaquetar(gu).slice(0, LARGO_GU), LARGO_GU), vuelta: String(Math.min(Math.max(0, vuelta | 0), MAX_VUELTA)).padStart(LARGO_VUELTA, '0'), no: rellenarNo(no), h: rellenar(h || '', LARGO_H),
     ia: ia ? { base: rellenar(ia.base, LARGO_H), p: empaquetarPlatos(ia.platos).map(d => rellenar(d, LARGO_DIA)) } : { base: rellenar('', LARGO_H), p: Array(7).fill(rellenar('', LARGO_DIA)) },
   };
+}
+
+// ── Las raciones de los platos comunes (C-NUT-JUNTOS-11, lista de la compra conjunta) ──
+// Para que la lista de la compra de la comida y la cena comunes sea para los dos, cada móvil publica el tamaño de SUS
+// raciones de esos platos: solo el factor de cada plato común, redondeado a 0,1 (nada de energía, objetivos ni salud).
+// Va en su propio campo con su versión: el documento sigue siendo la versión 2 (un móvil con la app anterior lo lee
+// igual e ignora este campo; uno nuevo que no lo encuentra hace la lista solo con lo suyo).
+// { v: 1, h: huella del menú común que sirve (la de `h`), f: 28 huecos (7 días × comida y cena × hasta 2 platos),
+//   cada uno «código de la receta» + «factor × 10 en base 36» (3 a i, de 0,3 a 1,8) o «------» }. Largo fijo siempre.
+export const VERSION_RACIONES = 1;
+export const HUECOS_RACIONES = 7 * PRINCIPALES.length * 2;
+const LARGO_HUECO = LARGO_COD + 1;
+const VACIO = '-'.repeat(LARGO_HUECO);
+// El mínimo es el de cualquiera (FACTOR_MIN): el 0,3 del riñón nunca se publica (delataría el riñón).
+export const RACION_MIN = 0.4, RACION_MAX = 1.8;
+const hueco = (d, c, i) => (d * PRINCIPALES.length + PRINCIPALES.indexOf(c)) * 2 + i;
+// r: { h, platos: [{ d, c, i, r (id de receta), f }] } | null → la forma publicada (siempre del mismo largo).
+export function escribirRaciones(r) {
+  const f = Array(HUECOS_RACIONES).fill(VACIO);
+  const h = r && typeof r.h === 'string' && /^[0-9a-z]{1,16}$/.test(r.h) ? r.h : '';
+  if (h) {
+    for (const x of r.platos || []) {
+      if (!x || !PRINCIPALES.includes(x.c) || !(x.d >= 0 && x.d < 7) || !(x.i === 0 || x.i === 1) || !POR_CODIGO.has(codigoReceta(String(x.r)))) continue;
+      const n = Math.round(Math.min(RACION_MAX, Math.max(RACION_MIN, +x.f || 0)) * 10);
+      f[hueco(x.d, x.c, x.i)] = codigoReceta(x.r) + n.toString(36);
+    }
+  }
+  return { v: VERSION_RACIONES, h: rellenar(h, LARGO_H), f: f.join('') };
+}
+// Lo que llega: forma estricta. null (se ignora entero, como si no lo hubiera) si algo no se entiende: otra versión,
+// un largo distinto, un código que este recetario no conoce o un factor fuera de 0,3-1,8.
+export function leerRaciones(x) {
+  if (!x || typeof x !== 'object' || Array.isArray(x) || x.v !== VERSION_RACIONES || typeof x.f !== 'string' || x.f.length !== HUECOS_RACIONES * LARGO_HUECO) return null;
+  const h = sinRelleno(x.h);
+  if (typeof h !== 'string' || !/^[0-9a-z]{0,16}$/.test(h)) return null;
+  const platos = [];
+  for (let k = 0; k < HUECOS_RACIONES; k++) {
+    const t = x.f.slice(k * LARGO_HUECO, (k + 1) * LARGO_HUECO);
+    if (t === VACIO) continue;
+    if (!/^[0-9a-z]{6}$/.test(t) || !h) return null;
+    const id = POR_CODIGO.get(t.slice(0, LARGO_COD)), n = parseInt(t.slice(LARGO_COD), 36);
+    if (!id || !(n >= RACION_MIN * 10 && n <= RACION_MAX * 10)) return null;
+    const i = k % 2, ci = Math.floor(k / 2) % PRINCIPALES.length, d = Math.floor(k / 2 / PRINCIPALES.length);
+    platos.push({ d, c: PRINCIPALES[ci], i, r: id, f: n / 10 });
+  }
+  return { h, platos };
+}
+// Las raciones de los platos comunes que sirve este móvil (lo que publica): solo los huecos que siguen siendo comunes.
+// Cada factor, dentro del margen normal del plato (rangoPlato sin cuidados, y nunca por debajo de 0,4).
+export function racionesDe(menu) {
+  if (!menu || !menu.juntos || !Array.isArray(menu.dias)) return null;
+  const platos = [];
+  menu.dias.forEach((dd, d) => PRINCIPALES.forEach(c => {
+    if (!esComun(menu, d, c)) return;
+    dd[c].platos.slice(0, 2).forEach((x, i) => {
+      const [, hi] = rangoPlato(x.r, c);
+      platos.push({ d, c, i, r: x.r, f: Math.max(RACION_MIN, Math.min(hi, +x.f || 1)) });
+    });
+  }));
+  return { h: menu.juntos.h, platos };
+}
+// Con el riñón o la relación difícil con la comida (C-NUT-JUNTOS-11) no se publica nada calculado con ese cuidado:
+// los factores salen de racionar los mismos platos como lo haría una persona sin él (`ctxBase`: su objetivo y sus
+// preferencias sin el riñón ni la relación difícil con la comida). Así lo publicado se reparte como el de cualquiera
+// y la lista de la pareja es una aproximación razonable. Si no se puede racionar así (o falta `ctxBase`), cada plato
+// va en el centro de su margen normal (rangoPlato sin cuidados, redondeado a 0,05): la misma forma que la de
+// cualquiera (huella y huecos), sin nada del cuidado, y nunca una forma que solo tendría quien lo tiene.
+const centroPlato = (id, c) => { const [lo, hi] = rangoPlato(id, c); return Math.round((lo + hi) / 2 * 20) / 20; };
+export function racionesSinCuidado(menu, ctxBase) {
+  if (!menu || !menu.juntos || !Array.isArray(menu.dias)) return null;
+  const ids = menu.dias.map(dd => Object.fromEntries(Object.entries(dd).map(([c, cm]) => [c, cm.platos.map(x => x.r)])));
+  let otro = null;
+  try { if (ctxBase) otro = racionarSemana(ctxBase, ids); } catch { otro = null; }
+  const f = (d, c, i, x) => (otro ? otro.dias[d][c].platos[i].f : centroPlato(x.r, c));
+  const dias = menu.dias.map((dd, d) => Object.fromEntries(Object.entries(dd).map(([c, cm]) => [c, { ...cm, platos: cm.platos.map((x, i) => ({ ...x, f: f(d, c, i, x) })) }])));
+  return racionesDe({ ...menu, dias });
+}
+// Las raciones de la pareja que valen para la lista de este menú: las de su mismo menú común (misma huella) y solo en
+// huecos que aquí también son comunes y con el mismo plato. Si algo no cuadra (otro menú, un plato distinto), null:
+// la lista va solo con lo suyo. [] si no hay nada común que sumar.
+export function racionesPareja(menu, r) {
+  if (!menu || !menu.juntos || !r || r.h !== menu.juntos.h) return null;
+  const out = [];
+  for (const x of r.platos) {
+    if (!esComun(menu, x.d, x.c)) continue; // lo ha cambiado a mano aquí: ya no es para los dos
+    const mio = menu.dias[x.d][x.c].platos[x.i];
+    if (!mio || mio.r !== x.r) return null;
+    out.push(x);
+  }
+  return out;
 }
 
 // ── Los platos comunes (C-NUT-JUNTOS-3) ──

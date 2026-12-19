@@ -43,7 +43,7 @@ import { RECETAS, COMPLEMENTOS } from '../../datos/recetas.js';
 import { menuSemana, iaMenuPosible, huellaMenu, revalidar } from './ia.js';
 import { firmaDia } from './propuesta.js';
 import { cumpleComun, platosPrincipales, esComun } from './comun.js';
-import { comunDeseado, desajusteJuntos, menuComunPara, proponer, otraVuelta, lineaJuntos, menuJuntosPosible, menuJuntosApagado, apagarMenuJuntos, escucharMenuJuntos, varianteDePareja } from './juntos.js';
+import { comunDeseado, desajusteJuntos, menuComunPara, proponer, otraVuelta, lineaJuntos, menuJuntosPosible, menuJuntosApagado, apagarMenuJuntos, escucharMenuJuntos, varianteDePareja, racionesDeLaPareja } from './juntos.js';
 import { enLinea, esTopeIA } from '../../nucleo/api.js';
 
 const svg = d => `<svg class="icono" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">${d}</svg>`;
@@ -441,12 +441,28 @@ function resumenHtml(S, c, m, d) {
   const extra = c.obj.ok ? c.obj.avisos.filter(t => t !== AVISO_GENERAL) : [];
   return `<section class="tarjeta comida-resumen" aria-labelledby="n-resumen-t"><h2 id="n-resumen-t" class="solo-lector">El día frente a tu objetivo</h2>
     ${barra('Energía', r.kcal, o.kcal, 'kcal')}${barra('Proteína', r.p, o.proteina, 'g')}
-    <p class="meta">Hidratos ${gramos(r.h)}, grasa ${gramos(r.g)} y fibra ${gramos(r.f)}. Fruta y verdura: unos ${gramos(redondeo10(r.fv))}.</p>
+    <details class="comida-mas"><summary>Hidratos, grasa, fibra, fruta y verdura</summary>
+      <p class="meta">Hidratos ${gramos(r.h)}, grasa ${gramos(r.g)} y fibra ${gramos(r.f)}. Fruta y verdura: unos ${gramos(redondeo10(r.fv))}.</p></details>
     ${extra.map(t => `<p class="meta">${h(t)}</p>`).join('')}</section>${avisos.join('')}`;
 }
 
+// En la tarjeta, el complemento con su nombre corto (el de la receta, si lleva un cambio de ingrediente); con dos
+// unidades, «dos …».
+const CORTO = {
+  'fruta-postre': 'fruta', platano: 'un plátano', pan: 'pan', 'tostada-aceite': 'tostada con aceite', 'frutos-secos': 'frutos secos',
+  'medio-aguacate': 'medio aguacate', 'aceite-extra': 'un chorrito de aceite', 'guarnicion-arroz': 'arroz de guarnición',
+  'guarnicion-patata': 'patata cocida', 'guarnicion-pasta': 'pasta de guarnición', yogur: 'un yogur', skyr: 'un skyr',
+  'queso-batido': 'queso batido', leche: 'un vaso de leche', 'huevo-duro': 'un huevo duro', 'tortilla-claras': 'tortilla de claras',
+  'pavo-lonchas': 'pavo en lonchas', 'yogur-soja': 'un yogur de soja', edamame: 'edamame', 'tofu-plancha': 'tofu a la plancha',
+  'pan-aceite': 'pan con aceite', 'manzana-pera': 'una manzana o una pera', mermelada: 'mermelada',
+};
+const DOS = { pan: 'dos trozos de pan', 'tostada-aceite': 'dos tostadas con aceite', 'pan-aceite': 'dos trozos de pan con aceite', 'yogur-soja': 'dos yogures de soja', mermelada: 'dos cucharadas de mermelada' };
+export function nombreCorto(x, e) {
+  if (e.cambios.length || !CORTO[x.c]) return minus(nombreComplemento(e)) + (x.k > 1 ? ` (×${+x.k})` : '');
+  return x.k > 1 ? DOS[x.c] || `${CORTO[x.c]} (×${+x.k})` : CORTO[x.c];
+}
 function extrasTexto(cm, p) {
-  const l = cm.extras.map(x => { const e = extra(x, p); return e ? minus(nombreComplemento(e)) + (x.k > 1 ? ` (×${+x.k})` : '') : ''; }).filter(Boolean);
+  const l = cm.extras.map(x => { const e = extra(x, p); return e ? nombreCorto(x, e) : ''; }).filter(Boolean);
   return l.length ? `<p class="comida-extra">Además: ${h(listaY(l))}.</p>` : '';
 }
 function comidaHtml(cm, c, d, ctx, m = null) {
@@ -455,7 +471,8 @@ function comidaHtml(cm, c, d, ctx, m = null) {
     const pl = plato(x, ctx.p);
     if (!pl) return '';
     lista.push(...pl.i);
-    const datos = ctx.cifras ? `Ración de unos ${gramos(redondeo10(sumaGramos(pl.i)))} · ${kcal(pl.macros.kcal)} · ${gramos(pl.macros.p)} de proteína` : `${+pl.receta.t} min`;
+    // Una línea corta: los gramos del plato y su energía (la proteína y el detalle, en la ficha).
+    const datos = ctx.cifras ? `≈ ${gramos(redondeo10(sumaGramos(pl.i)))} · ${kcal(pl.macros.kcal)}` : `${+pl.receta.t} min`;
     const adaptada = pl.cambios.length ? `<span class="comida-adaptada">${h(mayus(textoCambios(pl.cambios)))}</span>` : '';
     return `<li><button type="button" class="fila" data-act="comida.receta" data-s="${d}.${h(c)}.${i}"><span class="crece"><b>${h(pl.receta.n)}</b>${adaptada}<span>${h(datos)}</span></span>${ICONOS.sig}</button></li>`;
   }).join('');
@@ -463,7 +480,9 @@ function comidaHtml(cm, c, d, ctx, m = null) {
   const tot = resumenDia({ c: cm }, ctx.p);
   // Marca de los platos comunes del menú para los dos (C-NUT-JUNTOS-6): si se cambia uno a mano, ya no es común.
   const comun = esComun(m, d, c) ? '<span class="comida-comun">Para los dos</span>' : '';
-  return `<section class="tarjeta comida-comida" aria-labelledby="n-${h(c)}-t"><div class="comida-cab"><h2 id="n-${h(c)}-t">${h(NOMBRE_COMIDA[c])}${comun}</h2>${ctx.cifras ? `<span class="cifra">${kcal(tot.kcal)} · ${gramos(tot.p)} prot.</span>` : ''}</div>
+  // El total de la comida solo si suma algo más que su plato (otro plato o complementos): si no, sería la misma cifra.
+  const total = ctx.cifras && (cm.platos.length > 1 || cm.extras.length) ? `<span class="cifra">En total ${kcal(tot.kcal)} · ${gramos(tot.p)} prot.</span>` : '';
+  return `<section class="tarjeta comida-comida" aria-labelledby="n-${h(c)}-t"><div class="comida-cab"><h2 id="n-${h(c)}-t">${h(NOMBRE_COMIDA[c])}${comun}</h2>${total}</div>
     <ul class="lista">${platos}</ul>${extrasTexto(cm, ctx.p)}</section>`;
 }
 
@@ -557,7 +576,7 @@ function hojaAlternativas(s) {
   const S = estado(), sl = slotDe(S, s);
   if (!sl) return;
   const c = contexto(S);
-  const alt = alternativas(sl.m, sl.d, sl.c, sl.i, S).slice(0, 6);
+  const alt = alternativas(sl.m, sl.d, sl.c, sl.i, S).slice(0, 5);
   const actual = plato(sl.x, c.p);
   abrirHoja(`<h2>Cambiar «${h(actual ? nombrePlato(actual) : '')}»</h2>
     <p class="hoja-texto-2">Platos de la misma comida, parecidos en energía y proteína, que respetan tus alergias y la variedad de la semana.${esComun(sl.m, sl.d, sl.c) ? ' Es un plato común con tu pareja: si lo cambias, el cambio es solo para ti.' : ''}</p>
@@ -591,22 +610,39 @@ function datosCompra(S, c) {
   const m = c.n.menu;
   const desde = compraDesdeHoy && m.semana === semanaActual() ? indiceHoy() : 0;
   const dias = [0, 1, 2, 3, 4, 5, 6].filter(i => i >= desde);
-  return { ...listaCompra(m, S, { dias }), desde };
+  // La comida y la cena comunes, para los dos (C-NUT-JUNTOS-11): con las raciones de la pareja si las ha publicado.
+  // Solo los platos: el pan, la guarnición o el postre de cada uno no se publican.
+  const rp = racionesDeLaPareja(S, m);
+  const pareja = rp && Array.isArray(rp.platos) ? rp.platos : null;
+  const juntos = !rp ? null : pareja
+    ? { texto: 'Los platos de la comida y la cena comunes van para los dos: la lista suma tus raciones y las de tu pareja. Lo demás es solo tuyo.' }
+    : { texto: 'Los platos de la comida y la cena comunes son para los dos, pero aún no tengo las raciones de tu pareja: la lista lleva solo las tuyas.' };
+  return { ...listaCompra(m, S, { dias, pareja }), desde, ...(juntos ? { juntos } : {}) };
 }
 function vistaCompra(S, c) {
   const m = c.n.menu;
   if (!nutricionActiva(S) || !m || estadoMenu(S, c) !== 'ok') return vistaMenuOPuesta(S, c);
   const l = datosCompra(S, c), hechos = tachados(c.n, m.semana);
-  const total = l.secciones.reduce((s, x) => s + x.items.length, 0);
-  const marcados = l.secciones.reduce((s, x) => s + x.items.filter(it => hechos.has(it.id)).length, 0);
+  // La cuenta es de lo que hay que comprar; lo de casa va aparte, plegado al final (C-NUT-COMPRA-3).
+  const comprar = l.secciones.filter(x => !x.casa), casa = l.secciones.find(x => x.casa);
+  const total = comprar.reduce((s, x) => s + x.items.length, 0);
+  const marcados = comprar.reduce((s, x) => s + x.items.filter(it => hechos.has(it.id)).length, 0);
+  // «Desmarcar todo» también para lo de casa (si solo has tachado algo de ahí).
+  const algo = marcados || (casa && casa.items.some(it => hechos.has(it.id)));
   const share = typeof navigator !== 'undefined' && typeof navigator.share === 'function';
+  const fila = it => { const t = textoCompra(it, c.cifras), on = hechos.has(it.id); return `<li class="${on ? 'tachado' : ''}"><label class="compra-item"><input type="checkbox" data-cambio="comida.tachar" data-id="${h(it.id)}"${on ? ' checked' : ''}><span class="crece"><span class="compra-nombre">${h(it.nombre)}</span>${t ? `<span class="compra-cant">${h(t)}</span>` : ''}${it.revisar ? '<span class="compra-revisar">Revisa la etiqueta: según la marca puede llevar alérgenos</span>' : ''}</span></label></li>`; };
   return `<p class="comida-volver"><a class="boton boton--texto" href="#comida">${ICONOS.atras}<span>Menú</span></a></p>
     <h1 class="titulo-pantalla">Lista de la compra</h1>
     <p class="comida-semana">${l.desde ? `De hoy al domingo: ${h(rangoSemana(m.semana, l.desde))}` : `Semana ${h(rangoSemana(m.semana))}`}</p>
+    ${l.juntos ? `<p class="compra-juntos">${h(l.juntos.texto)}</p>` : ''}
     ${indiceHoy() > 0 && m.semana === semanaActual() ? segmento('Qué días', 'comida.compraDias', [['semana', 'Toda la semana'], ['hoy', 'De hoy al domingo']], compraDesdeHoy ? 'hoy' : 'semana', { ancho: true }) : ''}
-    <div class="compra-cab"><p class="meta" id="compra-cuenta" role="status">${marcados} de ${total} tachados</p><button type="button" class="boton boton--texto" data-act="comida.desmarcar"${marcados ? '' : ' hidden'}>Desmarcar todo</button></div>
-    ${l.secciones.map(sec => `<section class="tarjeta compra-sec" aria-labelledby="c-${h(sec.id)}"><h2 id="c-${h(sec.id)}">${h(sec.nombre)}</h2>
-      <ul class="compra-lista">${sec.items.map(it => { const t = textoCompra(it, c.cifras), on = hechos.has(it.id); return `<li class="${on ? 'tachado' : ''}"><label class="compra-item"><input type="checkbox" data-cambio="comida.tachar" data-id="${h(it.id)}"${on ? ' checked' : ''}><span class="crece"><span class="compra-nombre">${h(it.nombre)}</span>${t ? `<span class="compra-cant">${h(t)}</span>` : ''}${it.revisar ? '<span class="compra-revisar">Revisa la etiqueta: según la marca puede llevar alérgenos</span>' : ''}</span></label></li>`; }).join('')}</ul></section>`).join('')}
+    <div class="compra-cab"><p class="meta" id="compra-cuenta" role="status">${marcados} de ${total} tachados</p><button type="button" class="boton boton--texto" data-act="comida.desmarcar"${algo ? '' : ' hidden'}>Desmarcar todo</button></div>
+    ${comprar.map(sec => `<section class="tarjeta compra-sec" aria-labelledby="c-${h(sec.id)}"><h2 id="c-${h(sec.id)}">${h(sec.nombre)}</h2>
+      <ul class="compra-lista">${sec.items.map(fila).join('')}</ul></section>`).join('')}
+    ${casa ? `<section class="tarjeta compra-sec compra-casa" aria-labelledby="c-${h(casa.id)}"><h2 id="c-${h(casa.id)}">${h(casa.nombre)}</h2>
+      <p class="ayuda">Aceite, sal, especias y lo de despensa que la semana apenas gasta. Míralo por si se te ha acabado algo.</p>
+      <details class="compra-casa-mas"><summary>Ver ${casa.items.length === 1 ? 'la cosa' : `las ${casa.items.length} cosas`}</summary>
+      <ul class="compra-lista">${casa.items.map(fila).join('')}</ul></details></section>` : ''}
     <button type="button" class="boton boton--ancho compra-compartir" data-act="comida.compartir">${ICONOS_COMIDA.compartir}<span>${share ? 'Compartir la lista' : 'Copiar la lista'}</span></button>
     <p class="ayuda">${marcados ? 'Se comparte lo que te falta por tachar.' : 'Se comparte como texto, sin pasar por ningún servidor.'}</p>`;
 }
@@ -616,7 +652,8 @@ function textoLista(S) {
   const quedan = l.secciones.map(s => ({ ...s, items: s.items.filter(it => !hechos.has(it.id)) })).filter(s => s.items.length);
   if (!quedan.length) return '';
   const cab = l.desde ? `de hoy al domingo, ${rangoSemana(m.semana, l.desde)}` : `semana ${rangoSemana(m.semana)}`;
-  return [`Lista de la compra (${cab})`, ...quedan.map(s => `\n${s.nombre}\n${s.items.map(it => { const t = textoCompra(it, c.cifras); return `- ${it.nombre}${t ? ': ' + t : ''}${it.revisar ? ' (revisa la etiqueta)' : ''}`; }).join('\n')}`)].join('\n');
+  const linea = it => { const t = textoCompra(it, c.cifras); return `- ${it.nombre}${t ? ': ' + t : ''}${it.revisar ? ' (revisa la etiqueta)' : ''}`; };
+  return [`Lista de la compra (${cab})`, ...(l.juntos ? [l.juntos.texto] : []), ...quedan.map(s => `\n${s.nombre}${s.casa ? ' (míralo por si se te ha acabado)' : ''}\n${s.items.map(linea).join('\n')}`)].join('\n');
 }
 
 // ── Ajustes ──
@@ -667,7 +704,7 @@ function vistaAjustes(S, c) {
         : '<p class="ayuda">Valora los platos en su receta (me gusta, no me gusta, no lo quiero) y el menú lo tendrá en cuenta.</p>'}</section>
     <section class="tarjeta comida-sec" aria-labelledby="n-menu-t"><h2 id="n-menu-t">Menú de la semana</h2>
       ${menuJuntosPosible(S) ? `${casilla('comida.juntos', 'menu', !menuJuntosApagado(), 'Menú compartido con tu pareja', 'aria-describedby="n-juntos-ayuda"')}
-      <p class="ayuda" id="n-juntos-ayuda">La comida y la cena, los mismos platos para los dos (solo con lo que os vale a los dos), y cada uno con sus raciones. El desayuno y la merienda son de cada uno. Se comparte, cifrado, qué recetas te valen y qué ingredientes cambias: tu pareja podría deducir alguna alergia o intolerancia, tu dieta o si una receta se adapta por embarazo, lactancia o tensión alta. No se envía ningún dato de salud ni cifras.</p>` : ''}
+      <p class="ayuda" id="n-juntos-ayuda">La comida y la cena, los mismos platos para los dos (solo con lo que os vale a los dos), y cada uno con sus raciones. El desayuno y la merienda son de cada uno. Se comparte, cifrado, qué recetas te valen y qué ingredientes cambias: tu pareja podría deducir alguna alergia o intolerancia, tu dieta o si una receta se adapta por embarazo, lactancia o tensión alta. También se comparte el tamaño de tus raciones de la comida y la cena comunes, para que la lista de la compra sea para los dos: con eso tu pareja podría hacerse una idea aproximada de cuánto comes. No se envía ningún dato de salud, ni calorías, ni objetivos.</p>` : ''}
       <p class="ayuda">Cambia todos los platos de esta semana por otros, con las mismas reglas.</p>
       <button type="button" class="boton boton--secundario boton--ancho" data-act="comida.otroMenu">Otro menú para esta semana</button>
       <p class="ayuda">Si la desactivas, Comida deja de preparar menús y Hoy deja de enseñarlos. Lo que has elegido se guarda.</p>
@@ -746,7 +783,7 @@ export function lineaHoy(S, ahora = new Date()) {
   const cm = m.dias[indiceHoy()][k];
   const nombres = cm.platos.map(x => plato(x, c.p)).filter(Boolean).map((pl, i) => (i ? minus(nombrePlato(pl)) : nombrePlato(pl)));
   if (!nombres.length) return '';
-  return `<a class="linea-comida" href="#comida">${ICONOS_COMIDA.comida}<span class="crece"><b>${h(NOMBRE_COMIDA[k])} de hoy</b><span>${h(listaY(nombres))}</span></span>${ICONOS.sig}</a>`;
+  return `<a class="linea-comida" href="#comida">${ICONOS_COMIDA.comida}<span class="crece"><b>Hoy, ${h(minus(NOMBRE_COMIDA[k]))}</b><span>${h(listaY(nombres))}</span></span>${ICONOS.sig}</a>`;
 }
 
 // ── Acciones ──
@@ -950,9 +987,11 @@ acciones({
     }, 'nutricion-silencio');
     const li = el.closest('li'); if (li) li.classList.toggle('tachado', on);
     const S = estado(), c = contexto(S), l = datosCompra(S, c), hechos = tachados(c.n, c.n.menu.semana);
-    const total = l.secciones.reduce((s, x) => s + x.items.length, 0), marcados = l.secciones.reduce((s, x) => s + x.items.filter(it => hechos.has(it.id)).length, 0);
+    const comprar = l.secciones.filter(x => !x.casa);
+    const total = comprar.reduce((s, x) => s + x.items.length, 0), marcados = comprar.reduce((s, x) => s + x.items.filter(it => hechos.has(it.id)).length, 0);
+    const algo = l.secciones.some(x => x.items.some(it => hechos.has(it.id)));
     const cuenta = $('#compra-cuenta'); if (cuenta) cuenta.textContent = `${marcados} de ${total} tachados`;
-    const quitar = $('#vista [data-act="comida.desmarcar"]'); if (quitar) quitar.hidden = !marcados;
+    const quitar = $('#vista [data-act="comida.desmarcar"]'); if (quitar) quitar.hidden = !algo;
   },
   'comida.desmarcar': () => cambiar(X => { if (X.nutricion) delete X.nutricion.compra; }, 'nutricion'),
   'comida.compartir': async () => {

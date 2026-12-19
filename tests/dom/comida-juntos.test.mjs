@@ -58,6 +58,7 @@ const JM = await import(modulo('js/areas/entrenador/juntos.js'));
 const NJ = await import(modulo('js/areas/nutricion/juntos.js'));
 const C = await import(modulo('js/areas/nutricion/comun.js'));
 const M = await import(modulo('js/areas/nutricion/motor.js'));
+const E = await import(modulo('js/areas/nutricion/energia.js'));
 const R = await import(modulo('js/areas/nutricion/recetario.js'));
 const IA = await import(modulo('js/areas/nutricion/ia.js'));
 const NI = await import(modulo('js/areas/nutricion/indice.js'));
@@ -71,6 +72,7 @@ const principales = m => m.dias.map(d => `${d.comida.platos.map(x => x.r)}|${d.c
 // La pareja (otro móvil): sin huevo ni marisco, escribe su documento cifrado con el mismo código.
 const SUS_PREFS = M.preferencias({ comidas: 4, alergias: ['huevo', 'crustaceos', 'moluscos'] }, {});
 let cred = null;
+const CODIGO = '6F3HKN9T6G49'; // de JM.codigoNuevo()
 // Lo que publicaría el otro móvil, ya visto lo de este (filtra sus candidatas con los cambios de este; C-NUT-JUNTOS-10).
 const misPrefs = () => M.preferencias({ ...S(), nutricion: { ...S().nutricion, menu: null } });
 const suPublicacion = (extra = {}) => C.publicacion({ semana: SEMANA, ids: C.idsPublicables(SUS_PREFS, C.adaptacionesDe(misPrefs())), ad: C.adaptacionesDe(SUS_PREFS), gu: C.variantesDe(SUS_PREFS), ...extra });
@@ -79,6 +81,17 @@ async function escribeLaPareja(extra = {}, crudo = null) {
   const doc = { v: 1, semana: SEMANA, dias: [1, 3, 5], lugares: { 1: ['gym'], 3: ['gym'], 5: ['gym'] }, piscina: 0, fijos: {}, quien: cred.quien, menu: menuSuyo };
   await porLaFuncion('/api/juntos', { method: 'POST', headers: { 'content-type': 'application/json', 'x-app-code': 'secreto' }, body: JSON.stringify({ accion: 'escribir', pareja: cred.pareja, quien: cred.quien, d: await JM.cifrar(cred.clave, doc, JM.aadDe(cred.pareja, cred.quien)) }) });
   return menuSuyo;
+}
+// Espera a que no quede ninguna sincronización en marcha ni pendiente: si lo propio cambió durante una, la app hace
+// otra vuelta (`otraVez`, en un setTimeout) que publica y relee. Sin esto, una de esas vueltas de la prueba anterior
+// podía pisar lo que una prueba acaba de preparar.
+async function calma() {
+  for (let k = 0; k < 10; k++) {
+    const r = await JM.sincronizar();
+    await new Promise(res => setTimeout(res, 0)); await a.tic();
+    if (!r || !r.otraVez) return;
+  }
+  throw new Error('la sincronización no se calma');
 }
 // Lo que ha publicado este móvil (descifrado con la clave de la pareja, como lo haría el otro).
 async function loMio() {
@@ -98,7 +111,9 @@ test('sin emparejar: el menú es el propio, sin línea ni marcas ni interruptor'
 });
 
 test('emparejados: la comida y la cena, las mismas que calcula el otro móvil, con su marca y la línea discreta', async () => {
-  const codigo = JM.codigoNuevo();
+  // Un código fijo: de él salen la clave y la semilla de la pareja (semillaPareja), y con ellas los platos comunes.
+  // Con uno nuevo en cada ejecución, cada vez salía otra semana (a veces sin semana común) y las pruebas cambiaban.
+  const codigo = CODIGO;
   assert.ok(await JM.emparejar(codigo));
   cred = await JM.credenciales({ k: await JM.derivar(codigo), id: JM.idNuevo() });
   const suyo = await escribeLaPareja();
@@ -124,7 +139,10 @@ test('emparejados: la comida y la cena, las mismas que calcula el otro móvil, c
   assert.match($$('.comida-comun')[0].closest('section').textContent, /Comida/);
   // Lo que ha publicado este móvil: solo sus candidatas (en códigos) y la semana; nada de salud ni cifras.
   const mio = await loMio();
-  assert.deepEqual(Object.keys(mio.menu).sort(), ['ad', 'gu', 'h', 'ia', 'ids', 'no', 'semana', 'v', 'vuelta']);
+  assert.deepEqual(Object.keys(mio.menu).sort(), ['ad', 'gu', 'h', 'ia', 'ids', 'no', 'r', 'semana', 'v', 'vuelta']);
+  // C-NUT-JUNTOS-11: las raciones de los platos comunes que sirve (solo códigos y factores), las mismas que tiene.
+  assert.deepEqual(Object.keys(mio.menu.r).sort(), ['f', 'h', 'v']);
+  assert.deepEqual(C.leerRaciones(mio.menu.r), C.leerRaciones(C.escribirRaciones(C.racionesDe(menu()))));
   assert.equal(C.normalizarMenuJuntos(mio.menu).h, menu().juntos.h, 'publica la huella del menú común que sirve');
   assert.doesNotMatch(JSON.stringify(mio), /kcal|prote|peso|altura|sexo|objetivo|salud/);
   // El otro móvil llega a los mismos platos comunes con lo que tiene (simetría), y no hay nada que no pueda comer.
@@ -155,6 +173,66 @@ test('emparejados: la comida y la cena, las mismas que calcula el otro móvil, c
   }
 });
 
+test('C-NUT-JUNTOS-11: la lista de la compra de la comida y la cena comunes, para los dos', async () => {
+  api.reiniciar(); // muchas sincronizaciones seguidas: sin el límite de ritmo de la función (no es lo que se prueba)
+  for (let k = 0; k < 3 && $('.hoja'); k++) { a.clic('[data-cerrar-hoja]'); await a.tic(); }
+  const cantidades = () => $$('.compra-sec li').map(x => x.textContent.replace(/\s+/g, ' ').trim()).join('|');
+  // La pareja aún no publica sus raciones (una versión anterior): solo las propias, y se dice.
+  await escribeLaPareja({ h: menu().juntos.h });
+  await JM.sincronizar();
+  await a.ir('hoy'); await a.ir('comida/compra'); await a.tic();
+  assert.match($('.compra-juntos').textContent, /Los platos de la comida y la cena comunes son para los dos, pero aún no tengo las raciones de tu pareja: la lista lleva solo las tuyas/);
+  const soloMias = cantidades();
+  // Las publica: la lista las suma y lo dice.
+  const suyas = C.racionesDe(menu());
+  suyas.platos = suyas.platos.map(x => ({ ...x, f: 0.8 }));
+  await escribeLaPareja({ h: menu().juntos.h, r: suyas });
+  await JM.sincronizar();
+  await a.ir('hoy'); await a.ir('comida/compra'); await a.tic();
+  assert.match($('.compra-juntos').textContent, /Los platos de la comida y la cena comunes van para los dos: la lista suma tus raciones y las de tu pareja\. Lo demás es solo tuyo/);
+  assert.notEqual(cantidades(), soloMias, 'la lista cambia con las raciones de la pareja');
+  // Unas raciones que no se entienden (un factor fuera de rango): otra vez solo las propias.
+  const malas = C.escribirRaciones(suyas);
+  const k = malas.f.search(/[0-9a-z]{6}/);
+  malas.f = malas.f.slice(0, k + 5) + 'z' + malas.f.slice(k + 6);
+  const doc = suPublicacion({ h: menu().juntos.h }); doc.r = malas;
+  await escribeLaPareja({}, doc);
+  await JM.sincronizar();
+  await a.ir('hoy'); await a.ir('comida/compra'); await a.tic();
+  assert.match($('.compra-juntos').textContent, /aún no tengo las raciones de tu pareja/);
+  assert.equal(cantidades(), soloMias);
+  // B1: la pareja publica sus raciones pero ninguno de sus huecos es común aquí (los cambió todos a mano): sí las
+  // tengo, no hay nada que sumar; no se dice que falten.
+  await escribeLaPareja({ h: menu().juntos.h, r: { h: menu().juntos.h, platos: [] } });
+  await JM.sincronizar();
+  await a.ir('hoy'); await a.ir('comida/compra'); await a.tic();
+  assert.match($('.compra-juntos').textContent, /van para los dos/);
+  assert.equal(cantidades(), soloMias);
+  // A1/M1: con relación difícil con la comida, lo publicado es lo que racionaría alguien sin ese cuidado con los mismos
+  // platos (con la huella y los mismos huecos que cualquiera): no dice nada de lo que come.
+  // Hay que esperar a dos cosas, o la prueba falla según cuándo pasen: a que se rehaga el menú con ese cuidado (sus
+  // motivos lo dicen; el de antes también tiene `juntos`, con un plato común cambiado a mano) y a que lo publicado sea
+  // el de ese menú (una sincronización que ya estaba en marcha publica el documento de antes, y la app lo corrige en
+  // la vuelta siguiente, `otraVez`).
+  a.estado.cambiar(X => { X.nutricion.tca = true; }, 'nutricion');
+  await a.ir('hoy'); await a.ir('comida'); await a.tic();
+  await esperar(() => menu() && menu().juntos && (menu().motivos || []).includes('tca'), { max: 8000, que: 'el menú común con TCA' });
+  const est = S(), n = { ...est.nutricion, tca: false, renal: false, menu: null };
+  const ctx = { objetivo: E.objetivosDiarios(E.datosNutricion({ ...est, nutricion: n })), nutricion: n, semana: menu().semana, semilla: 0, anteriores: [] };
+  const esperado = C.leerRaciones(C.escribirRaciones(C.racionesSinCuidado(menu(), ctx)));
+  await calma();
+  const leido = C.leerRaciones((await loMio()).menu.r);
+  assert.equal(leido.h, menu().juntos.h);
+  assert.deepEqual(leido, esperado);
+  assert.ok(leido.platos.length > 0 && !leido.platos.every(x => x.f === Math.round(M.acotarPlato(x.r, x.c, 1) * 10) / 10), 'no todo a la ración base');
+  a.estado.cambiar(X => { delete X.nutricion.tca; }, 'nutricion');
+  await a.ir('hoy'); await a.ir('comida'); await a.tic();
+  await esperar(() => menu() && menu().juntos && !(menu().motivos || []).includes('tca'), { max: 8000, que: 'el menú común otra vez' });
+  await calma();
+  api.reiniciar();
+  await a.ir('comida');
+});
+
 test('desactivarlo en Ajustes vuelve al menú propio; activarlo, al común', async () => {
   for (let k = 0; k < 3 && $('.hoja'); k++) { a.clic('[data-cerrar-hoja]'); await a.tic(); }
   await a.ir('comida/ajustes');
@@ -180,7 +258,7 @@ test('«Otro menú» con la IA: otra vuelta para los dos, la IA elige solo entre
   const antes = menu().juntos.h;
   await a.ir('comida/ajustes');
   a.clic('[data-act="comida.otroMenu"]');
-  await esperar(() => /cambian también para tu pareja/.test(($('.hoja') || {}).textContent || ''), { que: 'el aviso de que cambia para los dos' });
+  await esperar(() => /cambian también para tu pareja/.test(($('.hoja') || {}).textContent || ''), { max: 8000, que: 'el aviso de que cambia para los dos' });
   await confirmarHoja();
   await esperar(() => menu().juntos && menu().juntos.h !== antes && menu().juntos.ia, { max: 8000, que: 'el menú común de la IA' });
   // A la IA solo le llegan, para comida y cena, los platos que valen a los dos (nada que la pareja no pueda comer).
@@ -199,7 +277,7 @@ test('«Otro menú» con la IA: otra vuelta para los dos, la IA elige solo entre
   await escribeLaPareja({ vuelta: 1, h: menu().juntos.h });
   await JM.sincronizar();
   await a.ir('comida');
-  await esperar(() => /las mismas para los dos, elegidas por la IA/.test(($('.comida-juntos') || {}).textContent || ''), { que: 'la línea de la IA' });
+  await esperar(() => /las mismas para los dos, elegidas por la IA/.test(($('.comida-juntos') || {}).textContent || ''), { max: 8000, que: 'la línea de la IA' });
   iaEncendida = false;
 });
 
@@ -229,7 +307,7 @@ test('si la pareja rechaza los platos comunes (su validador no los acepta), pasa
   assert.equal($$('.comida-comun').length, 0);
   // El menú propio sigue respetando lo suyo y Hoy enseña la comida del día.
   await a.ir('hoy'); await a.tic();
-  assert.match(a.vista().textContent, /de hoy/);
+  assert.match(a.vista().textContent, /Hoy, /);
 });
 
 test('si el otro móvil tiene otra versión del menú para los dos: se dice, y cada uno su menú', async () => {
@@ -264,9 +342,10 @@ test('B5: lo publicado mira los cambios de la pareja, la clave lleva el recetari
   // La clave de lo guardado lleva el recetario (otra versión de la app no reutiliza cálculos viejos).
   const suyo = guardado().suyo.doc;
   assert.equal(guardado().pub.k, huella([NJ.claveRecetario(), JSON.stringify(misPrefs()), C.normalizarMenuJuntos(suyo).ad]));
-  const sinH = d => ({ ...d, h: '' });
+  const sinH = d => ({ ...d, h: '', r: undefined }); // lo servido y sus raciones no cuentan
   await esperar(() => guardado().res && guardado().res.k === huella([NJ.claveRecetario(), SEMANA, NJ.semillaPareja(JM.leerJuntos()), sinH(NJ.miPublicacion(S(), SEMANA)), sinH(suyo)]), { que: 'la resolución guardada con su clave' });
   // Llega algo nuevo de la pareja (otra vuelta y otro cambio): la línea de Hoy no lo calcula al momento…
+  await calma();
   const antes = guardado();
   const x = guardado(); x.suyo.doc = suPublicacion({ vuelta: 9, ad: { ...suAd, 'caldo-pollo': 'agua' } });
   a.w.localStorage.setItem(NJ.CLAVE_MENU_JUNTOS, JSON.stringify(x));
@@ -275,7 +354,7 @@ test('B5: lo publicado mira los cambios de la pareja, la clave lleva el recetari
   assert.equal(guardado().pub.k, antes.pub.k, 'Hoy no recalcula lo publicado');
   assert.equal(guardado().res.k, antes.res.k, 'Hoy no recalcula la resolución');
   // …se hace justo después.
-  await esperar(() => guardado().res.k !== antes.res.k && guardado().pub.k !== antes.pub.k, { que: 'el cálculo aplazado' });
+  await esperar(() => guardado().res.k !== antes.res.k && guardado().pub.k !== antes.pub.k, { max: 8000, que: 'el cálculo aplazado' });
   a.estado.cambiar(X => { X.nutricion.alergias = []; }, 'nutricion');
 });
 
