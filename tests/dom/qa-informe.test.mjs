@@ -50,6 +50,27 @@ test('E2: un sábado, «Tu semana» no trae marcados ni deja marcar los días pa
   assert.deepEqual(S.perfil.disponibilidad.diasSemana, []);
 });
 
+test('E2: un domingo, sin días marcados no hay botones; con el domingo, los dos (IA y app) y Hoy deja prepararla', async () => {
+  reloj.restaurar(); reloj = fijarFecha('2026-11-22T10:00'); // domingo
+  await reiniciar(estadoBase());
+  a.clic('[data-act="entrenador.plan"]'); await a.esperar(() => a.doc.querySelector('[data-act="entrenador.psDia"]'));
+  for (const d of [1, 2, 3, 4, 5, 6]) assert.ok(a.doc.querySelector(`[data-act="entrenador.psDia"][data-v="${d}"]`).disabled, `día ${d} se puede tocar`);
+  assert.equal(a.doc.querySelector('[data-act="entrenador.crearPlan"]'), null);
+  assert.match(textoHoja(), /Marca al menos un día de hoy en adelante/);
+  a.clic('[data-act="entrenador.psDia"][data-v="7"]'); await a.tic();
+  assert.deepEqual([...a.doc.querySelectorAll('[data-act="entrenador.crearPlan"]')].map(b => b.dataset.ia), ['1', '0']);
+  assert.match(textoHoja(), /1 día por planificar/);
+  a.clic('[data-act="entrenador.crearPlan"][data-ia="0"]');
+  await a.esperar(() => a.estado.estado().plan && !hoja());
+  assert.deepEqual(a.estado.estado().plan.dias.map(d => d.diaSemana), [7]);
+  await a.ir('perfil'); await a.ir('hoy');
+  assert.match(a.vista().textContent, /Hoy toca/);
+  a.clic('[data-act="entrenador.prepararHoy"]');
+  await a.esperar(() => a.doc.querySelector('.hoja.checkin [data-act="entrenador.crearHoy"]'));
+  a.doc.querySelectorAll('.hoja-fondo').forEach(f => f.remove());
+  reloj.restaurar(); reloj = fijarFecha('2026-11-21T10:00'); // vuelve al sábado de las demás
+});
+
 // ── E3 ──
 test('E3: la hoja del check-in se abre arriba sin foco en la casilla de alarma y no vuelve arriba al tocar una opción', async () => {
   await reiniciar(estadoBase());
