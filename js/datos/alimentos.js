@@ -24,6 +24,11 @@
 //   y sin gluten; leches; yogures…): «No lo quiero» quita todas (C-NUT-VAR-5). casa (C-NUT-COMPRA-3): 1, lo que
 //   seguro que hay en casa (harina, miel, pan rallado); 2, lo de despensa que dura (aceite, arroz, pasta, avena,
 //   legumbres secas, tomate triturado, cacao) y va a «Seguro que lo tienes en casa» si la semana usa poco.
+//   moda (C-NUT-REC-4): ingrediente «de moda» poco habitual en una casa española (hummus, quinoa, tofu, tempeh,
+//   seitán, edamame, skyr, kéfir, bebida y yogur de soja, chía, tahini, crema de cacahuete, tortitas de arroz,
+//   harina de garbanzo). Una receta que lo lleve tal cual está escrita no sale con «como de todo» ni en la dieta
+//   vegetariana; en la vegana, solo como recurso para la proteína. Un cambio de ingrediente (leche por bebida de soja
+//   con alergia a la leche o en la dieta vegana) no cuenta: es el sustituto que toca.
 
 import { ALERGENOS } from './constantes.js';
 export { ALERGENOS };
@@ -99,12 +104,12 @@ const FILAS = [
   ['garbanzos-cocidos', 'Garbanzos cocidos (bote)', 122, 7, 16, 2.4, 5, DE, 'paq:250', { gr: 'legumbre', fam: 'garbanzos', udn: 'bote' }],
   ['alubias-cocidas', 'Alubias blancas cocidas (bote)', 92, 6.5, 12, 0.5, 6, DE, 'paq:250', { gr: 'legumbre', fam: 'alubias', udn: 'bote' }],
   ['alubia-roja-cocida', 'Alubias rojas cocidas (bote)', 98, 7, 13, 0.5, 6, DE, 'paq:250', { gr: 'legumbre', fam: 'alubias', udn: 'bote' }],
-  ['harina-garbanzo', 'Harina de garbanzo', 375, 22, 50, 6.7, 11, DE, 'paq:500', { gr: 'legumbre', fam: 'garbanzos' }],
-  ['hummus', 'Hummus', 180, 7.9, 13, 10, 5, RE, 'paq:200', { gr: 'legumbre', fam: 'garbanzos', al: ['sesamo'], udn: 'tarrina' }],
-  ['edamame', 'Edamame (congelado)', 125, 11.9, 6, 5.2, 5.2, CO, 'paq:400', { gr: 'soja', fam: 'soja', al: ['soja'], udn: 'bolsa' }],
-  ['tofu', 'Tofu firme', 144, 15.5, 1.5, 8, 2, RE, 'paq:250', { gr: 'soja', fam: 'tofu', al: ['soja'], udn: 'bloque' }],
-  ['tempeh', 'Tempeh', 195, 20, 4, 10.8, 5, RE, 'paq:200', { gr: 'soja', fam: 'tempeh', al: ['soja'] }],
-  ['seitan', 'Seitán', 130, 25, 4, 2, 0.5, RE, 'paq:250', { gr: 'seitan', fam: 'seitan', al: ['gluten', 'soja'], revisar: true }], // suele llevar salsa de soja
+  ['harina-garbanzo', 'Harina de garbanzo', 375, 22, 50, 6.7, 11, DE, 'paq:500', { gr: 'legumbre', fam: 'garbanzos', moda: true }],
+  ['hummus', 'Hummus', 180, 7.9, 13, 10, 5, RE, 'paq:200', { gr: 'legumbre', fam: 'garbanzos', al: ['sesamo'], udn: 'tarrina', moda: true }],
+  ['edamame', 'Edamame (congelado)', 125, 11.9, 6, 5.2, 5.2, CO, 'paq:400', { gr: 'soja', fam: 'soja', al: ['soja'], udn: 'bolsa', moda: true }],
+  ['tofu', 'Tofu firme', 144, 15.5, 1.5, 8, 2, RE, 'paq:250', { gr: 'soja', fam: 'tofu', al: ['soja'], udn: 'bloque', moda: true }],
+  ['tempeh', 'Tempeh', 195, 20, 4, 10.8, 5, RE, 'paq:200', { gr: 'soja', fam: 'tempeh', al: ['soja'], moda: true }],
+  ['seitan', 'Seitán', 130, 25, 4, 2, 0.5, RE, 'paq:250', { gr: 'seitan', fam: 'seitan', al: ['gluten', 'soja'], revisar: true, moda: true }], // suele llevar salsa de soja
   // ── Cereales, pan y tubérculos secos ──
   ['arroz', 'Arroz', 350, 7, 78, 0.6, 1.4, DE, 'paq:1000', { gr: 'cereal', fam: 'arroz', casa: 2 }],
   ['arroz-integral', 'Arroz integral', 349, 7.5, 72, 2.7, 3.5, DE, 'paq:1000', { gr: 'cereal', fam: 'arroz', casa: 2 }],
@@ -112,7 +117,7 @@ const FILAS = [
   ['pasta', 'Pasta', 353, 12.5, 71, 1.5, 3, DE, 'paq:500', { gr: 'cereal', fam: 'pasta', al: ['gluten'], casa: 2 }],
   ['pasta-sin-gluten', 'Pasta sin gluten', 353, 7, 77, 1.5, 2, DE, 'paq:500', { gr: 'cereal', fam: 'pasta' }],
   ['fideos-arroz', 'Fideos de arroz', 353, 6, 80, 0.6, 1.6, DE, 'paq:200', { gr: 'cereal' }],
-  ['quinoa', 'Quinoa', 364, 14, 60, 6, 7, DE, 'paq:500', { gr: 'cereal' }],
+  ['quinoa', 'Quinoa', 364, 14, 60, 6, 7, DE, 'paq:500', { gr: 'cereal', moda: true }],
   ['cuscus', 'Cuscús', 355, 12.8, 72, 0.6, 5, DE, 'paq:500', { gr: 'cereal', al: ['gluten'] }],
   ['copos-avena', 'Copos de avena', 373, 13.5, 59, 7, 10, DE, 'paq:500', { gr: 'cereal', al: ['gluten'], casa: 2 }],
   ['pan-integral', 'Pan integral', 245, 9, 41, 3.5, 7, PA, 'ud:400', { gr: 'cereal', fam: 'pan', al: ['gluten'], udn: 'barra' }],
@@ -120,7 +125,8 @@ const FILAS = [
   ['pan-sin-gluten', 'Pan sin gluten', 253, 4, 45, 5, 6, PA, 'paq:300', { gr: 'cereal', fam: 'pan' }],
   ['tortilla-trigo', 'Tortillas de trigo (wraps)', 300, 8.5, 48, 7.5, 3, PA, 'paq:240', { gr: 'cereal', fam: 'tortilla', al: ['gluten'], ent: 40 }],
   ['tortilla-maiz', 'Tortillas de maíz', 220, 5.7, 40, 2.8, 6, PA, 'paq:300', { gr: 'cereal', fam: 'tortilla', ent: 30 }],
-  ['tortitas-arroz', 'Tortitas de arroz', 387, 8, 80, 3, 4, DE, 'paq:130', { gr: 'cereal' }],
+  ['tortitas-arroz', 'Tortitas de arroz', 387, 8, 80, 3, 4, DE, 'paq:130', { gr: 'cereal', moda: true }],
+  ['placas-lasana', 'Placas de lasaña', 353, 12.5, 71, 1.5, 3, DE, 'paq:500', { gr: 'cereal', fam: 'pasta', al: ['gluten'], udn: 'caja' }], // como la pasta seca (BEDCA)
   ['pan-rallado', 'Pan rallado', 370, 12, 71, 4, 4, DE, 'paq:250', { gr: 'cereal', al: ['gluten'], casa: 1 }],
   ['harina', 'Harina de trigo', 349, 10, 73, 1.2, 3, DE, 'paq:1000', { gr: 'cereal', al: ['gluten'], casa: 1 }],
   ['maicena', 'Harina fina de maíz', 356, 0.3, 88, 0.1, 0.9, DE, 'paq:400', { gr: 'cereal', casa: 1 }],
@@ -130,9 +136,10 @@ const FILAS = [
   ['yogur-natural', 'Yogur natural', 61, 3.8, 4.7, 3, 0, LA, 'ud:125', { gr: 'lacteo', fam: 'yogur', o: 'l', al: ['lacteos'], lac: true, udn: 'yogur' }],
   ['yogur-sin-lactosa', 'Yogur natural sin lactosa', 61, 3.8, 4.7, 3, 0, LA, 'ud:125', { gr: 'lacteo', fam: 'yogur', o: 'l', al: ['lacteos'], udn: 'yogur' }],
   ['yogur-griego', 'Yogur griego natural', 116, 6, 4, 8.5, 0, LA, 'ud:125', { gr: 'lacteo', fam: 'yogur', o: 'l', al: ['lacteos'], lac: true, udn: 'yogur' }],
-  ['skyr', 'Skyr natural', 62, 11, 4, 0.2, 0, LA, 'ud:150', { gr: 'lacteo', fam: 'skyr', o: 'l', al: ['lacteos'], lac: true, udn: 'tarrina' }],
+  ['skyr', 'Skyr natural', 62, 11, 4, 0.2, 0, LA, 'ud:150', { gr: 'lacteo', fam: 'skyr', o: 'l', al: ['lacteos'], lac: true, udn: 'tarrina', moda: true }],
   ['queso-fresco-batido', 'Queso fresco batido 0 %', 47, 8, 3.5, 0.2, 0, LA, 'paq:500', { gr: 'lacteo', fam: 'queso-batido', o: 'l', al: ['lacteos'], lac: true, udn: 'tarrina' }],
-  ['kefir', 'Kéfir', 60, 3.5, 4, 3.3, 0, LA, 'ml:500', { gr: 'lacteo', o: 'l', al: ['lacteos'], lac: true }],
+  ['kefir', 'Kéfir', 60, 3.5, 4, 3.3, 0, LA, 'ml:500', { gr: 'lacteo', o: 'l', al: ['lacteos'], lac: true, moda: true }],
+  ['cuajada', 'Cuajada', 92, 5.5, 4.5, 5.8, 0, LA, 'ud:125', { gr: 'lacteo', fam: 'cuajada', o: 'l', al: ['lacteos'], lac: true, udn: 'tarrina' }], // BEDCA (cuajada de leche de oveja)
   ['queso-burgos', 'Queso fresco tipo Burgos 0 %', 66, 11.6, 4, 0.4, 0, RE, 'paq:250', { gr: 'queso', fam: 'queso-fresco', o: 'l', al: ['lacteos'], lac: true }],
   ['queso-crema', 'Queso crema ligero', 147, 7, 5, 11, 0, RE, 'paq:200', { gr: 'queso', o: 'l', al: ['lacteos'], lac: true, udn: 'tarrina' }],
   ['requeson', 'Requesón', 98, 11, 3.5, 4.5, 0, RE, 'paq:250', { gr: 'queso', fam: 'requeson', o: 'l', al: ['lacteos'], lac: true, udn: 'tarrina' }],
@@ -141,9 +148,9 @@ const FILAS = [
   ['queso-cabra', 'Queso de cabra (rulo)', 292, 18, 1, 24, 0, RE, 'paq:200', { gr: 'queso', fam: 'queso-cabra', o: 'l', al: ['lacteos'], lac: true, noEmb: true }], // corteza enmohecida, poco hecho
   ['parmesano', 'Queso parmesano', 392, 35, 0, 28, 0, RE, 'paq:100', { gr: 'queso', fam: 'parmesano', o: 'l', al: ['lacteos'] }],
   ['queso-curado', 'Queso curado', 412, 26, 0.5, 34, 0, RE, 'paq:250', { gr: 'queso', fam: 'queso-curado', o: 'l', al: ['lacteos'] }],
-  ['bebida-soja', 'Bebida de soja sin azúcar', 33, 3.3, 0.6, 1.8, 0.6, LA, 'ml:1000', { gr: 'lacteo', al: ['soja'] }],
+  ['bebida-soja', 'Bebida de soja sin azúcar', 33, 3.3, 0.6, 1.8, 0.6, LA, 'ml:1000', { gr: 'lacteo', al: ['soja'], moda: true }],
   ['bebida-avena', 'Bebida de avena', 46, 1, 7, 1.5, 0.8, LA, 'ml:1000', { gr: 'lacteo', al: ['gluten'] }],
-  ['yogur-soja', 'Yogur de soja natural', 45, 4, 1.5, 2.3, 1, LA, 'ud:125', { gr: 'lacteo', fam: 'yogur-soja', al: ['soja'], udn: 'yogur' }],
+  ['yogur-soja', 'Yogur de soja natural', 45, 4, 1.5, 2.3, 1, LA, 'ud:125', { gr: 'lacteo', fam: 'yogur-soja', al: ['soja'], udn: 'yogur', moda: true }],
   ['huevo', 'Huevo', 140, 12.6, 0.7, 9.5, 0, LA, 'ud:55', { gr: 'huevo', fam: 'huevo', o: 'h', al: ['huevo'], ent: 55, udn: 'huevo' }],
   ['claras', 'Claras de huevo pasteurizadas', 50, 10.9, 0.7, 0.2, 0, LA, 'paq:500', { gr: 'huevo', fam: 'huevo', o: 'h', al: ['huevo'], udn: 'brick' }],
   // ── Carne ──
@@ -178,6 +185,7 @@ const FILAS = [
   ['mejillones', 'Mejillones (carne, cocidos)', 172, 23.8, 7.4, 4.5, 0, CO, 'paq:400', { gr: 'marisco', fam: 'mejillon', o: 'm', al: ['moluscos'], udn: 'bolsa' }], // USDA FDC (mejillón cocido al vapor)
   ['calamar', 'Calamar', 90, 15.6, 3, 1.4, 0, PE, 'g:50', { gr: 'marisco', fam: 'calamar', o: 'm', al: ['moluscos'] }],
   ['sepia', 'Sepia', 76, 16, 0.8, 0.7, 0, PE, 'g:50', { gr: 'marisco', fam: 'sepia', o: 'm', al: ['moluscos'] }],
+  ['almejas', 'Almejas', 72, 12.6, 2.6, 1, 0, PE, 'g:50', { gr: 'marisco', fam: 'almeja', o: 'm', al: ['moluscos'] }], // BEDCA (almeja, parte comestible)
   ['pulpo', 'Pulpo cocido', 101, 20, 2, 1.5, 0, RE, 'paq:200', { gr: 'marisco', fam: 'pulpo', o: 'm', al: ['moluscos'] }],
   // ── Frutos secos y semillas ──
   ['nueces', 'Nueces', 670, 15, 7, 65, 6.7, DE, 'paq:200', { gr: 'fruto-seco', al: ['frutos-cascara'] }],
@@ -186,11 +194,11 @@ const FILAS = [
   ['anacardos', 'Anacardos', 566, 18, 23, 44, 3.3, DE, 'paq:200', { gr: 'fruto-seco', al: ['frutos-cascara'] }],
   ['pistachos', 'Pistachos', 570, 20, 18, 45, 10, DE, 'paq:200', { gr: 'fruto-seco', al: ['frutos-cascara'] }],
   ['cacahuetes', 'Cacahuetes', 580, 26, 7.6, 49, 8.5, DE, 'paq:200', { gr: 'fruto-seco', al: ['cacahuete'] }],
-  ['crema-cacahuete', 'Crema de cacahuete 100 %', 600, 25, 12, 50, 6, DE, 'paq:350', { gr: 'fruto-seco', al: ['cacahuete'], udn: 'tarro' }],
+  ['crema-cacahuete', 'Crema de cacahuete 100 %', 600, 25, 12, 50, 6, DE, 'paq:350', { gr: 'fruto-seco', al: ['cacahuete'], udn: 'tarro', moda: true }],
   ['pipas-calabaza', 'Pipas de calabaza peladas', 580, 30, 5, 49, 6, DE, 'paq:200', { gr: 'fruto-seco' }],
-  ['semillas-chia', 'Semillas de chía', 450, 16.5, 7.7, 30.7, 34.4, DE, 'paq:200', { gr: 'fruto-seco' }],
+  ['semillas-chia', 'Semillas de chía', 450, 16.5, 7.7, 30.7, 34.4, DE, 'paq:200', { gr: 'fruto-seco', moda: true }],
   ['semillas-sesamo', 'Semillas de sésamo', 580, 17.7, 11.7, 49.7, 11.8, DE, 'paq:100', { gr: 'fruto-seco', al: ['sesamo'] }],
-  ['tahini', 'Tahini (crema de sésamo)', 600, 17, 12, 54, 9, DE, 'paq:250', { gr: 'fruto-seco', al: ['sesamo'], udn: 'tarro' }],
+  ['tahini', 'Tahini (crema de sésamo)', 600, 17, 12, 54, 9, DE, 'paq:250', { gr: 'fruto-seco', al: ['sesamo'], udn: 'tarro', moda: true }],
   // ── Aceite, conservas y salsas ──
   ['aceite-oliva', 'Aceite de oliva virgen extra', 899, 0, 0, 99.9, 0, DE, 'ml:1000', { gr: 'grasa', udn: 'botella', casa: 2 }],
   ['aceitunas', 'Aceitunas', 147, 1, 0.5, 15, 3, DE, 'paq:200', { gr: 'grasa', udn: 'bote' }],
@@ -206,6 +214,7 @@ const FILAS = [
   ['mostaza', 'Mostaza', 70, 4, 5, 3.3, 3, DE, 'bas', { al: ['mostaza'] }],
   ['vinagre', 'Vinagre de vino', 18, 0, 0.5, 0, 0, DE, 'bas', { al: ['sulfitos'] }],
   ['miel', 'Miel', 305, 0.3, 76, 0, 0.2, DE, 'paq:500', { o: 'a', udn: 'tarro', casa: 1 }],
+  ['membrillo', 'Dulce de membrillo', 215, 0.4, 53, 0.1, 1.6, DE, 'paq:400', { udn: 'tarrina' }], // BEDCA (carne de membrillo)
   ['mermelada', 'Mermelada', 278, 0.4, 69, 0.1, 1.1, DE, 'paq:350', { udn: 'tarro' }], // USDA FDC (jams and preserves)
   ['chocolate-negro', 'Chocolate negro 85 %', 570, 9.5, 23, 46, 11, DE, 'paq:100', { al: ['soja'], udn: 'tableta' }],
   ['cacao', 'Cacao puro en polvo', 326, 20, 15, 14, 30, DE, 'paq:250', { casa: 2 }],
@@ -235,7 +244,7 @@ export const ALIMENTOS = Object.freeze(Object.fromEntries(FILAS.map(([id, n, kca
   return [id, Object.freeze({
     id, n, kcal, p, h, g, f, sec, compra: Object.freeze({ tipo, tam: tam ? +tam : null }),
     al: Object.freeze(x.al || []), o: x.o || 'v', gr: x.gr || null, fam: x.fam || id,
-    lac: !!x.lac, ent: x.ent || null, noEmb: !!x.noEmb, sal: !!x.sal, potasio: !!x.potasio, revisar: !!x.revisar, udn: x.udn || null,
+    lac: !!x.lac, ent: x.ent || null, noEmb: !!x.noEmb, sal: !!x.sal, potasio: !!x.potasio, revisar: !!x.revisar, moda: !!x.moda, udn: x.udn || null,
     casa: x.casa === 1 || x.casa === 2 ? x.casa : 0,
   })];
 })));
