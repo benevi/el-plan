@@ -17,7 +17,7 @@
 //   que no debe (suplementos, ayunos, salud, cifras, peso o cuerpo, enlaces, órdenes). Con TCA, ningún texto de la
 //   IA: ni notas ni resumen (C-NUT-IA-5).
 
-import { candidatas, restringir, prefsDeCtx, montarSemana, racionarSemana, resumenSemana, resumenDia, dentro, desvio, limitesDuros, tolerancia, fueraDe, estacion, clase, FRECUENCIA, PROCESADA_HIPERTENSION } from './motor.js';
+import { candidatas, restringir, prefsDeCtx, montarSemana, racionarSemana, resumenSemana, resumenDia, dentro, desvio, limitesDuros, tolerancia, fueraDe, estacion, clase, FRECUENCIA, PROCESADA_HIPERTENSION, mundoCabe } from './motor.js';
 import { TIPO_COMIDA, REPARTO } from './energia.js';
 
 export const COMIDAS_IA = ['desayuno', 'mediamanana', 'comida', 'merienda', 'cena'];
@@ -41,7 +41,7 @@ export function candidatosIA(p, { cifras = true, comunes = null } = {}) {
       const r = x.rec;
       porId.set(r.id, {
         id: r.id, n: r.n, c: [tipo], pl: r.pl, cat: x.cat || null, t: r.t,
-        ...(r.temp.length ? { temp: [...r.temp] } : {}), ...(r.cocina ? { cocina: r.cocina } : {}),
+        ...(r.temp.length ? { temp: [...r.temp] } : {}), ...(r.cocina ? { cocina: r.cocina } : {}), ...(x.mundo ? { mundo: true } : {}),
         ...(p.gustos[r.id] === 'gusta' ? { gusta: true } : {}),
         ...(cifras ? { kcal: Math.round(x.m.kcal), p: Math.round(x.m.p) } : {}),
       });
@@ -179,6 +179,12 @@ export function menuConPropuesta(ctx, propuesta, { sinCifras = false, fijos = nu
     if (!sinTope && orden.some(x => (usadas.get(x.rec.id) || 0) >= topeDe(c))) return null; // C-NUT-VAR-1
     const otros = comidas.filter(cc => cc !== c && platos[d][cc]).flatMap(cc => platos[d][cc].map(id => ({ c: cc, x: info(cc, id) })));
     if (!huevoDoble && orden.some(x => x.huevo) && otros.some(o => o.x.huevo)) return null; // un plato con huevo al día (C-NUT-FREC-1)
+    // C-NUT-REC-5: la cocina del mundo, solo sábado y domingo, uno al día y dos a la semana (no se fía del prompt).
+    if (orden.some(x => x.mundo)) {
+      const enDia = otros.filter(o => o.x.mundo).length;
+      const enSemana = platos.reduce((s, dd, i) => s + (i === d ? 0 : comidas.reduce((t, cc) => t + (dd[cc] || []).filter(id => info(cc, id).mundo).length, 0)), 0) + enDia;
+      if (orden.filter(x => x.mundo).length > 1 || !mundoCabe(d, enDia, enSemana)) return null;
+    }
     if (PRINCIPAL(c)) { // C-NUT-VAR-2 y C-NUT-FREC-2: comida y cena sin la misma familia ni la misma clase
       const otra = otros.filter(o => o.c === (c === 'comida' ? 'cena' : 'comida')).map(o => o.x);
       const fams = new Set(otra.map(x => x.fam).filter(Boolean));

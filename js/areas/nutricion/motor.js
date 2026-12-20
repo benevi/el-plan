@@ -26,7 +26,7 @@ import { ALIMENTOS, SECCIONES } from '../../datos/alimentos.js';
 import { semanaISO } from '../../nucleo/modelo.js';
 import {
   receta, plato, extra, macros, frutaVerdura, adaptarReceta, adaptarComplemento, categoria, familia, gruposReceta, gruposDe,
-  prefsNormales, clavePrefs, FACTOR_MIN, FACTOR_MAX,
+  prefsNormales, clavePrefs, FACTOR_MIN, FACTOR_MAX, esModa, esMundo, modaVale,
 } from './recetario.js';
 import { REPARTO, TIPO_COMIDA, datosNutricion, objetivosDiarios, cuidadosDe } from './energia.js';
 
@@ -128,22 +128,52 @@ const rechazada = (id, gustos) => gustos[id] === 'rechazo' || gustos[id] === 'no
 export const ALIMENTOS_SOJA = new Set(['tofu', 'tempeh', 'seitan', 'edamame', 'yogur-soja']); // la bebida de soja, no: es la leche de quien no la toma
 export const MAX_SOJA_OMNIVORA = 1;
 export const esDeSoja = rec => rec.i.some(([id]) => ALIMENTOS_SOJA.has(id));
+// C-NUT-REC-5 (decisión de Víctor del 20-12-2026): la cocina del mundo (texmex, china, tailandesa, francesa,
+// japonesa), solo el fin de semana: sábado y domingo (días 5 y 6 del menú, que empieza el lunes), como mucho un plato
+// al día y dos a la semana. La italiana sencilla es de casa y sale cualquier día.
+export const DIAS_MUNDO = Object.freeze([5, 6]);
+export const MAX_MUNDO_DIA = 1, MAX_MUNDO_SEMANA = 2;
+// ¿Cabe un plato del mundo el día `d` con `enDia` platos del mundo ese día y `enSemana` en la semana (sin contarlo)?
+export const mundoCabe = (d, enDia, enSemana) => DIAS_MUNDO.includes(d) && enDia < MAX_MUNDO_DIA && enSemana < MAX_MUNDO_SEMANA;
+// ¿Rompe el menú la cercanía (C-NUT-REC-4 y 5)? Un plato «de moda» sin la dieta vegana, o uno del mundo entre semana
+// o por encima de los topes. Un menú guardado antes de esta regla se rehace (pantallas: estadoMenu).
+export function fueraDeCercania(menu, p) {
+  if (!menu || !Array.isArray(menu.dias)) return false;
+  let semana = 0;
+  for (let d = 0; d < menu.dias.length; d++) {
+    let dia = 0;
+    for (const cm of Object.values(menu.dias[d] || {})) {
+      for (const x of (cm && cm.platos) || []) {
+        const rec = receta(x.r);
+        if (!rec) continue;
+        if (esModa(rec) && !modaVale(p)) return true;
+        if (esMundo(rec)) { if (!mundoCabe(d, dia, semana)) return true; dia++; semana++; }
+      }
+    }
+  }
+  return false;
+}
 // C-NUT-COMPRA-3: ingredientes que se compran en un envase y de los que el plato usa poco (menos de un tercio): si no
 // están ya abiertos en la semana, el plato cuenta un poco en contra; si lo están, un poco a favor (se aprovechan).
 const envasesDe = lista => lista.filter(([id, g]) => { const a = ALIMENTOS[id]; return a && ['paq', 'ml'].includes(a.compra.tipo) && !a.casa && g < a.compra.tam / 3; }).map(([id]) => id);
 
 // Candidatas de cada tipo de comida con estas preferencias (sin alérgenos, dieta, «no lo quiero», cuidados ni platos
 // rechazados: C-NUT-ALER-2, C-NUT-SEG-5/7, C-NUT-VAR-5). Son también los únicos platos que puede elegir la IA.
-export function candidatas(p) {
+// Lo «de moda» (C-NUT-REC-4) solo con la dieta vegana; `todas`: sin ese filtro (la intersección del menú para los
+// dos, que ya viene filtrada por cada móvil).
+export function candidatas(p, { todas = false } = {}) {
   const out = { desayuno: [], merienda: [], comida: [], cena: [] };
+  const conModa = todas || modaVale(p);
   for (const rec of RECETAS) {
     if (rechazada(rec.id, p.gustos)) continue;
+    const moda = esModa(rec);
+    if (moda && !conModa) continue;
     const ad = adaptarReceta(rec, p);
     if (!ad) continue;
     const info = {
       rec, m: macros(ad.i), cat: categoria(rec), fam: familia(rec, ad.i), grupos: gruposReceta(rec, ad.i),
       bebida: ad.i.some(([id]) => BEBIDAS.includes(id)), huevo: conHuevoLista(ad.i), procesada: conProcesada(ad.i),
-      soja: esDeSoja(rec), envases: envasesDe(ad.i),
+      soja: esDeSoja(rec), envases: envasesDe(ad.i), moda, mundo: esMundo(rec),
     };
     for (const c of rec.c) out[c].push(info);
   }
@@ -159,13 +189,22 @@ export function restringir(cand, comunes) {
 // C-NUT-SEG-8: con el riñón, complementos de energía con poca proteína y poco potasio (los marcados `renal`) y fuera
 // el aguacate, el plátano, la patata y los frutos secos como relleno.
 const SIN_RENAL = ['medio-aguacate', 'platano', 'guarnicion-patata', 'frutos-secos'];
-const complementosVale = p => COMPLEMENTOS.filter(c => (c.renal ? p.renal : !(p.renal && SIN_RENAL.includes(c.id))) && adaptarComplemento(c, p));
+// Los complementos «de moda» (skyr, yogur de soja, edamame, tofu) solo en la dieta vegana (C-NUT-REC-4).
+const complementosVale = p => COMPLEMENTOS.filter(c => (c.renal ? p.renal : !(p.renal && SIN_RENAL.includes(c.id))) && (modaVale(p) || !esModa(c)) && adaptarComplemento(c, p));
 
+// C-NUT-REC-4: legumbres de la vegana a la semana; con la proteína por encima del 25 % de la energía, una menos (el
+// tofu, de recurso, hace falta para acercarse: C-NUT-MENU-6).
+export const VEGANA_LEGUMBRE = 8, VEGANA_LEGUMBRE_PROTEINA = 7;
 // C-NUT-FREC-2: reparto de categorías de proteína entre las 14 comidas y cenas de la semana (AESAN 2022).
-function cuotas(p, rnd, disp) {
+function cuotas(p, rnd, disp, obj) {
   let q;
-  if (p.dieta === 'vegana') q = { legumbre: 7, soja: 5, seitan: 2 };
-  else if (p.dieta === 'vegetariana') q = { legumbre: 5, huevo: 3, queso: 3, soja: 3 };
+  // Vegana: legumbres primero; tofu y seitán, de recurso (C-NUT-REC-4). Vegetariana: sin soja ni seitán (de moda),
+  // salvo sin lácteos, que el tofu ocupa el sitio del queso.
+  if (p.dieta === 'vegana') {
+    const leg = obj && obj.proteina * 4 / obj.kcal > 0.25 ? VEGANA_LEGUMBRE_PROTEINA : VEGANA_LEGUMBRE;
+    q = { legumbre: leg, soja: 12 - leg, seitan: 2 };
+  }
+  else if (p.dieta === 'vegetariana') q = modaVale(p) ? { legumbre: 6, huevo: 4, soja: 4 } : { legumbre: 6, huevo: 4, queso: 4 };
   else {
     // Legumbres 4-5, pescado 3-4 (1-2 azul, 0-1 marisco), carne 3 (ave o conejo; 0-1 roja), huevo el resto (3-4).
     const [L, F] = [[4, 3], [4, 4], [5, 3]][Math.floor(rnd() * 3)];
@@ -174,7 +213,9 @@ function cuotas(p, rnd, disp) {
   }
   // Lo que no hay con estas preferencias pasa primero a su misma clase (un pescado por otro pescado) y después a
   // otras categorías (C-NUT-FREC-3), sin pasar de los máximos.
-  const tope = { 'carne-roja': FRECUENCIA.carneRoja[1], huevo: p.dieta === 'vegana' ? 0 : FRECUENCIA.huevo[1] };
+  // Sin soja con «como de todo» ni en la vegetariana (C-NUT-REC-4), lo que sobra no se lo lleva todo la legumbre:
+  // como mucho su máximo (C-NUT-FREC-1), y lo demás al queso o la carne. La vegana, sin tope (legumbres primero).
+  const tope = { 'carne-roja': FRECUENCIA.carneRoja[1], huevo: p.dieta === 'vegana' ? 0 : FRECUENCIA.huevo[1], ...(p.dieta === 'vegana' ? {} : { legumbre: FRECUENCIA.legumbre[1] }) };
   const libre = k => Math.max(0, Math.min((disp[k] || 0), tope[k] ?? Infinity) - (q[k] || 0));
   const total = () => ['ave', 'carne-roja'].reduce((s, k) => s + (q[k] || 0), 0);
   let resto = 0;
@@ -724,7 +765,7 @@ export function montarSemana(ctx) {
   const vistos = new Set();
   for (const tt of ['comida', 'cena']) for (const x of cand[tt]) if (x.rec.pl !== 'primero' && x.cat && !vistos.has(x.rec.id)) { vistos.add(x.rec.id); disp[x.cat] = (disp[x.cat] || 0) + 1; }
   const hay = (tt, cat) => cand[tt].some(x => x.rec.pl !== 'primero' && x.cat === cat);
-  const plan = colocar(cuotas(p, rnd, disp), rnd, hay);
+  const plan = colocar(cuotas(p, rnd, disp, obj), rnd, hay);
   // Un sesgo por receta para esta semana y semilla: hace que cada semana elija platos distintos entre los que
   // cuadran parecido (C-NUT-VAR-3), sin depender del orden en que se miran.
   const sesgo = new Map(RECETAS.map(r => [r.id, rnd() * 0.6]));
@@ -739,7 +780,7 @@ export function montarSemana(ctx) {
   };
   const huecosHuevo = d => pendientes(d, 'cena', k => k === 'huevo'); // huecos de huevo de los días siguientes
   let usadas = new Map(); // id → veces
-  let cuenta = { carne: 0, carneRoja: 0, procesada: 0, pescado: 0, azul: 0, huevo: 0, soja: 0 };
+  let cuenta = { carne: 0, carneRoja: 0, procesada: 0, pescado: 0, azul: 0, huevo: 0, soja: 0, mundo: 0 };
   // Envases ya abiertos en la semana (C-NUT-COMPRA-3) y complementos ya puestos (POR_SEMANA).
   let abiertos = new Set(), complSemana = new Map();
   const maxSoja = p.dieta === 'omnivora' ? MAX_SOJA_OMNIVORA : Infinity;
@@ -752,7 +793,8 @@ export function montarSemana(ctx) {
     const us = new Map(usadas), cu = { ...cuenta }, ab = new Set(abiertos);
     let hechoK = 0, hechoP = 0, repartoQueda = 1;
     const famsDia = new Set();
-    let huevoHoy = false;
+    let huevoHoy = false, mundoHoy = 0;
+    const mundoVale = x => !x.mundo || mundoCabe(d, mundoHoy, cu.mundo); // C-NUT-REC-5
     for (const c of comidas) {
       const tipo = TIPO_COMIDA[c];
       const share = reparto[c];
@@ -761,7 +803,7 @@ export function montarSemana(ctx) {
       repartoQueda -= share;
       const principal = c === 'comida' || c === 'cena';
       const cat = principal ? plan[c === 'comida' ? 'comidas' : 'cenas'][d] : undefined;
-      const pool = cand[tipo];
+      const pool = cand[tipo].filter(mundoVale);
       const vale = x => {
         if (principal && x.fam && famsDia.has(x.fam)) return false; // C-NUT-VAR-2
         if (x.huevo && (huevoHoy || (cat !== 'huevo' && cu.huevo + pendientes(d, c, k => k === 'huevo') >= FRECUENCIA.huevo[1]))) return false;
@@ -809,6 +851,7 @@ export function montarSemana(ctx) {
           if (p.gustos[id] === 'gusta') pen -= 0.15;
           pen += sesgo.get(id) || 0;
           if (x.soja && p.dieta === 'omnivora') pen += 0.5;
+          if (x.moda && principal) pen += 0.1; // C-NUT-REC-4: en la vegana, de recurso
           if (x.huevo && !principal && tipo !== 'desayuno') pen += 0.4; // el huevo de la semana, mejor en un plato que en la merienda
           for (const e of x.envases) if (!ab.has(e)) pen += 0.12;
         }
@@ -823,6 +866,7 @@ export function montarSemana(ctx) {
         if (x.huevo) { huevoHoy = true; cu.huevo++; }
         if (x.procesada) cu.procesada++;
         if (x.soja) cu.soja++;
+        if (x.mundo) { mundoHoy++; cu.mundo++; }
         for (const e of x.envases) ab.add(e);
         if (esCarne(x.grupos)) cu.carne++;
         if (x.grupos.includes('carne-roja')) cu.carneRoja++;
@@ -1062,6 +1106,9 @@ export function alternativas(menu, d, c, idx, fuente) {
   const maxProcesada = p.hipertension ? PROCESADA_HIPERTENSION : FRECUENCIA.procesada[1];
   const sojaSemana = sin.dias.flatMap(dd => Object.values(dd).flatMap(cm => cm.platos)).filter(x => { const r = receta(x.r); return r && esDeSoja(r); }).length;
   const sojaTope = p.dieta === 'omnivora' && sojaSemana >= MAX_SOJA_OMNIVORA;
+  // C-NUT-REC-5: del mundo, solo el fin de semana y dentro de los topes (sin contar el plato que se cambia).
+  const mundoDe = dd => Object.values(dd).reduce((s, cm) => s + cm.platos.filter(x => esMundo(receta(x.r))).length, 0);
+  const mundoSi = mundoCabe(d, mundoDe(sin.dias[d]), sin.dias.reduce((s, dd) => s + mundoDe(dd), 0));
   const out = [];
   for (const rec of RECETAS) {
     if (rec.id === actual.r || !rec.c.includes(tipo) || rec.pl !== recA.pl || enSemana.has(rec.id) || rechazada(rec.id, p.gustos)) continue;
@@ -1081,6 +1128,8 @@ export function alternativas(menu, d, c, idx, fuente) {
     if (g.includes('carne-roja') && fr.carneRoja >= FRECUENCIA.carneRoja[1]) continue;
     if (conProcesada(ad.i) && fr.procesada >= maxProcesada) continue;
     if (sojaTope && esDeSoja(rec)) continue; // C-NUT-0-3
+    if (esModa(rec) && !modaVale(p)) continue; // C-NUT-REC-4
+    if (esMundo(rec) && !mundoSi) continue; // C-NUT-REC-5
     const m1 = macros(ad.i);
     const f = acotarPlato(rec.id, c, pl.macros.kcal / Math.max(1, m1.kcal), p.renal);
     const x = plato({ r: rec.id, f }, p);
