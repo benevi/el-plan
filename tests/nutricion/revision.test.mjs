@@ -297,7 +297,7 @@ test('17 · plato() no se puede estropear desde fuera; sin ingredientes de sobra
   assert.match(pasos('batido-verde'), /avena/);
   assert.match(pasos('batido-verde'), /plátano/);
   assert.doesNotMatch(pasos('menestra'), /limón/);
-  for (const [id, palabra] of [['arroz-tofu-verduras', /verdura|pimiento|calabac|brócoli|zanahoria/], ['cuscus-pollo', /verdura|calabac|pimiento|zanahoria/], ['pollo-curry-ligero', /verdura|pimiento|calabac|cebolla|espinaca/]]) assert.match(pasos(id), palabra, id);
+  for (const [id, palabra] of [['arroz-tofu-verduras', /verdura|pimiento|calabac|brócoli|zanahoria/], ['paella-verduras', /judía|alcachofa|pimiento/], ['pollo-curry-ligero', /verdura|pimiento|calabac|cebolla|espinaca/]]) assert.match(pasos(id), palabra, id);
 });
 
 test('A · riñón: energía ≥ −10 % (y ≥ 25 kcal/kg) y proteína ≤ 1,0 g/kg (1,25 con IMC < 18,5), con poco potasio (C-NUT-SEG-8)', () => {
