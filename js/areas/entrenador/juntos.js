@@ -140,12 +140,18 @@ const darAnexos = crudo => anexos.forEach((a, k) => { try { a.recibir(crudo && t
 // Escribe la propia si ha cambiado, lee la de la pareja, calcula la semana común, la guarda y ajusta el plan.
 // Nunca lanza: un fallo deja la última semana común sabida y un aviso discreto.
 export const VIEJO_MS = 21 * 864e5; // la pareja sin abrir la app en 3 semanas: como si no hubiera pareja
-let enCurso = null, releida = false;
+let enCurso = null, siguiente = null, releida = false;
 const enNavegador = () => typeof window !== 'undefined' && typeof document !== 'undefined';
 export function sincronizar(op = {}) {
   if (!emparejado()) { reintentarBorrado(); return Promise.resolve(null); }
   apuntarId(leerJuntos().id); // emparejados antes de que el identificador fuera en pipos4
-  if (enCurso) return enCurso;
+  // Pedida con otra en marcha: esa pudo leer ya el documento de la pareja (o escribir el mío) antes de lo que motiva
+  // esta petición, así que no basta con su resultado: otra vuelta al acabar (una sola para todas las que lleguen
+  // mientras tanto). Antes se devolvía la de en marcha y lo nuevo de la pareja esperaba a la relectura de los 30 s.
+  if (enCurso) {
+    if (!siguiente) siguiente = enCurso.catch(() => null).then(() => { siguiente = null; return sincronizar(op); });
+    return siguiente;
+  }
   enCurso = hacerSincronizar(op).finally(() => { enCurso = null; });
   return enCurso.then(r => {
     // Cambios a la vez: si lo propio cambió durante la llamada, otra vuelta; si la pareja acaba de escribir, una

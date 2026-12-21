@@ -18,6 +18,7 @@ process.env.APP_CODE = 'secreto';
 const blob = new BlobSimulado(); ponerAlmacen(blob); reiniciar();
 let caido = false;
 let retener = null; // una promesa: los borrados esperan a que se cumpla (un borrado «en vuelo»)
+let retenerLectura = null, lecturaRetenida = false; // una lectura ya hecha en el servidor cuya respuesta aún no llega
 const llamadas = [];
 ponerRed(true, async (url, init) => {
   llamadas.push(String(url));
@@ -28,6 +29,7 @@ ponerRed(true, async (url, init) => {
   h['content-length'] = String(bytes.length);
   const res = new Respuesta();
   await handler(new Peticion(init.method, h, bytes), res);
+  if (retenerLectura && String(init.body || '').includes('"accion":"leer"')) { lecturaRetenida = true; await retenerLectura; }
   return new Response(JSON.stringify(res.cuerpo ?? null), { status: res.codigo, headers: { 'content-type': 'application/json' } });
 });
 
@@ -400,4 +402,28 @@ test('detalles 4: si el móvil de la pareja cambia después de verlo, se avisa u
   await escribirComo(COD, '3'.repeat(32), DISP);
   await JM.sincronizar();
   assert.match(JM.avisoCambioPareja(), /ha cambiado/);
+});
+
+test('una sincronización pedida con otra en marcha hace otra vuelta al acabar: lo que la pareja escribió entre medias no espera a la relectura', async () => {
+  const COD = 'QRST2345WXYZ';
+  const v = movil('victor', { disponibilidad: { dias: 3, minutos: 60, diasSemana: [1, 3, 5] } }); usar(v);
+  assert.ok(await JM.emparejar(COD));
+  await escribirComo(COD, '4'.repeat(32), DISP);
+  assert.equal((await JM.sincronizar()).estado, 'ok');
+  const antes = JSON.stringify(JM.comunActual());
+  // Una sincronización en marcha que ya ha leído el documento de la pareja (la respuesta aún no ha llegado)…
+  let soltar; retenerLectura = new Promise(r => { soltar = r; }); lecturaRetenida = false;
+  const p1 = JM.sincronizar();
+  for (let i = 0; i < 200 && !lecturaRetenida; i++) await new Promise(r => setTimeout(r, 1));
+  assert.ok(lecturaRetenida);
+  // …y entonces la pareja cambia sus días y este móvil pide sincronizar.
+  await escribirComo(COD, '4'.repeat(32), { ...DISP, dias: [1], lugares: { 1: ['gym'] } });
+  const p2 = JM.sincronizar();
+  assert.notEqual(p2, p1, 'no se queda con la de en marcha');
+  assert.equal(JM.sincronizar(), p2, 'las que lleguen mientras, una sola vuelta más');
+  retenerLectura = null; soltar();
+  await p1;
+  assert.equal(JSON.stringify(JM.comunActual()), antes, 'la de en marcha leyó lo de antes');
+  await p2;
+  assert.notEqual(JSON.stringify(JM.comunActual()), antes, 'la vuelta siguiente ya ve el cambio');
 });
