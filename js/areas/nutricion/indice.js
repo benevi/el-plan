@@ -36,8 +36,9 @@ import { ALIMENTOS } from '../../datos/alimentos.js';
 import { chip, segmento, devolverFoco } from '../perfil/controles.js';
 import { ponerGrupo } from '../perfil/grupo.js';
 import { nutricionVacia } from './forma.js';
+import { mascaraTupper, enTupper, normalizarTupper, tocaTupper } from './tupper.js';
 import { datosNutricion, objetivosDiarios, cuidadosDe, NOMBRE_COMIDA, AVISO_GENERAL } from './energia.js';
-import { menuDesdeEstado, recetasDe, preferencias, resumenDia, alternativas, listaCompra, lunesDe, ajustarRaciones, plural } from './motor.js';
+import { menuDesdeEstado, recetasDe, preferencias, resumenDia, alternativas, listaCompra, lunesDe, ajustarRaciones, plural, fueraDeCercania, cenaNoApta } from './motor.js';
 import { receta, plato, extra, etiquetas, DIETAS } from './recetario.js';
 import { RECETAS, COMPLEMENTOS } from '../../datos/recetas.js';
 import { menuSemana, iaMenuPosible, huellaMenu, revalidar } from './ia.js';
@@ -146,8 +147,18 @@ function estadoMenu(S, c = contexto(S), { rapido = false } = {}) {
   // calculado: si no, se calcula enseguida y el menú se rehace entonces (C-NUT-JUNTOS-7).
   if (desajusteJuntos(S, m, { rapido })) return 'rehacer';
   if (m.dias.some(d => Object.values(d).some(cm => cm.platos.some(x => !plato(x, c.p)) || cm.extras.some(x => !extra(x, c.p))))) return 'rehacer';
+  // Un menú de antes de la cocina de casa (C-NUT-REC-4 y 5): con platos «de moda» o del mundo entre semana.
+  if (fueraDeCercania(m, c.p)) return 'rehacer';
+  if (tupperCambiado(m, c.n)) return 'rehacer';
   if (fueraDeLimites(m, c.obj)) return 'ajustar';
   return 'ok';
+}
+// C-NUT-TUPPER-3: las noches de tupper con que se montó el menú ya no son las de ahora (un menú de antes de esta opción
+// o uno montado con otros ajustes). El menú guarda solo las propias, también con el menú para los dos (las de la pareja
+// cambian el menú común y desajusteJuntos lo rehace). No se compara con lo que se pudo cumplir: si no hay ninguna cena
+// apta, el menú rehecho seguiría igual (sin bucle; lo dice el aviso de variedad).
+function tupperCambiado(m, n) {
+  return (m.tupper || 0) !== mascaraTupper(n, m.semana);
 }
 // Ajusta las raciones del menú al objetivo de ahora (mismos platos). Devuelve true si todos los días cuadran; si no,
 // no cambia nada (quien llama decide si rehacer la semana).
@@ -209,6 +220,16 @@ function programarRehacer() {
     rehacerMenu({ motivo: enAjustes ? 'nutricion-silencio' : 'nutricion' });
   }, 20);
 }
+// Los ajustes de tupper: si no cambian las noches de esta semana (p. ej. de «todas las semanas» a «alternas» en una
+// semana que toca), el menú se queda; si cambian, se rehace como con cualquier preferencia.
+function cambiarTupper(fn) {
+  const n = nut(estado()), semana = semanaActual();
+  const t = normalizarTupper(n.tupper);
+  fn(t);
+  const nuevo = normalizarTupper(t);
+  if (mascaraTupper({ tupper: nuevo }, semana) === mascaraTupper(n, semana)) cambiar(X => { X.nutricion = X.nutricion || nutricionVacia(); X.nutricion.tupper = nuevo; }, 'nutricion');
+  else cambiarPrefs(nn => { nn.tupper = nuevo; });
+}
 function cambiarPrefs(fn, motivo = 'nutricion') {
   descartarEspera(); // lo que pidió la IA ya no es para estas preferencias: el menú se rehace con las reglas
   cambiar(X => {
@@ -253,7 +274,7 @@ async function prepararConIA({ semilla, listo = '' } = {}) {
     return;
   }
   // Si no, la IA elige la comida y la cena solo entre los platos que valen a los dos.
-  const comun = dj && ['ok', 'rechazado', 'nocuadra'].includes(dj.estado) ? { comunes: dj.comunes, s: dj.s, base: dj.base } : null;
+  const comun = dj && ['ok', 'rechazado', 'nocuadra'].includes(dj.estado) ? { comunes: dj.comunes, s: dj.s, base: dj.base, tupper: dj.tupper || 0 } : null;
   const ctrl = new AbortController();
   const yo = espera = { ctrl, descartar: false, dias: 0 };
   cambiar(X => { if (X.nutricion) rodarSemana(X.nutricion, semana); }, 'nutricion'); // y pinta la espera
@@ -264,19 +285,19 @@ async function prepararConIA({ semilla, listo = '' } = {}) {
     const el = $('#n-espera-fase'); if (el) el.textContent = textoEspera();
   };
   let r = null;
-  try { r = await menuSemana(estado(), { semana, semilla: sem, signal: ctrl.signal, alProgreso, comunes: comun && comun.comunes, ad: comun && comun.s }); } catch (e) { r = null; }
+  try { r = await menuSemana(estado(), { semana, semilla: sem, signal: ctrl.signal, alProgreso, comunes: comun && comun.comunes, ad: comun && comun.s, tupperComun: comun ? comun.tupper : 0 }); } catch (e) { r = null; }
   if (espera === yo) espera = null;
   if (saliendo) return;
   if (yo.descartar || !nutricionActiva(estado()) || semanaActual() !== semana) { if (enComida()) pintar(); return; }
   // Si mientras tanto cambió lo que decide el menú por otro camino (Perfil › Salud, una copia importada, otra
   // pestaña), lo que llegó se vuelve a validar con los datos de ahora; nunca se guarda tal cual.
-  if (r && r.ok && r.huella !== huellaMenu(estado(), semana)) r = revalidar(estado(), { semana, semilla: sem, comunes: comun && comun.comunes, ad: comun && comun.s }, r);
+  if (r && r.ok && r.huella !== huellaMenu(estado(), semana)) r = revalidar(estado(), { semana, semilla: sem, comunes: comun && comun.comunes, ad: comun && comun.s, tupperComun: comun ? comun.tupper : 0 }, r);
   if (!r || !r.ok) { rehacerMenu({ semilla: sem }); return; }
   // Menú para los dos: la comida y la cena que ha elegido la IA (ya validadas aquí) se publican para la pareja, y el
   // menú de esta persona sale de los platos comunes que tocan ahora (los suyos, o los de la pareja si llegaron antes).
   if (comun) {
     const pl = platosPrincipales(r.menu);
-    if (r.menu.fuente === 'ia' && cumpleComun(pl, comun.comunes, comun.s)) proponer(comun.base, pl, semana);
+    if (r.menu.fuente === 'ia' && cumpleComun(pl, comun.comunes, comun.s, comun.tupper)) proponer(comun.base, pl, semana);
     let hecho = false;
     cambiar(X => {
       X.nutricion.semilla = sem;
@@ -381,6 +402,22 @@ function bloqueSalud(S, n) {
     <p class="ayuda" id="n-tca-ayuda">Si lo marcas, la app no te enseña calorías, gramos ni pesos: solo el menú, con raciones normales. Queda en este móvil.</p></div>
     <p class="ayuda">Embarazo y diabetes son los mismos datos que en Perfil › Salud.</p></section>`;
 }
+// Cenas fuera de casa con tupper (C-NUT-TUPPER-1): qué noches puede ser y cada cuánto; con semanas alternas, si esta
+// semana toca (la app sigue la alternancia sola).
+function bloqueTupper(n) {
+  const t = normalizarTupper(n.tupper), semana = semanaActual();
+  const toca = tocaTupper(t, semana);
+  return `<section class="tarjeta comida-sec" aria-labelledby="n-tupper-t"><h2 id="n-tupper-t">Cenas fuera de casa</h2>
+    ${casilla('comida.tupper', 'activo', t.activo, 'Ceno fuera con tupper', 'aria-describedby="n-tupper-ayuda"')}
+    <p class="ayuda" id="n-tupper-ayuda">Esas noches la cena es un plato que se lleva bien y se recalienta en el microondas.</p>
+    ${t.activo ? `<p class="grupo-et bloque-mini" id="n-tupper-dias">Qué noches</p>
+      <div class="chips" role="group" aria-labelledby="n-tupper-dias">${[0, 1, 2, 3, 4, 5, 6].map(d => chip('comida.tupperDia', d, t.dias.includes(d), DIAS[d + 1])).join('')}</div>
+      <p class="grupo-et bloque-mini" id="n-tupper-frec">Cada cuánto</p>
+      ${segmento('Cada cuánto', 'comida.tupperFrec', [['semanal', 'Todas las semanas'], ['alterna', 'Semanas alternas']], t.frecuencia, { ancho: true })}
+      ${t.frecuencia === 'alterna' ? `<p class="grupo-et bloque-mini" id="n-tupper-toca">¿Esta semana toca?</p>
+      ${segmento('¿Esta semana toca?', 'comida.tupperToca', [['si', 'Sí'], ['no', 'No']], toca ? 'si' : 'no', { ancho: true })}
+      <p class="ayuda">La semana que viene, al revés: la app sigue la alternancia sola.</p>` : ''}` : ''}</section>`;
+}
 const notaOrientativa = () => `<p class="comida-nota">${ICONOS.info}<span>${h(AVISO_GENERAL)}</span></p>`;
 
 function vistaPuesta(S, c) {
@@ -480,9 +517,11 @@ function comidaHtml(cm, c, d, ctx, m = null) {
   const tot = resumenDia({ c: cm }, ctx.p);
   // Marca de los platos comunes del menú para los dos (C-NUT-JUNTOS-6): si se cambia uno a mano, ya no es común.
   const comun = esComun(m, d, c) ? '<span class="comida-comun">Para los dos</span>' : '';
+  // C-NUT-TUPPER-3: la cena de una noche fuera de casa (las propias; las de la pareja, no), si de verdad se lleva bien.
+  const tupper = c === 'cena' && m && enTupper((m.tupper || 0) & mascaraTupper(ctx.n, m.semana), d) && !cenaNoApta(m, d) ? '<span class="comida-tupper">Cena en tupper</span>' : '';
   // El total de la comida solo si suma algo más que su plato (otro plato o complementos): si no, sería la misma cifra.
   const total = ctx.cifras && (cm.platos.length > 1 || cm.extras.length) ? `<span class="cifra">En total ${kcal(tot.kcal)} · ${gramos(tot.p)} prot.</span>` : '';
-  return `<section class="tarjeta comida-comida" aria-labelledby="n-${h(c)}-t"><div class="comida-cab"><h2 id="n-${h(c)}-t">${h(NOMBRE_COMIDA[c])}${comun}</h2>${total}</div>
+  return `<section class="tarjeta comida-comida" aria-labelledby="n-${h(c)}-t"><div class="comida-cab"><h2 id="n-${h(c)}-t">${h(NOMBRE_COMIDA[c])}${comun}${tupper}</h2>${total}</div>
     <ul class="lista">${platos}</ul>${extrasTexto(cm, ctx.p)}</section>`;
 }
 
@@ -697,6 +736,7 @@ function vistaAjustes(S, c) {
     <h1 class="titulo-pantalla">Ajustes de comida</h1>
     <p class="ayuda comida-ajustes-ayuda">Al cambiar algo, el menú de la semana se rehace con ello.</p>
     ${bloquePrefs(S, n)}
+    ${bloqueTupper(n)}
     ${bloqueEvitar(n)}
     ${bloqueSalud(S, n)}
     <section class="tarjeta comida-sec" aria-labelledby="n-gustos-t"><h2 id="n-gustos-t">Platos que has valorado</h2>
@@ -875,6 +915,14 @@ acciones({
     if (k === 'embarazo' && on) aviso('Pon de cuántas semanas estás: el entrenador adapta tus sesiones según la semana.', 'info');
     if (k === 'diabetes' && !on && (estado().perfil.salud || {}).diabetes === true) aviso('La diabetes sigue marcada en Perfil › Salud y adapta tus sesiones. Si ya no es tu caso, quítala allí.', 'info');
   },
+  // Cenas en tupper (C-NUT-TUPPER-1): si cambian las noches de esta semana, el menú se rehace con las reglas.
+  'comida.tupper': el => cambiarTupper(t => { t.activo = el.checked; if (t.activo && !t.ancla) { t.ancla = semanaActual(); t.toca = true; } }),
+  'comida.tupperDia': el => {
+    const on = marcarChip(el), d = +el.dataset.v;
+    cambiarTupper(t => { t.dias = on ? [...new Set([...t.dias, d])].sort((a, b) => a - b) : t.dias.filter(x => x !== d); });
+  },
+  'comida.tupperFrec': el => cambiarTupper(t => { t.frecuencia = el.dataset.v === 'semanal' ? 'semanal' : 'alterna'; if (!t.ancla) { t.ancla = semanaActual(); t.toca = true; } }),
+  'comida.tupperToca': el => cambiarTupper(t => { t.ancla = semanaActual(); t.toca = el.dataset.v === 'si'; }),
   'comida.lactancia': el => {
     cambiarPrefs(n => { n.lactancia = el.dataset.v === 'si'; });
   },

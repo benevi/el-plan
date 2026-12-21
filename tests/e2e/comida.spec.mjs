@@ -135,6 +135,11 @@ async function recorrido(page, B, { libre = false, mirar = async () => {} } = {}
   await page.click('[data-act="comida.alergia"][data-v="lacteos"]');
   await page.goto(B + '#comida');
   await expect(page.locator('.comida-dias')).toBeVisible();
+  // Hoy puede no llevar ningún plato con lácteos (es cocina de casa, C-NUT-REC-4): se busca un día que sí.
+  for (const dia of await page.locator('.comida-dias button').all()) {
+    if (await page.locator('.comida-adaptada').count()) break;
+    await dia.click();
+  }
   await expect(page.locator('.comida-adaptada').first()).toBeVisible();
   await expect(page.locator('#vista')).not.toContainText(/café con leche/i);
   await page.locator('.comida-adaptada').first().scrollIntoViewIfNeeded();

@@ -3,7 +3,9 @@
 // Los archivos de /api que empiezan por _ no son rutas.
 //
 // La IA no inventa recetas: elige por id entre los candidatos que el móvil ya ha filtrado como seguros para esa
-// persona (alergias, dieta, «no lo quiero», embarazo, tensión alta) y reparte la semana. Lo que devuelve pasa en el
+// persona (alergias, dieta, «no lo quiero», embarazo, tensión alta, y sin lo «de moda» salvo en la dieta vegana) y
+// reparte la semana: cocina española de casa, algún italiano sencillo y la del mundo solo el fin de semana
+// (C-NUT-REC-4 y 5). Lo que devuelve pasa en el
 // móvil por el validador único del menú (js/areas/nutricion/propuesta.js), que vuelve a comprobarlo todo con las
 // reglas. Aquí solo se sanea lo que llega, se pide a Claude y se quitan los ids que no son de los candidatos.
 //
@@ -25,6 +27,11 @@ export const MAX_CANDIDATOS = 400;
 // ── Prompt (fijo, para la caché) ──
 const BASE = `Eres el planificador de menús de Pipos Fitness: dietista-nutricionista que cocina dieta mediterránea española de casa. Preparas el menú de UNA semana para UNA persona adulta, eligiendo platos de un recetario cerrado.
 
+## Qué cocina
+- Comida española de casa, reconocible y fácil de cocinar: legumbres, guisos, arroces, cremas, pescado y carne a la plancha, al horno o guisados, tortillas y ensaladas. Algún plato italiano sencillo ("cocina": "italiana", p. ej. una pasta o una pizza casera) puede ir cualquier día.
+- Las noches de "tupper" (días 1-7) cena fuera de casa y se lleva la cena en un tupper, con microondas para calentarla: esas noches la cena SOLO lleva platos con "tupper": true (guisos, legumbres, cremas, arroces, pasta, carne o pescado en salsa, tortillas, pisto…), tanto el plato único como el primero y el segundo. Las demás noches, cualquiera.
+- Nada de cocinas exóticas ni de ingredientes de moda. Los platos con "mundo": true (texmex, china, tailandesa, francesa, japonesa) son para días especiales: SOLO el sábado (6) o el domingo (7), como mucho UNO al día y DOS en toda la semana. De lunes a viernes, nunca.
+
 ## Qué haces
 - Eliges qué plato va en cada comida de cada día (lunes = 1 … domingo = 7), SOLO con ids de "candidatos". Nunca inventas un plato, un id ni un ingrediente. Los candidatos ya respetan sus alergias, su dieta, lo que no quiere comer y sus cuidados de salud: no tienes que comprobarlo, pero tampoco puedes añadir nada fuera de la lista.
 - La app pone después las cantidades, el café con leche del desayuno, la fruta de postre y los complementos, y vuelve a comprobarlo todo con sus reglas: lo que no las cumpla lo cambia ella y se pierde tu criterio, así que cúmplelas desde el principio.
@@ -38,13 +45,13 @@ const BASE = `Eres el planificador de menús de Pipos Fitness: dietista-nutricio
 
 ## La semana (AESAN 2022)
 - Ningún plato se repite en la semana. Evita los de "recientes" (la semana pasada) si hay otros.
-- Entre comidas y cenas: legumbre al menos 4 veces (mejor a mediodía); pescado 3-4 veces, de ellas 1-2 azul ("pescado-azul") y como mucho 1 marisco; carne como mucho 3 veces ("ave" y "carne-roja"), de ella roja como mucho 1; el resto, huevo, queso, soja o seitán según su dieta.
+- Entre comidas y cenas: legumbre al menos 4 veces (mejor a mediodía); pescado 3-4 veces, de ellas 1-2 azul ("pescado-azul") y como mucho 1 marisco; carne como mucho 3 veces ("ave" y "carne-roja"), de ella roja como mucho 1; el resto, huevo, queso o, en la dieta vegana o en la vegetariana sin lácteos, algo de tofu o seitán (legumbres primero).
 - "procesada" (jamón, fiambres) como mucho 3 veces en toda la semana contando desayunos y meriendas; huevo como mucho 4 veces y como mucho un plato con huevo al día.
 - La comida y la cena del mismo día no repiten clase (dos pescados, dos carnes) ni la misma proteína (pollo y pollo, garbanzos y garbanzos).
 - "cat" es la proteína principal del plato (null en primeros y platos sin una clara).
 
 ## Criterio
-- Variedad de verdad: sabores, cocciones y cocinas distintas a lo largo de la semana; platos de cuchara y guisos en días de frío, más frescos en verano ("temp" dice la estación del plato; "estacion", la de esta semana).
+- Variedad de verdad: sabores y cocciones distintos a lo largo de la semana (sin salirte de la cocina de casa); platos de cuchara y guisos en días de frío, más frescos en verano ("temp" dice la estación del plato; "estacion", la de esta semana).
 - Prefiere los que llevan "gusta". Platos rápidos ("t", minutos) entre semana y los más elaborados el fin de semana.
 - "entreno" dice, si se sabe, qué hace cada día (fuerza, suave, piscina o descanso; "zona" pierna, torso o completo): los días de fuerza o de piscina, comidas con hidratos de verdad (legumbre, arroz, pasta, patata) a mediodía; los de descanso, cenas sencillas.`;
 
@@ -114,7 +121,9 @@ function candidato(x, cifras) {
   const temp = Array.isArray(x.temp) ? [...new Set(x.temp.filter(e => ESTACIONES.includes(e)))] : [];
   if (temp.length) out.temp = temp;
   if (typeof x.cocina === 'string' && x.cocina) out.cocina = texto(x.cocina, 30);
+  if (x.mundo === true) out.mundo = true;
   if (x.gusta === true) out.gusta = true;
+  if (x.tupper === true) out.tupper = true;
   if (cifras) {
     const k = entero(x.kcal, 0, 3000), p = entero(x.p, 0, 200);
     if (k != null) out.kcal = k;
@@ -138,6 +147,11 @@ export function sanearMenu(crudo) {
   const hay = c => candidatos.some(x => x.c.includes(c === 'mediamanana' ? 'merienda' : c));
   if (!comidas.every(hay)) return { error: 'no hay platos que encajen con ese perfil' };
   const out = { comidas, estacion: deLista(m.estacion, ESTACIONES) || 'invierno', sinCifras, recientes: ids(m.recientes, 80), candidatos };
+  // Cenas en tupper (C-NUT-TUPPER-4): solo los números de las noches (1 lunes … 7 domingo), nada más.
+  if (Array.isArray(m.tupper)) {
+    const t = [...new Set(m.tupper.filter(d => Number.isInteger(d) && d >= 1 && d <= 7))].sort((a, b) => a - b);
+    if (t.length) out.tupper = t;
+  }
   if (Array.isArray(m.entreno) && m.entreno.length === 7) {
     out.entreno = m.entreno.map(d => (d && typeof d === 'object' && ENTRENO.includes(d.tipo) ? { tipo: d.tipo, ...(ZONAS.includes(d.zona) ? { zona: d.zona } : {}) } : null));
   }
@@ -157,15 +171,21 @@ export const mensajeMenu = menu => 'Menú de la semana. Los datos van en JSON en
 
 // Quita los platos con ids que no son de los candidatos (y los días y comidas fuera de lo pedido). Devuelve cuántos,
 // para el registro. El móvil vuelve a validarlo todo; esto solo evita mandarle basura.
+// También la cocina del mundo fuera del fin de semana (C-NUT-REC-5): el móvil lo vuelve a comprobar con sus topes.
+// Y en la cena de una noche de tupper, lo que no se lleva bien (C-NUT-TUPPER-4): el móvil lo vuelve a comprobar.
 export function limpiarMenu(v, menu) {
   const validos = new Set(menu.candidatos.map(x => x.id));
+  const mundo = new Set(menu.candidatos.filter(x => x.mundo).map(x => x.id));
+  const llevar = new Set(menu.candidatos.filter(x => x.tupper).map(x => x.id));
+  const noches = new Set(Array.isArray(menu.tupper) ? menu.tupper : []);
   let descartados = 0;
   const dias = Array.isArray(v && v.dias) ? v.dias : [];
   v.dias = dias.filter(d => d && Number.isInteger(d.dia) && d.dia >= 1 && d.dia <= 7).slice(0, 7).map(d => ({
     dia: d.dia, nota: menu.sinCifras ? '' : texto(d.nota, 400), // con TCA no se enseña ningún texto de la IA
     comidas: (Array.isArray(d.comidas) ? d.comidas : []).filter(x => x && menu.comidas.includes(x.comida)).map(x => {
       const pl = Array.isArray(x.platos) ? x.platos : [];
-      const buenos = pl.filter(id => typeof id === 'string' && validos.has(id)).slice(0, 2);
+      const buenos = pl.filter(id => typeof id === 'string' && validos.has(id) && (d.dia >= 6 || !mundo.has(id))
+        && !(x.comida === 'cena' && noches.has(d.dia) && !llevar.has(id))).slice(0, 2);
       descartados += pl.length - buenos.length;
       return { comida: x.comida, platos: buenos };
     }),

@@ -16,7 +16,7 @@ const objetivo = E.objetivosDiarios({ sexo: 'm', peso: 62, altura: 165, edad: 38
 const menu = M.montarSemana({ objetivo, nutricion: { comidas: 5 }, semana: '2026-W50', semilla: 1 });
 const nutricion = () => ({
   v: 1, activo: true, comidas: 5, dieta: 'omnivora', sinLactosa: false, alergias: ['sesamo'], evitar: ['champinon'],
-  gustos: { 'gazpacho': 'gusta', 'potaje-bacalao': 'rechazo' }, lactancia: true, semilla: 1, recientes: ['pisto'], menu: JSON.parse(JSON.stringify(menu)),
+  gustos: { 'gazpacho': 'gusta', 'potaje-bacalao': 'rechazo' }, tupper: { activo: false, dias: [0, 1, 2, 3, 4], frecuencia: 'alterna' }, lactancia: true, semilla: 1, recientes: ['pisto'], menu: JSON.parse(JSON.stringify(menu)),
 });
 
 test('C-NUT-DATOS-2: lo bueno pasa entero por el normalizador', () => {
@@ -34,7 +34,7 @@ test('C-NUT-DATOS-2: lo que no vale se quita o se arregla', () => {
     gustos: { ok: 'gusta', 'mal id': 'gusta', otro: 'odio', __proto__: { x: 1 } }, tca: 'true', renal: true, semilla: -5, recientes: 'pisto', extra: 'fuera',
     menu: { ...JSON.parse(JSON.stringify(menu)), dias: menu.dias.slice(0, 6) },
   });
-  assert.deepEqual(n, { v: 1, activo: false, comidas: 4, dieta: 'omnivora', sinLactosa: false, alergias: ['gluten'], evitar: ['ok-1'], gustos: { ok: 'gusta' }, semilla: 0, recientes: [], menu: null, renal: true });
+  assert.deepEqual(n, { v: 1, activo: false, comidas: 4, dieta: 'omnivora', sinLactosa: false, alergias: ['gluten'], evitar: ['ok-1'], gustos: { ok: 'gusta' }, tupper: { activo: false, dias: [0, 1, 2, 3, 4], frecuencia: 'alterna' }, semilla: 0, recientes: [], menu: null, renal: true });
   // Menú: factores acotados, ids raros fuera, comidas que no son del menú fuera.
   const raro = JSON.parse(JSON.stringify(menu));
   raro.dias[0].desayuno.platos = [{ r: 'tostada-jamon-tomate', f: 9 }, { r: '<script>', f: 1 }];
