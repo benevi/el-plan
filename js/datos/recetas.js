@@ -13,10 +13,40 @@
 // js/areas/nutricion/recetario.js a partir de los ingredientes (js/datos/alimentos.js).
 // COMPLEMENTOS: lo que el menú añade para cuadrar el día (café con leche, fruta de postre, pan, yogur…).
 
+// C-NUT-TUPPER-2 (decisión de Víctor del 20-12-2026): las noches que cena fuera se lleva la cena en tupper y allí hay
+// microondas. Cada receta de cena dice si se lleva bien y recalienta bien (`tupper`), con criterio de cocina:
+// - Sí: guisos, legumbres, cremas y sopas, arroces y pasta, carne o pescado en salsa o guisados, tortillas, pisto,
+//   verduras rellenas o gratinadas, ensaladas de legumbre o de patata (sin hoja: se aliñan al comer), tofu y seitán.
+//   La ensalada de acompañamiento de una hamburguesa, una tortilla o unas crepes va aparte, sin aliñar.
+// - No: pescado a la plancha o al horno sin salsa (se reseca y huele al recalentarlo), filetes a la plancha, mariscos
+//   salteados que se ponen gomosos, ensaladas de hoja o de fruta, huevos revueltos, rotos, escalfados o con la yema
+//   tierna, y pizzas o tacos que se ablandan.
+// Una prueba vigila que todas las recetas de cena estén en una de las dos listas (y solo ellas).
+const PARA_LLEVAR = new Set(`lasana-verduras espaguetis-pesto ensaladilla-ligera
+  pollo-tomate pavo-limon-hierbas merluza-salsa-verde calamares-encebollados mejillones-tomate pollo-mostaza ternera-salteada-verduras
+  hamburguesa-ternera hamburguesa-pollo hamburguesa-lentejas
+  judias-patata crema-calabacin crema-calabaza crema-zanahoria crema-puerros crema-champinones coliflor-gratinada acelgas-patata
+  brocoli-ajo pisto lombarda-manzana alcachofas-jamon sopa-verduras gazpacho
+  tortilla-patata tortilla-calabacin tortilla-atun tortilla-jamon-queso tortilla-pavo-aguacate tortilla-garbanzo crepes-jamon-queso
+  atun-encebollado merluza-zanahoria empedrado salmon-teriyaki pulpo-ensalada calabacin-relleno-atun
+  berenjenas-rellenas-queso calabacines-rellenos-queso pimientos-rellenos-quinoa
+  pollo-pisto brochetas-pollo wraps-pollo fajitas-ternera pollo-curry-ligero sopa-pollo
+  garbanzos-salteados-verduras ensalada-garbanzos-pimientos ensalada-griega ensalada-alubias-aguacate crema-lentejas
+  tofu-plancha-verduras tofu-judias-ajillo tofu-pisto tofu-horno-boniato revuelto-tofu seitan-pimientos`.split(/\s+/));
+const NO_LLEVAR = new Set(`salmon-patata-horno lubina-horno merluza-horno-verduras caballa-escalivada boquerones-horno trucha-almendras salmon-papillote
+  salmon-plancha salmon-esparragos salmon-quinoa-brocoli dorada-plancha-ensalada sardinas-plancha lenguado-verduras
+  sepia-plancha calamares-plancha-verduras gambas-champinones pulpo-gallega ternera-piquillos lomo-pimientos
+  ensalada-mixta ensalada-tomate ensalada-remolacha ensalada-salmon-aguacate ensalada-completa ensalada-cesar ensalada-cabra
+  ensalada-queso-fresco ensalada-pollo-mango esparragos-plancha
+  revuelto-setas revuelto-esparragos revuelto-gambas-espinacas huevos-rotos pisto-huevo garbanzos-espinacas-huevo
+  pizza-tortilla pizza-verduras tacos-lentejas`.split(/\s+/));
+export const TUPPER_REVISADAS = Object.freeze({ si: Object.freeze([...PARA_LLEVAR]), no: Object.freeze([...NO_LLEVAR]) });
+
 const r = (id, n, c, pl, prot, t, dif, i, pasos, x = {}) => Object.freeze({
   id, n, c: Object.freeze(c.split(' ')), pl, prot, t, dif, i: Object.freeze(i.map(Object.freeze)), pasos: Object.freeze(pasos),
   temp: Object.freeze(x.temp ? x.temp.split(' ') : []), ...(x.cocina ? { cocina: x.cocina } : {}),
   ...(x.yema ? { yema: true } : {}), // huevo que se suele dejar poco hecho: en el embarazo, bien cuajado (C-NUT-SEG-5)
+  ...(c.split(' ').includes('cena') ? { tupper: PARA_LLEVAR.has(id) } : {}), // C-NUT-TUPPER-2
 });
 
 const D = 'desayuno', M = 'merienda', C = 'comida', N = 'cena', CN = 'comida cena';
@@ -667,7 +697,9 @@ export const RECETAS = Object.freeze([
 // `tipo`: bebida (va con el desayuno), fruta (de postre o entre horas), energia o proteina (para acercarse
 // al objetivo del día). Se cuentan en unidades (k = 1, 2…), sin escalar los gramos.
 // `renal: true`: solo con enfermedad renal (C-NUT-SEG-8): energía con poca proteína y poco potasio.
-const k = (id, n, c, tipo, max, i, x = {}) => Object.freeze({ id, n, c: Object.freeze(c.split(' ')), tipo, max, i: Object.freeze(i.map(Object.freeze)), renal: x.renal === true });
+// `tupper: false`: no va en una cena en tupper (C-NUT-TUPPER-2: una tortilla de claras recalentada queda gomosa); el
+// pan, la fruta, el yogur o la guarnición, sí.
+const k = (id, n, c, tipo, max, i, x = {}) => Object.freeze({ id, n, c: Object.freeze(c.split(' ')), tipo, max, i: Object.freeze(i.map(Object.freeze)), renal: x.renal === true, tupper: x.tupper !== false });
 export const COMPLEMENTOS = Object.freeze([
   k('cafe-con-leche', 'Café con leche', 'desayuno', 'bebida', 1, [['leche-semi', 200], ['cafe', 2]]),
   k('fruta-postre', 'Una pieza de fruta', 'comida cena desayuno merienda', 'fruta', 1, [['fruta', 150]]),
@@ -684,7 +716,7 @@ export const COMPLEMENTOS = Object.freeze([
   k('queso-batido', 'Queso fresco batido', 'merienda desayuno cena', 'proteina', 1, [['queso-fresco-batido', 150]]),
   k('leche', 'Un vaso de leche', 'desayuno merienda cena', 'proteina', 1, [['leche-semi', 200]]),
   k('huevo-duro', 'Un huevo duro', 'desayuno merienda comida cena', 'proteina', 1, [['huevo', 55]]),
-  k('tortilla-claras', 'Tortilla francesa de claras', 'desayuno cena merienda', 'proteina', 1, [['claras', 150], ['aceite-oliva', 3]]),
+  k('tortilla-claras', 'Tortilla francesa de claras', 'desayuno cena merienda', 'proteina', 1, [['claras', 150], ['aceite-oliva', 3]], { tupper: false }),
   k('pavo-lonchas', 'Unas lonchas de pavo', 'desayuno merienda', 'proteina', 1, [['pavo-fiambre', 40]]),
   k('yogur-soja', 'Un yogur de soja', 'merienda desayuno cena', 'proteina', 2, [['yogur-soja', 125]]),
   k('edamame', 'Edamame', 'merienda cena comida', 'proteina', 1, [['edamame', 100]]),
