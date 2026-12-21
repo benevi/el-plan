@@ -17,6 +17,7 @@ import { ALIMENTOS, SUSTITUTOS } from '../../datos/alimentos.js';
 import { preferencias } from './motor.js';
 import { contextoMenu } from './ia.js';
 import { datosNutricion, objetivosDiarios } from './energia.js';
+import { mascaraTupper } from './tupper.js';
 import {
   idsPublicables, adaptacionesDe, variantesDe, publicacion, resolverComun, menuDeComun, normalizarMenuJuntos, otraVersion,
   racionesDe, racionesSinCuidado, racionesPareja, VERSION_MENU_JUNTOS, MAX_VUELTA,
@@ -103,7 +104,9 @@ export function miPublicacion(S, semana = semanaISO(), op = {}) {
   // con los mismos platos y su mismo perfil (nunca nada calculado con el cuidado).
   const n = S.nutricion;
   const r = !menu || menu.semana !== semana ? null : n.renal === true || n.tca === true ? racionesSinCuidadoDe(S, menu) : racionesDe(menu);
-  return publicacion({ semana, ids: d.ids, ad: d.ad, gu: d.gu, vuelta: m.vuelta || 0, no: m.no || [], h: servido(S, semana), ia: m.ia || null, r });
+  // C-NUT-JUNTOS-12: qué cenas de esta semana deben ser aptas para tupper (solo eso: ni el motivo, ni los días que
+  // puede cenar fuera, ni cada cuánto).
+  return publicacion({ semana, ids: d.ids, ad: d.ad, gu: d.gu, vuelta: m.vuelta || 0, no: m.no || [], h: servido(S, semana), ia: m.ia || null, r, t: mascaraTupper(n, semana) });
 }
 
 // ── Lo que llega de la pareja ──
@@ -194,7 +197,7 @@ export function menuComunPara(S, { semana = semanaISO(), semilla = 0, propuesta 
   for (let i = 0; i < 4; i++) {
     const r = comunDeseado(S, semana);
     if (!r || r.estado !== 'ok') return null;
-    const ctx = contextoMenu(S, { semana, semilla, comunes: r.comunes, ad: r.s });
+    const ctx = contextoMenu(S, { semana, semilla, comunes: r.comunes, ad: r.s, tupperComun: r.tupper || 0 });
     if (!ctx) return null;
     const sinCifras = !!ctx.objetivo.ocultarCifras || ctx.nutricion.tca === true;
     const v = menuDeComun(ctx, r.comun, propuesta, { sinCifras, s: r.s });

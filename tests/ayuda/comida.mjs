@@ -434,6 +434,66 @@ export async function recorridoComida(modo) {
     assert.equal($('[data-act="comida.desmarcar"]').hidden, true);
   });
 
+  test(`${modo}: cenas en tupper (C-NUT-TUPPER): el ajuste rehace el menú, la marca sale esas noches y «Cambiar» solo ofrece lo que se lleva`, async () => {
+    const T = await import(modulo('js/areas/nutricion/tupper.js'));
+    await a.ir('comida/ajustes');
+    assert.match(vista(), /Cenas fuera de casa/);
+    const casilla = () => $('[data-cambio="comida.tupper"]');
+    assert.equal(casilla().checked, false, 'desactivado por defecto');
+    assert.equal($('[data-act="comida.tupperDia"]'), null, 'sin las noches mientras está desactivado');
+    const antes = JSON.stringify(nut().menu.dias);
+    casilla().checked = true;
+    casilla().dispatchEvent(new w.Event('change', { bubbles: true }));
+    await esperar(() => nut().menu.tupper === 0b0011111 && JSON.stringify(nut().menu.dias) !== antes, { que: 'el menú con tupper' });
+    const semana = nut().menu.semana; // la de ahora (la prueba de la semana nueva ha pasado el reloj)
+    const siguiente = semana.replace(/W(\d+)$/, (_, n) => `W${String(+n + 1).padStart(2, '0')}`);
+    assert.deepEqual(nut().tupper, { activo: true, dias: [0, 1, 2, 3, 4], frecuencia: 'alterna', ancla: semana, toca: true });
+    await a.tic();
+    assert.deepEqual($$('[data-act="comida.tupperDia"][aria-pressed="true"]').map(b => +b.dataset.v), [0, 1, 2, 3, 4]);
+    assert.equal($('[data-act="comida.tupperFrec"][aria-checked="true"]').dataset.v, 'alterna');
+    assert.equal($('[data-act="comida.tupperToca"][aria-checked="true"]').dataset.v, 'si');
+    for (let d = 0; d < 5; d++) assert.equal(M.cenaNoApta(nut().menu, d), false, `día ${d}`);
+    sinIA('ajustes de tupper');
+    // La marca: el miércoles, en la cena y solo en ella; el sábado, no.
+    await a.ir('comida');
+    a.clic('[data-act="comida.dia"][data-v="2"]'); await a.tic();
+    assert.equal($$('.comida-tupper').length, 1);
+    assert.equal($('.comida-tupper').textContent, 'Cena en tupper');
+    assert.match($('.comida-tupper').closest('section').textContent, /Cena/);
+    a.clic('[data-act="comida.dia"][data-v="5"]'); await a.tic();
+    assert.equal($$('.comida-tupper').length, 0, 'el sábado no');
+    // «Cambiar por otro» en la cena del viernes: solo platos que se llevan bien.
+    a.clic('[data-act="comida.dia"][data-v="4"]'); await a.tic();
+    a.clic('[data-act="comida.receta"][data-s="4.cena.0"]'); await a.tic();
+    a.clic('.hoja [data-act="comida.alternativas"]'); await a.tic();
+    const filas = $$('.hoja [data-act="comida.cambiar"]');
+    assert.ok(filas.length >= 1);
+    for (const b of filas) assert.equal(R.receta(b.dataset.id).tupper, true, b.dataset.id);
+    await cerrarHojas();
+    // Un día menos (sin el viernes): la máscara de esta semana cambia y el menú se rehace.
+    await a.ir('comida/ajustes');
+    a.clic('[data-act="comida.tupperDia"][data-v="4"]');
+    await esperar(() => nut().menu.tupper === 0b0001111, { que: 'sin el viernes' });
+    // «Esta semana no toca»: el menú sin tupper; la semana que viene, sí (lo sigue sola).
+    await a.tic();
+    a.clic('[data-act="comida.tupperToca"][data-v="no"]');
+    await esperar(() => nut().menu.tupper === undefined, { que: 'esta semana no toca' });
+    assert.equal(T.mascaraTupper(nut(), siguiente), 0b0001111);
+    await a.ir('comida');
+    assert.equal($$('.comida-tupper').length, 0);
+    // Todas las semanas: de lo que «toca» ya no depende; y quitarlo deja el menú de siempre.
+    await a.ir('comida/ajustes');
+    a.clic('[data-act="comida.tupperFrec"][data-v="semanal"]');
+    await esperar(() => nut().menu.tupper === 0b0001111, { que: 'todas las semanas' });
+    await a.tic();
+    assert.equal($('[data-act="comida.tupperToca"]'), null, 'sin la pregunta de esta semana');
+    casilla().checked = false;
+    casilla().dispatchEvent(new w.Event('change', { bubbles: true }));
+    await esperar(() => nut().menu.tupper === undefined, { que: 'sin tupper' });
+    assert.equal(nut().tupper.activo, false);
+    assert.equal(a.pantallaRota(), false);
+  });
+
   test(`${modo}: una copia con nutrición se prueba en todas las pantallas y se carga`, async () => {
     const txt = est.exportar();
     assert.equal(JSON.parse(txt).nutricion.activo, true);

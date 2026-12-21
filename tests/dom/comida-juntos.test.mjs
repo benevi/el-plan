@@ -139,7 +139,9 @@ test('emparejados: la comida y la cena, las mismas que calcula el otro móvil, c
   assert.match($$('.comida-comun')[0].closest('section').textContent, /Comida/);
   // Lo que ha publicado este móvil: solo sus candidatas (en códigos) y la semana; nada de salud ni cifras.
   const mio = await loMio();
-  assert.deepEqual(Object.keys(mio.menu).sort(), ['ad', 'gu', 'h', 'ia', 'ids', 'no', 'r', 'semana', 'v', 'vuelta']);
+  assert.deepEqual(Object.keys(mio.menu).sort(), ['ad', 'gu', 'h', 'ia', 'ids', 'no', 'r', 'semana', 't', 'v', 'vuelta']);
+  // C-NUT-JUNTOS-12: de las cenas en tupper, solo la máscara de 7 cifras (aquí, sin tuppers, todo ceros).
+  assert.equal(mio.menu.t, '0000000');
   // C-NUT-JUNTOS-11: las raciones de los platos comunes que sirve (solo códigos y factores), las mismas que tiene.
   assert.deepEqual(Object.keys(mio.menu.r).sort(), ['f', 'h', 'v']);
   assert.deepEqual(C.leerRaciones(mio.menu.r), C.leerRaciones(C.escribirRaciones(C.racionesDe(menu()))));

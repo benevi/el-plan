@@ -17,8 +17,9 @@
 //   que no debe (suplementos, ayunos, salud, cifras, peso o cuerpo, enlaces, órdenes). Con TCA, ningún texto de la
 //   IA: ni notas ni resumen (C-NUT-IA-5).
 
-import { candidatas, restringir, prefsDeCtx, montarSemana, racionarSemana, resumenSemana, resumenDia, dentro, desvio, limitesDuros, tolerancia, fueraDe, estacion, clase, FRECUENCIA, PROCESADA_HIPERTENSION, mundoCabe } from './motor.js';
+import { candidatas, restringir, prefsDeCtx, mascaraUtil, montarSemana, racionarSemana, resumenSemana, resumenDia, dentro, desvio, limitesDuros, tolerancia, fueraDe, estacion, clase, FRECUENCIA, PROCESADA_HIPERTENSION, mundoCabe } from './motor.js';
 import { TIPO_COMIDA, REPARTO } from './energia.js';
+import { enTupper, diasDeMascara } from './tupper.js';
 import { MACROS } from './recetario.js';
 
 export const COMIDAS_IA = ['desayuno', 'mediamanana', 'comida', 'merienda', 'cena'];
@@ -44,6 +45,7 @@ export function candidatosIA(p, { cifras = true, comunes = null } = {}) {
         id: r.id, n: r.n, c: [tipo], pl: r.pl, cat: x.cat || null, t: r.t,
         ...(r.temp.length ? { temp: [...r.temp] } : {}), ...(r.cocina ? { cocina: r.cocina } : {}), ...(x.mundo ? { mundo: true } : {}),
         ...(p.gustos[r.id] === 'gusta' ? { gusta: true } : {}),
+        ...(x.tupper ? { tupper: true } : {}), // C-NUT-TUPPER-4: se lleva bien en tupper (solo cuenta en la cena)
         ...(cifras ? { kcal: Math.round(x.m.kcal), p: Math.round(x.m.p) } : {}),
       });
     }
@@ -64,6 +66,9 @@ export function cuerpoMenu(ctx, { entreno = null } = {}) {
     recientes: (ctx.anteriores || []).filter(id => ID.test(id)).slice(0, 80),
     candidatos: candidatosIA(p, { cifras: !sinCifras, comunes: ctx.comunes }),
   };
+  // C-NUT-TUPPER-4: las noches (1 lunes … 7 domingo) en que la cena va en tupper; sin el motivo ni nada más.
+  const tup = mascaraUtil(ctx, restringir(candidatas(p), ctx.comunes));
+  if (tup) menu.tupper = diasDeMascara(tup).map(d => d + 1);
   // Objetivo en palabras y cifras del día, solo sin TCA (C-NUT-SEG-4). En los casos de C-NUT-SEG-2 la meta es «mantener».
   if (!sinCifras && obj && obj.ok) menu.objetivo = { meta: obj.meta, kcal: obj.kcal, proteina: obj.proteina };
   return { modo: 'menu', menu };
@@ -138,6 +143,7 @@ export function menuConPropuesta(ctx, propuesta, { sinCifras = false, fijos = nu
   const cand = restringir(candidatas(p), ctx.comunes);
   const porTipo = Object.fromEntries(Object.entries(cand).map(([t, l]) => [t, new Map(l.map(x => [x.rec.id, x]))]));
   const info = (c, id) => porTipo[TIPO_COMIDA[c]].get(id);
+  const tup = mascaraUtil(ctx, cand); // C-NUT-TUPPER-4: la cena de una noche de tupper, solo con platos que se llevan bien
   const maxProc = p.hipertension ? PROCESADA_HIPERTENSION : FRECUENCIA.procesada[1];
   const platos = Array.from({ length: 7 }, () => ({}));
   const origen = Array.from({ length: 7 }, () => ({}));
@@ -180,6 +186,7 @@ export function menuConPropuesta(ctx, propuesta, { sinCifras = false, fijos = nu
     if (!sinTope && orden.some(x => (usadas.get(x.rec.id) || 0) >= topeDe(c))) return null; // C-NUT-VAR-1
     const otros = comidas.filter(cc => cc !== c && platos[d][cc]).flatMap(cc => platos[d][cc].map(id => ({ c: cc, x: info(cc, id) })));
     if (!huevoDoble && orden.some(x => x.huevo) && otros.some(o => o.x.huevo)) return null; // un plato con huevo al día (C-NUT-FREC-1)
+    if (c === 'cena' && enTupper(tup, d) && orden.some(x => !x.tupper)) return null; // C-NUT-TUPPER-4 (no se fía del prompt)
     // C-NUT-REC-5: la cocina del mundo, solo sábado y domingo, uno al día y dos a la semana (no se fía del prompt).
     if (orden.some(x => x.mundo)) {
       const enDia = otros.filter(o => o.x.mundo).length;

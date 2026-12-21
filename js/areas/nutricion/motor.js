@@ -29,6 +29,7 @@ import {
   prefsNormales, clavePrefs, FACTOR_MIN, FACTOR_MAX, esModa, esMundo, modaVale,
 } from './recetario.js';
 import { REPARTO, TIPO_COMIDA, datosNutricion, objetivosDiarios, cuidadosDe } from './energia.js';
+import { mascaraTupper, enTupper } from './tupper.js';
 
 // ── Azar con semilla ──
 function hash(s) {
@@ -155,6 +156,13 @@ export function fueraDeCercania(menu, p) {
   }
   return false;
 }
+// C-NUT-TUPPER-2 y 3: ¿la cena del día d no se lleva bien en tupper (algún plato o complemento)? La marca «Cena en
+// tupper» no sale entonces, y el aviso de variedad lo dice (avisosDe).
+export function cenaNoApta(menu, d) {
+  const cm = menu && menu.dias && menu.dias[d] && menu.dias[d].cena;
+  if (!cm) return false;
+  return cm.platos.some(x => { const r = receta(x.r); return r && r.tupper !== true; }) || cm.extras.some(x => { const k = complemento(x.c); return k && k.tupper === false; });
+}
 // C-NUT-COMPRA-3: ingredientes que se compran en un envase y de los que el plato usa poco (menos de un tercio): si no
 // están ya abiertos en la semana, el plato cuenta un poco en contra; si lo están, un poco a favor (se aprovechan).
 const envasesDe = lista => lista.filter(([id, g]) => { const a = ALIMENTOS[id]; return a && ['paq', 'ml'].includes(a.compra.tipo) && !a.casa && g < a.compra.tam / 3; }).map(([id]) => id);
@@ -175,7 +183,7 @@ export function candidatas(p, { todas = false } = {}) {
     const info = {
       rec, m: macros(ad.i), cat: categoria(rec), fam: familia(rec, ad.i), grupos: gruposReceta(rec, ad.i),
       bebida: ad.i.some(([id]) => BEBIDAS.includes(id)), huevo: conHuevoLista(ad.i), procesada: conProcesada(ad.i),
-      soja: esDeSoja(rec), envases: envasesDe(ad.i), moda, mundo: esMundo(rec),
+      soja: esDeSoja(rec), envases: envasesDe(ad.i), moda, mundo: esMundo(rec), tupper: rec.tupper === true,
     };
     for (const c of rec.c) out[c].push(info);
   }
@@ -260,8 +268,8 @@ function colocar(fichas, rnd, hay) {
     let mal = 0;
     for (let d = 0; d < 7; d++) {
       if (comidas[d] && cenas[d] && clase(comidas[d]) === clase(cenas[d])) mal += 2;
-      if (comidas[d] && !hay('comida', comidas[d])) mal += 3;
-      if (cenas[d] && !hay('cena', cenas[d])) mal += 3;
+      if (comidas[d] && !hay('comida', comidas[d], d)) mal += 3;
+      if (cenas[d] && !hay('cena', cenas[d], d)) mal += 3;
     }
     if (mal < peor) { peor = mal; mejor = { comidas, cenas }; }
   }
@@ -533,7 +541,7 @@ function complementoVale(k, cm, p, lacteosHoy, flexible) {
 // cerca de su parte del reparto (C-NUT-REP-1). Nunca toca la bebida ni el postre que ya estaban.
 // `puede(dia, idComplemento)` dice si un complemento más rompería una frecuencia (huevo, procesada).
 // `semana`: Map complemento → unidades en los otros días de la semana (para POR_SEMANA).
-function afinar(dia, comidas, p, obj, compl, puede, semana = new Map(), forzar = false) {
+function afinar(dia, comidas, p, obj, compl, puede, semana = new Map(), forzar = false, llevar = null) {
   const tk = obj.kcal, tp = obj.proteina;
   const t = tolerancia(obj);
   // Banda interior: el 40 % central de la de aceptación. Fuera de ella pesa mucho; dentro, poco (hacia el centro).
@@ -674,6 +682,7 @@ function afinar(dia, comidas, p, obj, compl, puede, semana = new Map(), forzar =
         for (const k of compl) {
           const so = sobre(k.id);
           if (!k.c.includes(TIPO_COMIDA[c]) || cm.extras.some(x => x.c === k.id) || so === null) continue;
+          if (k.tupper === false && llevar && llevar.has(c)) continue; // C-NUT-TUPPER-2: la cena en tupper, solo lo que se lleva
           if (k.tipo === 'fruta' && conFruta) continue; // una fruta por comida
           const cv = cvDe(k, c, cm, lacteosHoy);
           if (cv === false || !puedeHoy(k.id)) continue;
@@ -699,11 +708,12 @@ function afinar(dia, comidas, p, obj, compl, puede, semana = new Map(), forzar =
 }
 // Afinar con rescate: si con las reglas de C-NUT-MENU-4 el día se queda fuera de C-NUT-MENU-5 (p. ej. vegana con mucha
 // proteína), se vuelve a afinar con ellas blandas (como en los casos de seguridad) y se queda el más cercano.
-function afinarDia(dia, comidas, p, obj, compl, puede, semana) {
-  const a = afinar(dia, comidas, p, obj, compl, puede, semana);
+// `llevar`: las comidas de ese día que van en tupper (C-NUT-TUPPER-2: la cena de una noche de tupper) o null.
+function afinarDia(dia, comidas, p, obj, compl, puede, semana, llevar = null) {
+  const a = afinar(dia, comidas, p, obj, compl, puede, semana, false, llevar);
   if (esFlexible(p, obj) || dentro(resumenDia(limpiarMarcas(a), p), obj)) return a;
   // Desde lo ya afinado (no desde el principio): solo le queda lo que las reglas firmes no dejaban; mucho más rápido.
-  const b = afinar(a, comidas, p, obj, compl, puede, semana, true);
+  const b = afinar(a, comidas, p, obj, compl, puede, semana, true, llevar);
   const t = tolerancia(obj);
   const lejos = d => { const v = desvio(resumenDia(limpiarMarcas(d), p), obj); return fueraDe(v.k, t.k) + fueraDe(v.p, t.p); };
   return lejos(b) < lejos(a) - 1e-6 ? b : a;
@@ -724,9 +734,26 @@ function cuentaDia(d, p) {
 // ── Menú de la semana ──
 // ctx: { objetivo (de objetivosDiarios, ok), nutricion (S.nutricion o parecido), semana, semilla, anteriores: [idReceta],
 //        persona (opcional: el dueño, para que dos personas no tengan el mismo menú con la misma semilla),
-//        comunes (opcional: ids que valen a los dos en comida y cena, el menú para los dos; C-NUT-JUNTOS-3) }
+//        comunes (opcional: ids que valen a los dos en comida y cena, el menú para los dos; C-NUT-JUNTOS-3),
+//        tupper (opcional: máscara de 7 bits de las noches cuya cena va en tupper, C-NUT-TUPPER-3; tupper.js) }
 // Las preferencias de un menú nuevo a partir de su contexto (lo mismo en montarSemana, racionarSemana y en lo que se
 // manda a la IA, propuesta.js).
+// C-NUT-TUPPER-3: la máscara de las noches de tupper de un contexto (0 si no hay) y las comidas que van en tupper.
+export const mascaraDe = ctx => (Number.isInteger(ctx && ctx.tupper) && ctx.tupper > 0 && ctx.tupper < 128 ? ctx.tupper : 0);
+const LLEVAR_CENA = new Set(['cena']);
+// Las noches en que ESTA persona se lleva la cena (C-NUT-JUNTOS-12): con el menú para los dos, `ctx.tupper` es la unión
+// con las de la pareja (para elegir los platos comunes) y `ctx.tupperPropio`, solo las suyas; los complementos, la marca
+// y los avisos son de las suyas, y el menú guarda esas (`menu.tupper`).
+export const mascaraPropia = ctx => (Number.isInteger(ctx && ctx.tupperPropio) ? mascaraDe({ tupper: ctx.tupperPropio }) : mascaraDe(ctx));
+// La máscara que se puede cumplir con estas candidatas: si no hay ninguna cena que se lleve bien (un plato único, o un
+// primero y un segundo), ninguna noche (esas cenas van como siempre y el menú lo avisa). La usan también la IA y su
+// validador, para pedir y exigir lo mismo.
+export function mascaraUtil(ctx, cand) {
+  const tup = mascaraDe(ctx);
+  if (!tup) return 0;
+  const l = cand.cena.filter(x => x.tupper);
+  return l.some(x => x.rec.pl === 'unico') || (l.some(x => x.rec.pl === 'primero') && l.some(x => x.rec.pl === 'segundo')) ? tup : 0;
+}
 export function prefsDeCtx(ctx) {
   const { menu: _viejo, ...nutSinMenu } = ctx.nutricion || {};
   if (ctx.objetivo && Array.isArray(ctx.objetivo.cuidados)) delete nutSinMenu.lactancia;
@@ -748,6 +775,12 @@ export function montarSemana(ctx) {
   const reparto = REPARTO[p.comidas];
   const comidas = Object.keys(reparto);
   const cand = restringir(candidatas(p), ctx.comunes);
+  // C-NUT-TUPPER-3: las noches de tupper, la cena solo con platos que se llevan bien (y sus complementos, también). Si
+  // con lo permitido no hay ninguna cena así, esa noche va la de siempre y el menú lo dice (avisosDe).
+  const tup = mascaraPropia(ctx);
+  const candTupper = cand.cena.filter(x => x.tupper);
+  const tupperDia = d => enTupper(mascaraUtil(ctx, cand), d);
+  const llevarDe = d => (tupperDia(d) && enTupper(tup, d) ? LLEVAR_CENA : null);
   const compl = complementosVale(p);
   const bebida = compl.find(k => k.id === 'cafe-con-leche');
   const postre = compl.find(k => k.id === 'fruta-postre');
@@ -766,7 +799,7 @@ export function montarSemana(ctx) {
   const disp = {};
   const vistos = new Set();
   for (const tt of ['comida', 'cena']) for (const x of cand[tt]) if (x.rec.pl !== 'primero' && x.cat && !vistos.has(x.rec.id)) { vistos.add(x.rec.id); disp[x.cat] = (disp[x.cat] || 0) + 1; }
-  const hay = (tt, cat) => cand[tt].some(x => x.rec.pl !== 'primero' && x.cat === cat);
+  const hay = (tt, cat, d) => (tt === 'cena' && tupperDia(d) ? candTupper : cand[tt]).some(x => x.rec.pl !== 'primero' && x.cat === cat);
   const plan = colocar(cuotas(p, rnd, disp), rnd, hay);
   // Un sesgo por receta para esta semana y semilla: hace que cada semana elija platos distintos entre los que
   // cuadran parecido (C-NUT-VAR-3), sin depender del orden en que se miran.
@@ -805,7 +838,7 @@ export function montarSemana(ctx) {
       repartoQueda -= share;
       const principal = c === 'comida' || c === 'cena';
       const cat = principal ? plan[c === 'comida' ? 'comidas' : 'cenas'][d] : undefined;
-      const pool = cand[tipo].filter(mundoVale);
+      const pool = (c === 'cena' && tupperDia(d) ? candTupper : cand[tipo]).filter(mundoVale);
       const vale = x => {
         if (principal && x.fam && famsDia.has(x.fam)) return false; // C-NUT-VAR-2
         if (x.huevo && (huevoHoy || (cat !== 'huevo' && cu.huevo + pendientes(d, c, k => k === 'huevo') >= FRECUENCIA.huevo[1]))) return false;
@@ -818,23 +851,37 @@ export function montarSemana(ctx) {
         if (cat !== 'carne-roja' && x.grupos.includes('carne-roja') && cu.carneRoja + pendientes(d, c, k => k === 'carne-roja') >= FRECUENCIA.carneRoja[1]) return false;
         return true;
       };
-      const validas = pool.filter(vale);
-      const libres = validas.filter(x => !us.has(x.rec.id));
-      const base = libres.length ? libres : validas.length ? validas : pool;
-      let opciones;
-      if (principal) {
+      let enTopes = () => true; // ¿la opción respeta los topes de la semana? (las últimas se cogen del grupo entero)
+      const opcionesDe = pool => {
+        const validas = pool.filter(vale);
+        const libres = validas.filter(x => !us.has(x.rec.id));
+        const base = libres.length ? libres : validas.length ? validas : pool;
+        const ok = new Set(validas); enTopes = op => op.every(x => ok.has(x));
+        if (!principal) return base.filter(x => x.rec.pl === 'unico').map(x => [x]);
         const deCat = x => (cat ? x.cat === cat : true);
         const primeros = base.filter(x => x.rec.pl === 'primero');
-        const parejas = segs => segs.flatMap(sg => primeros.filter(pr => !(pr.huevo && sg.huevo) && !(pr.procesada && sg.procesada)).map(pr => [pr, sg]));
-        opciones = [...base.filter(x => x.rec.pl === 'unico' && deCat(x)).map(x => [x]), ...parejas(base.filter(x => x.rec.pl === 'segundo' && deCat(x)))];
-        if (!opciones.length) { // nada de esa categoría: cualquiera que no repita la clase del otro plato principal
+        const parejas = (segs, prs = primeros) => segs.flatMap(sg => prs.filter(pr => !(pr.huevo && sg.huevo) && !(pr.procesada && sg.procesada)).map(pr => [pr, sg]));
+        let ops = [...base.filter(x => x.rec.pl === 'unico' && deCat(x)).map(x => [x]), ...parejas(base.filter(x => x.rec.pl === 'segundo' && deCat(x)))];
+        if (!ops.length) { // nada de esa categoría: cualquiera que no repita la clase del otro plato principal
           const otra = c === 'cena' ? clase(plan.comidas[d]) : clase(plan.cenas[d]);
           const libre = x => x.cat && clase(x.cat) !== otra;
-          opciones = [...base.filter(x => x.rec.pl === 'unico' && libre(x)).map(x => [x]), ...parejas(base.filter(x => x.rec.pl === 'segundo' && libre(x)))];
+          ops = [...base.filter(x => x.rec.pl === 'unico' && libre(x)).map(x => [x]), ...parejas(base.filter(x => x.rec.pl === 'segundo' && libre(x)))];
         }
-        if (!opciones.length) opciones = pool.filter(x => x.rec.pl === 'unico').map(x => [x]);
-      } else {
-        opciones = base.filter(x => x.rec.pl === 'unico').map(x => [x]);
+        // Lo último: cualquier plato único, o un primero y un segundo, del grupo (sin más reglas que el huevo y la procesada).
+        if (!ops.length) ops = [...pool.filter(x => x.rec.pl === 'unico').map(x => [x]), ...parejas(pool.filter(x => x.rec.pl === 'segundo'), pool.filter(x => x.rec.pl === 'primero'))];
+        return ops;
+      };
+      let opciones = opcionesDe(pool);
+      // C-NUT-TUPPER-3: esa noche, mejor repetir una cena apta que llevarse una que no lo es (criterio del 21-12-2026).
+      // Solo si no queda ninguna apta dentro de los topes de la semana (gustos, frecuencias, lo del mundo entre
+      // semana…), la de siempre; el menú lo dice (aviso de variedad) y la cena no lleva la marca.
+      if (c === 'cena' && tupperDia(d)) {
+        const aptas = opciones.filter(enTopes);
+        if (aptas.length) opciones = aptas;
+        else {
+          const deSiempre = opcionesDe(cand[tipo].filter(mundoVale));
+          if (deSiempre.length && (!opciones.length || deSiempre.some(enTopes))) opciones = deSiempre;
+        }
       }
       // Lo fijo de esta comida: café con leche en el desayuno sin bebida, fruta de postre en la comida.
       let mejor = null;
@@ -886,7 +933,7 @@ export function montarSemana(ctx) {
       if (id === 'pavo-lonchas') { const ya = Object.values(dd).reduce((s, cm) => s + cm.extras.filter(x => x.c === id).reduce((u, x) => u + x.k, 0), 0); return baseProc + ya < maxProcesada; }
       return true;
     };
-    const hecho = limpiarMarcas(afinarDia(dia, comidas, p, obj, complAfinar, puede, complSemana));
+    const hecho = limpiarMarcas(afinarDia(dia, comidas, p, obj, complAfinar, puede, complSemana, llevarDe(d)));
     const extrasHuevo = Object.values(hecho).reduce((s, cm) => s + cm.extras.filter(x => x.c === 'huevo-duro').reduce((u, x) => u + x.k, 0), 0);
     const extrasProc = Object.values(hecho).reduce((s, cm) => s + cm.extras.filter(x => x.c === 'pavo-lonchas').reduce((u, x) => u + x.k, 0), 0);
     cu.huevo += extrasHuevo; cu.procesada += extrasProc;
@@ -912,7 +959,7 @@ export function montarSemana(ctx) {
   const menu = {
     semana, creado: new Date().toISOString(), semilla, comidas,
     objetivo: { kcal: obj.kcal, proteina: obj.proteina, grasa: obj.grasa, hidratos: obj.hidratos },
-    seg: p.cuidados, dias,
+    seg: p.cuidados, ...(tup ? { tupper: tup } : {}), dias,
   };
   const avisos = avisosDe(menu, p, obj, usadas, cand);
   if (avisos.length) menu.avisos = avisos;
@@ -933,6 +980,7 @@ export function racionarSemana(ctx, platos) {
   const reparto = REPARTO[p.comidas];
   const comidas = Object.keys(reparto);
   const cand = candidatas(p);
+  const tup = mascaraPropia(ctx); // C-NUT-TUPPER-3: los complementos de la cena en tupper, solo lo que se lleva
   const info = new Map();
   for (const tt of Object.keys(cand)) for (const x of cand[tt]) info.set(x.rec.id, x);
   const compl = complementosVale(p);
@@ -978,7 +1026,7 @@ export function racionarSemana(ctx, platos) {
       if (id === 'pavo-lonchas') { const ya = Object.values(dd).reduce((s, cm) => s + cm.extras.filter(x => x.c === id).reduce((u, x) => u + x.k, 0), 0); return fr.procesada + extrasProc + ya < maxProcesada; }
       return true;
     };
-    const hecho = limpiarMarcas(afinarDia(dia, comidas, p, obj, complAfinar, puede, complSemana));
+    const hecho = limpiarMarcas(afinarDia(dia, comidas, p, obj, complAfinar, puede, complSemana, enTupper(tup, d) ? LLEVAR_CENA : null));
     sumarExtras(complSemana, hecho);
     for (const cm of Object.values(hecho)) for (const x of cm.extras) {
       if (x.c === 'huevo-duro') extrasHuevo += x.k;
@@ -989,7 +1037,7 @@ export function racionarSemana(ctx, platos) {
   const menu = {
     semana, creado: new Date().toISOString(), semilla: Number.isInteger(ctx.semilla) ? ctx.semilla : 0, comidas,
     objetivo: { kcal: obj.kcal, proteina: obj.proteina, grasa: obj.grasa, hidratos: obj.hidratos },
-    seg: p.cuidados, dias,
+    seg: p.cuidados, ...(tup ? { tupper: tup } : {}), dias,
   };
   const usadas = new Map();
   for (const d of dias) for (const cm of Object.values(d)) for (const x of cm.platos) usadas.set(x.r, (usadas.get(x.r) || 0) + 1);
@@ -1031,6 +1079,9 @@ function avisosDe(menu, p, obj, usadas, cand) {
   if (pescadoPermitido && f.pescado < FRECUENCIA.pescado[0]) faltan.push(`pescado (${f.pescado} de 3)`);
   if (f.legumbre < FRECUENCIA.legumbre[0]) faltan.push(`legumbres (${f.legumbre} de 4)`);
   if (faltan.length) avisos.push({ tipo: 'frecuencia', texto: `Con tus alergias y gustos, esta semana no llego a las raciones recomendadas de ${faltan.join(' ni de ')}.` });
+  // C-NUT-TUPPER-3: si con lo permitido alguna noche de tupper no tiene cena que se lleve bien, se dice (sin fingir).
+  const sinLlevar = [0, 1, 2, 3, 4, 5, 6].filter(d => enTupper(menu.tupper, d) && cenaNoApta(menu, d));
+  if (sinLlevar.length) avisos.push({ tipo: 'variedad', texto: `Con tus preferencias y alergias no siempre hay una cena que se lleve bien en tupper: ${sinLlevar.length === 1 ? 'la de una de tus noches fuera es' : `las de ${sinLlevar.length} de tus noches fuera son`} mejor para tomar en casa.` });
   const repes = [...usadas.values()].filter(n => n > 1).length;
   if (repes) avisos.push({ tipo: 'variedad', texto: `Con tus preferencias no hay platos para toda la semana sin repetir: ${repes === 1 ? 'se repite uno' : 'se repiten ' + repes}.` });
   return avisos;
@@ -1043,7 +1094,8 @@ export function menuDesdeEstado(S, { semana = semanaISO(), hoy = new Date(), sem
   const nut = (S && S.nutricion) || {};
   const anteriores = Array.isArray(nut.recientes) ? nut.recientes : [];
   const persona = S && S.persona && S.persona.nombre ? S.persona.nombre : (S && S.dueño) || '';
-  const menu = montarSemana({ objetivo, nutricion: nut, semana, semilla: Number.isInteger(semilla) ? semilla : (nut.semilla || 0), anteriores, persona });
+  const tupper = mascaraTupper(nut, semana); // C-NUT-TUPPER-1: las noches de tupper de esta semana
+  const menu = montarSemana({ objetivo, nutricion: nut, semana, semilla: Number.isInteger(semilla) ? semilla : (nut.semilla || 0), anteriores, persona, ...(tupper ? { tupper } : {}) });
   return { ok: true, menu, objetivo };
 }
 // Recetas de un menú (para `recientes`, que la semana siguiente las evite).
@@ -1111,6 +1163,8 @@ export function alternativas(menu, d, c, idx, fuente) {
   // C-NUT-REC-5: del mundo, solo el fin de semana y dentro de los topes (sin contar el plato que se cambia).
   const mundoDe = dd => Object.values(dd).reduce((s, cm) => s + cm.platos.filter(x => esMundo(receta(x.r))).length, 0);
   const mundoSi = mundoCabe(d, mundoDe(sin.dias[d]), sin.dias.reduce((s, dd) => s + mundoDe(dd), 0));
+  // C-NUT-TUPPER-3: la cena de una noche de tupper (la del menú), solo por otra que se lleve bien.
+  const llevar = c === 'cena' && enTupper(menu.tupper, d);
   const out = [];
   for (const rec of RECETAS) {
     if (rec.id === actual.r || !rec.c.includes(tipo) || rec.pl !== recA.pl || enSemana.has(rec.id) || rechazada(rec.id, p.gustos)) continue;
@@ -1132,6 +1186,7 @@ export function alternativas(menu, d, c, idx, fuente) {
     if (sojaTope && esDeSoja(rec)) continue; // C-NUT-0-3
     if (esModa(rec) && !modaVale(p)) continue; // C-NUT-REC-4
     if (esMundo(rec) && !mundoSi) continue; // C-NUT-REC-5
+    if (llevar && rec.tupper !== true) continue; // C-NUT-TUPPER-3
     const m1 = macros(ad.i);
     const f = acotarPlato(rec.id, c, pl.macros.kcal / Math.max(1, m1.kcal), p.renal);
     const x = plato({ r: rec.id, f }, p);
@@ -1278,7 +1333,7 @@ export function ajustarRaciones(menu, S, objetivo = null) {
     };
     const otros = new Map();
     dias.forEach((dd, j) => { if (j !== i) sumarExtras(otros, dd); });
-    dias[i] = limpiarMarcas(afinarDia(dia, comidas, p, objetivo, compl, puede, otros));
+    dias[i] = limpiarMarcas(afinarDia(dia, comidas, p, objetivo, compl, puede, otros, enTupper(menu.tupper, i) ? LLEVAR_CENA : null));
   }
   const nuevo = { ...menu, objetivo: { kcal: objetivo.kcal, proteina: objetivo.proteina, grasa: objetivo.grasa, hidratos: objetivo.hidratos }, seg: p.cuidados, dias };
   delete nuevo.avisos;

@@ -8,12 +8,15 @@
 //   dieta: 'omnivora' | 'vegetariana' | 'vegana', sinLactosa: bool,
 //   alergias: [código de ALERGENOS], evitar: [idAlimento],   // «no lo quiero» por ingrediente
 //   gustos: { idReceta: 'gusta' | 'nogusta' | 'rechazo' },
+//   tupper: { activo, dias: [0-6], frecuencia: 'semanal' | 'alterna', ancla?: 'YYYY-Www', toca?: bool },  // cenas en
+//                                // tupper (C-NUT-TUPPER-1; tupper.js). Sin el campo (datos de antes), desactivado.
 //   lactancia?: bool,            // true: da el pecho; false: dicho expresamente que no (C-NUT-SEG-2, posparto)
 //   renal?: true, tca?: true,    // preguntas de seguridad opcionales (C-NUT-SEG)
 //   semilla: entero,             // «otro menú» para la misma semana
 //   recientes: [idReceta],       // las del menú anterior, para rotar (C-NUT-VAR-3)
 //   menu: { semana, creado, semilla, comidas, objetivo: { kcal, proteina, grasa, hidratos },
 //           seg: ['embarazo' | 'hipertension' | 'renal'],   // cuidados con que se montó (C-NUT-SEG-5/7/8)
+//           tupper?: 1-127,       // noches cuya cena se montó apta para tupper (bit d = día d; C-NUT-TUPPER-3)
 //           dias: [7 × { comida: { platos: [{ r, f }], extras: [{ c, k }] } }],
 //           avisos?: [{ tipo: 'seguridad' | 'objetivo' | 'frecuencia' | 'variedad', texto }],
 //           motivos?: [motivo],   // motivos de C-NUT-SEG-2 con que se montó (pantallas: si cambian, se rehace)
@@ -30,6 +33,7 @@
 // el motor lo salta al usarlo (recetario.js devuelve null). Así el arranque no carga el recetario entero.
 
 import { ALERGENOS } from '../../datos/constantes.js';
+import { normalizarTupper, tupperVacio } from './tupper.js';
 
 export const VERSION_NUTRICION = 1;
 const COMIDAS = { 3: ['desayuno', 'comida', 'cena'], 4: ['desayuno', 'comida', 'merienda', 'cena'], 5: ['desayuno', 'mediamanana', 'comida', 'merienda', 'cena'] };
@@ -59,7 +63,7 @@ export function diabetesTocadaEnPerfil(S) {
 }
 
 export function nutricionVacia() {
-  return { v: VERSION_NUTRICION, activo: false, comidas: 4, dieta: 'omnivora', sinLactosa: false, alergias: [], evitar: [], gustos: {}, semilla: 0, recientes: [], menu: null };
+  return { v: VERSION_NUTRICION, activo: false, comidas: 4, dieta: 'omnivora', sinLactosa: false, alergias: [], evitar: [], gustos: {}, tupper: tupperVacio(), semilla: 0, recientes: [], menu: null };
 }
 
 function comidaMenu(cm) {
@@ -88,6 +92,8 @@ export function normalizarMenu(m) {
     .map(a => ({ tipo: a.tipo, texto: texto(a.texto, 400) }))
     .filter(a => a.texto);
   if (avisos.length) out.avisos = avisos;
+  // Cenas en tupper (C-NUT-TUPPER-3): la máscara con que se montó; sin ella, ninguna.
+  if (Number.isInteger(m.tupper) && m.tupper > 0 && m.tupper < 128) out.tupper = m.tupper;
   if (Array.isArray(m.motivos)) out.motivos = MOTIVOS_SEG.filter(k => m.motivos.includes(k));
   // La IA (parte 3): quién lo hizo, sus notas con los platos para los que se escribieron, o por qué lo hizo la app.
   if (m.fuente === 'ia') out.fuente = 'ia';
@@ -127,6 +133,8 @@ export function normalizarNutricion(x) {
     alergias: [...new Set(lista(x.alergias, 20).filter(a => typeof a === 'string' && Object.prototype.hasOwnProperty.call(ALERGENOS, a)))].sort(),
     evitar: [...new Set(lista(x.evitar, 100).filter(idValido))].sort(),
     gustos,
+    // Cenas en tupper (C-NUT-TUPPER-1): siempre presente; sin el campo (datos de antes), desactivado.
+    tupper: normalizarTupper(x.tupper),
     semilla: num(x.semilla, 0, 1e6, 0, true),
     recientes: [...new Set(lista(x.recientes, 80).filter(idValido))],
     menu: normalizarMenu(x.menu),

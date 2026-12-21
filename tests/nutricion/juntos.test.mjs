@@ -89,7 +89,7 @@ test('C-NUT-JUNTOS-2: nada de salud ni cifras, cada campo a un largo fijo y form
   const largos = new Set();
   for (const x of Object.values(PERFILES)) {
     const p = pub(x, { vuelta: 1, no: ['abc'], h: 'h1' });
-    assert.deepEqual(Object.keys(p).sort(), ['ad', 'gu', 'h', 'ia', 'ids', 'no', 'r', 'semana', 'v', 'vuelta']);
+    assert.deepEqual(Object.keys(p).sort(), ['ad', 'gu', 'h', 'ia', 'ids', 'no', 'r', 'semana', 't', 'v', 'vuelta']);
     assert.match(p.ids, /^[0-9a-z]*-*$/);
     assert.doesNotMatch(JSON.stringify(p), /renal|tca|kcal|prote|peso|embaraz|tension|alerg|gluten|lacteo|vegan|vegetar/i);
     largos.add([p.ids.length, p.ad.length, p.gu.length, p.h.length, p.vuelta.length, JSON.stringify(p.no).length, JSON.stringify(p.ia).length, JSON.stringify(p.r).length].join(','));
@@ -113,7 +113,7 @@ test('C-NUT-JUNTOS-2: nada de salud ni cifras, cada campo a un largo fijo y form
   assert.equal(C.normalizarMenuJuntos({ v: 2, semana: SEMANA, ids: '' }), null);
   assert.ok(C.otraVersion({ v: 1, semana: SEMANA }) && !C.otraVersion({ v: 2 }) && !C.otraVersion(null));
   const n = C.normalizarMenuJuntos({ v: 2, semana: SEMANA, ids: C.empaquetar(['lentejas-estofadas']) + 'zzzzz---', ad: ad + '----', vuelta: -3, no: ['<x>', 'ok1'], h: 'h<>', ia: { base: 'b', p: ['basura'] }, salud: { renal: true } });
-  assert.deepEqual(n, { v: 2, semana: SEMANA, ids: RECETAS.some(r => r.id === 'lentejas-estofadas') ? ['lentejas-estofadas'] : [], ad: {}, gu: [], vuelta: 0, no: ['ok1'], h: '' });
+  assert.deepEqual(n, { v: 2, semana: SEMANA, ids: RECETAS.some(r => r.id === 'lentejas-estofadas') ? ['lentejas-estofadas'] : [], ad: {}, gu: [], vuelta: 0, no: ['ok1'], h: '', t: null });
   // B5: una vuelta enorme se queda en el tope, no vuelve a 0.
   assert.equal(C.normalizarMenuJuntos({ v: 2, semana: SEMANA, ids: '', ad, vuelta: 5000 }).vuelta, C.MAX_VUELTA);
   assert.equal(C.publicacion({ semana: SEMANA, ids: [], vuelta: 5000 }).vuelta, String(C.MAX_VUELTA));

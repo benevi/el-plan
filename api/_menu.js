@@ -29,6 +29,7 @@ const BASE = `Eres el planificador de menús de Pipos Fitness: dietista-nutricio
 
 ## Qué cocina
 - Comida española de casa, reconocible y fácil de cocinar: legumbres, guisos, arroces, cremas, pescado y carne a la plancha, al horno o guisados, tortillas y ensaladas. Algún plato italiano sencillo ("cocina": "italiana", p. ej. una pasta o una pizza casera) puede ir cualquier día.
+- Las noches de "tupper" (días 1-7) cena fuera de casa y se lleva la cena en un tupper, con microondas para calentarla: esas noches la cena SOLO lleva platos con "tupper": true (guisos, legumbres, cremas, arroces, pasta, carne o pescado en salsa, tortillas, pisto…), tanto el plato único como el primero y el segundo. Las demás noches, cualquiera.
 - Nada de cocinas exóticas ni de ingredientes de moda. Los platos con "mundo": true (texmex, china, tailandesa, francesa, japonesa) son para días especiales: SOLO el sábado (6) o el domingo (7), como mucho UNO al día y DOS en toda la semana. De lunes a viernes, nunca.
 
 ## Qué haces
@@ -122,6 +123,7 @@ function candidato(x, cifras) {
   if (typeof x.cocina === 'string' && x.cocina) out.cocina = texto(x.cocina, 30);
   if (x.mundo === true) out.mundo = true;
   if (x.gusta === true) out.gusta = true;
+  if (x.tupper === true) out.tupper = true;
   if (cifras) {
     const k = entero(x.kcal, 0, 3000), p = entero(x.p, 0, 200);
     if (k != null) out.kcal = k;
@@ -145,6 +147,11 @@ export function sanearMenu(crudo) {
   const hay = c => candidatos.some(x => x.c.includes(c === 'mediamanana' ? 'merienda' : c));
   if (!comidas.every(hay)) return { error: 'no hay platos que encajen con ese perfil' };
   const out = { comidas, estacion: deLista(m.estacion, ESTACIONES) || 'invierno', sinCifras, recientes: ids(m.recientes, 80), candidatos };
+  // Cenas en tupper (C-NUT-TUPPER-4): solo los números de las noches (1 lunes … 7 domingo), nada más.
+  if (Array.isArray(m.tupper)) {
+    const t = [...new Set(m.tupper.filter(d => Number.isInteger(d) && d >= 1 && d <= 7))].sort((a, b) => a - b);
+    if (t.length) out.tupper = t;
+  }
   if (Array.isArray(m.entreno) && m.entreno.length === 7) {
     out.entreno = m.entreno.map(d => (d && typeof d === 'object' && ENTRENO.includes(d.tipo) ? { tipo: d.tipo, ...(ZONAS.includes(d.zona) ? { zona: d.zona } : {}) } : null));
   }
@@ -165,16 +172,20 @@ export const mensajeMenu = menu => 'Menú de la semana. Los datos van en JSON en
 // Quita los platos con ids que no son de los candidatos (y los días y comidas fuera de lo pedido). Devuelve cuántos,
 // para el registro. El móvil vuelve a validarlo todo; esto solo evita mandarle basura.
 // También la cocina del mundo fuera del fin de semana (C-NUT-REC-5): el móvil lo vuelve a comprobar con sus topes.
+// Y en la cena de una noche de tupper, lo que no se lleva bien (C-NUT-TUPPER-4): el móvil lo vuelve a comprobar.
 export function limpiarMenu(v, menu) {
   const validos = new Set(menu.candidatos.map(x => x.id));
   const mundo = new Set(menu.candidatos.filter(x => x.mundo).map(x => x.id));
+  const llevar = new Set(menu.candidatos.filter(x => x.tupper).map(x => x.id));
+  const noches = new Set(Array.isArray(menu.tupper) ? menu.tupper : []);
   let descartados = 0;
   const dias = Array.isArray(v && v.dias) ? v.dias : [];
   v.dias = dias.filter(d => d && Number.isInteger(d.dia) && d.dia >= 1 && d.dia <= 7).slice(0, 7).map(d => ({
     dia: d.dia, nota: menu.sinCifras ? '' : texto(d.nota, 400), // con TCA no se enseña ningún texto de la IA
     comidas: (Array.isArray(d.comidas) ? d.comidas : []).filter(x => x && menu.comidas.includes(x.comida)).map(x => {
       const pl = Array.isArray(x.platos) ? x.platos : [];
-      const buenos = pl.filter(id => typeof id === 'string' && validos.has(id) && (d.dia >= 6 || !mundo.has(id))).slice(0, 2);
+      const buenos = pl.filter(id => typeof id === 'string' && validos.has(id) && (d.dia >= 6 || !mundo.has(id))
+        && !(x.comida === 'cena' && noches.has(d.dia) && !llevar.has(id))).slice(0, 2);
       descartados += pl.length - buenos.length;
       return { comida: x.comida, platos: buenos };
     }),
