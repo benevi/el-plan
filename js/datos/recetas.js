@@ -16,11 +16,13 @@
 // C-NUT-TUPPER-2 (decisión de Víctor del 20-12-2026): las noches que cena fuera se lleva la cena en tupper y allí hay
 // microondas. Cada receta de cena dice si se lleva bien y recalienta bien (`tupper`), con criterio de cocina:
 // - Sí: guisos, legumbres, cremas y sopas, arroces y pasta, carne o pescado en salsa o guisados, tortillas, pisto,
-//   verduras rellenas o gratinadas, ensaladas de legumbre o de patata (sin hoja: se aliñan al comer), tofu y seitán.
-//   La ensalada de acompañamiento de una hamburguesa, una tortilla o unas crepes va aparte, sin aliñar.
-// - No: pescado a la plancha o al horno sin salsa (se reseca y huele al recalentarlo), filetes a la plancha, mariscos
-//   salteados que se ponen gomosos, ensaladas de hoja o de fruta, huevos revueltos, rotos, escalfados o con la yema
-//   tierna, y pizzas o tacos que se ablandan.
+//   verduras rellenas o gratinadas, lo hecho al horno (pescado, carne, verduras asadas, brochetas o pizza casera;
+//   decisión de Víctor del 21-12-2026: se recalienta bien en el microondas), ensaladas de legumbre o de patata (sin
+//   hoja: se aliñan al comer), tofu y seitán. La ensalada de acompañamiento de una hamburguesa, una tortilla o unas
+//   crepes va aparte, sin aliñar.
+// - No: pescado, carne o filetes a la plancha (se resecan y huelen al recalentarlos), mariscos salteados que se ponen
+//   gomosos, ensaladas de hoja o de fruta, huevos revueltos, rotos, escalfados o con la yema tierna, y tacos que se
+//   ablandan.
 // Una prueba vigila que todas las recetas de cena estén en una de las dos listas (y solo ellas).
 const PARA_LLEVAR = new Set(`lasana-verduras espaguetis-pesto ensaladilla-ligera
   pollo-tomate pavo-limon-hierbas merluza-salsa-verde calamares-encebollados mejillones-tomate pollo-mostaza ternera-salteada-verduras
@@ -31,11 +33,11 @@ const PARA_LLEVAR = new Set(`lasana-verduras espaguetis-pesto ensaladilla-ligera
   tortilla-patata tortilla-calabacin tortilla-atun tortilla-jamon-queso tortilla-pavo-aguacate tortilla-garbanzo crepes-jamon-queso
   atun-encebollado merluza-zanahoria empedrado salmon-teriyaki pulpo-ensalada calabacin-relleno-atun
   berenjenas-rellenas-queso calabacines-rellenos-queso pimientos-rellenos-quinoa
-  pollo-pisto brochetas-pollo wraps-pollo fajitas-ternera pollo-curry-ligero sopa-pollo
+  brochetas-pollo wraps-pollo fajitas-ternera pollo-curry-ligero sopa-pollo
   garbanzos-salteados-verduras ensalada-garbanzos-pimientos ensalada-griega ensalada-alubias-aguacate crema-lentejas
   tofu-plancha-verduras tofu-judias-ajillo tofu-pisto tofu-horno-boniato revuelto-tofu seitan-pimientos
   salmon-patata-horno lubina-horno merluza-horno-verduras caballa-escalivada boquerones-horno trucha-almendras salmon-papillote lomo-pimientos pizza-tortilla pizza-verduras`.split(/\s+/));
-const NO_LLEVAR = new Set(`salmon-plancha salmon-esparragos salmon-quinoa-brocoli dorada-plancha-ensalada sardinas-plancha lenguado-verduras
+const NO_LLEVAR = new Set(`pollo-pisto salmon-plancha salmon-esparragos salmon-quinoa-brocoli dorada-plancha-ensalada sardinas-plancha lenguado-verduras
   sepia-plancha calamares-plancha-verduras gambas-champinones pulpo-gallega ternera-piquillos
   ensalada-mixta ensalada-tomate ensalada-remolacha ensalada-salmon-aguacate ensalada-completa ensalada-cesar ensalada-cabra
   ensalada-queso-fresco ensalada-pollo-mango esparragos-plancha
