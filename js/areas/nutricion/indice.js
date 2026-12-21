@@ -154,11 +154,11 @@ function estadoMenu(S, c = contexto(S), { rapido = false } = {}) {
   return 'ok';
 }
 // C-NUT-TUPPER-3: las noches de tupper con que se montó el menú ya no son las de ahora (un menú de antes de esta opción
-// o uno montado con otros ajustes). Con el menú para los dos, la máscara del menú lleva además las de la pareja: basta
-// con que estén las propias (si cambian las de cualquiera, cambia el menú común y desajusteJuntos lo rehace).
+// o uno montado con otros ajustes). El menú guarda solo las propias, también con el menú para los dos (las de la pareja
+// cambian el menú común y desajusteJuntos lo rehace). No se compara con lo que se pudo cumplir: si no hay ninguna cena
+// apta, el menú rehecho seguiría igual (sin bucle; lo dice el aviso de variedad).
 function tupperCambiado(m, n) {
-  const mio = mascaraTupper(n, m.semana), t = m.tupper || 0;
-  return m.juntos ? (t & mio) !== mio : t !== mio;
+  return (m.tupper || 0) !== mascaraTupper(n, m.semana);
 }
 // Ajusta las raciones del menú al objetivo de ahora (mismos platos). Devuelve true si todos los días cuadran; si no,
 // no cambia nada (quien llama decide si rehacer la semana).

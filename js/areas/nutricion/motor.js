@@ -156,16 +156,12 @@ export function fueraDeCercania(menu, p) {
   }
   return false;
 }
-// C-NUT-TUPPER-2 y 3: las noches de tupper (bit d de `menu.tupper`), la cena entera se lleva bien (sus platos y sus
-// complementos). ¿Hay alguna que no? (un menú guardado así se rehace; las pruebas lo barren)
+// C-NUT-TUPPER-2 y 3: ¿la cena del día d no se lleva bien en tupper (algún plato o complemento)? La marca «Cena en
+// tupper» no sale entonces, y el aviso de variedad lo dice (avisosDe).
 export function cenaNoApta(menu, d) {
   const cm = menu && menu.dias && menu.dias[d] && menu.dias[d].cena;
   if (!cm) return false;
   return cm.platos.some(x => { const r = receta(x.r); return r && r.tupper !== true; }) || cm.extras.some(x => { const k = complemento(x.c); return k && k.tupper === false; });
-}
-export function fueraDeTupper(menu) {
-  const m = menu && Number.isInteger(menu.tupper) ? menu.tupper : 0;
-  return !!m && [0, 1, 2, 3, 4, 5, 6].some(d => enTupper(m, d) && cenaNoApta(menu, d));
 }
 // C-NUT-COMPRA-3: ingredientes que se compran en un envase y de los que el plato usa poco (menos de un tercio): si no
 // están ya abiertos en la semana, el plato cuenta un poco en contra; si lo están, un poco a favor (se aprovechan).
@@ -745,6 +741,10 @@ function cuentaDia(d, p) {
 // C-NUT-TUPPER-3: la máscara de las noches de tupper de un contexto (0 si no hay) y las comidas que van en tupper.
 export const mascaraDe = ctx => (Number.isInteger(ctx && ctx.tupper) && ctx.tupper > 0 && ctx.tupper < 128 ? ctx.tupper : 0);
 const LLEVAR_CENA = new Set(['cena']);
+// Las noches en que ESTA persona se lleva la cena (C-NUT-JUNTOS-12): con el menú para los dos, `ctx.tupper` es la unión
+// con las de la pareja (para elegir los platos comunes) y `ctx.tupperPropio`, solo las suyas; los complementos, la marca
+// y los avisos son de las suyas, y el menú guarda esas (`menu.tupper`).
+export const mascaraPropia = ctx => (Number.isInteger(ctx && ctx.tupperPropio) ? mascaraDe({ tupper: ctx.tupperPropio }) : mascaraDe(ctx));
 // La máscara que se puede cumplir con estas candidatas: si no hay ninguna cena que se lleve bien (un plato único, o un
 // primero y un segundo), ninguna noche (esas cenas van como siempre y el menú lo avisa). La usan también la IA y su
 // validador, para pedir y exigir lo mismo.
@@ -777,10 +777,10 @@ export function montarSemana(ctx) {
   const cand = restringir(candidatas(p), ctx.comunes);
   // C-NUT-TUPPER-3: las noches de tupper, la cena solo con platos que se llevan bien (y sus complementos, también). Si
   // con lo permitido no hay ninguna cena así, esa noche va la de siempre y el menú lo dice (avisosDe).
-  const tup = mascaraDe(ctx);
+  const tup = mascaraPropia(ctx);
   const candTupper = cand.cena.filter(x => x.tupper);
   const tupperDia = d => enTupper(mascaraUtil(ctx, cand), d);
-  const llevarDe = d => (tupperDia(d) ? LLEVAR_CENA : null);
+  const llevarDe = d => (tupperDia(d) && enTupper(tup, d) ? LLEVAR_CENA : null);
   const compl = complementosVale(p);
   const bebida = compl.find(k => k.id === 'cafe-con-leche');
   const postre = compl.find(k => k.id === 'fruta-postre');
@@ -851,23 +851,32 @@ export function montarSemana(ctx) {
         if (cat !== 'carne-roja' && x.grupos.includes('carne-roja') && cu.carneRoja + pendientes(d, c, k => k === 'carne-roja') >= FRECUENCIA.carneRoja[1]) return false;
         return true;
       };
-      const validas = pool.filter(vale);
-      const libres = validas.filter(x => !us.has(x.rec.id));
-      const base = libres.length ? libres : validas.length ? validas : pool;
-      let opciones;
-      if (principal) {
+      let frescas = false;
+      const opcionesDe = pool => {
+        const validas = pool.filter(vale);
+        const libres = validas.filter(x => !us.has(x.rec.id));
+        const base = libres.length ? libres : validas.length ? validas : pool;
+        frescas = libres.length > 0;
+        if (!principal) return base.filter(x => x.rec.pl === 'unico').map(x => [x]);
         const deCat = x => (cat ? x.cat === cat : true);
         const primeros = base.filter(x => x.rec.pl === 'primero');
-        const parejas = segs => segs.flatMap(sg => primeros.filter(pr => !(pr.huevo && sg.huevo) && !(pr.procesada && sg.procesada)).map(pr => [pr, sg]));
-        opciones = [...base.filter(x => x.rec.pl === 'unico' && deCat(x)).map(x => [x]), ...parejas(base.filter(x => x.rec.pl === 'segundo' && deCat(x)))];
-        if (!opciones.length) { // nada de esa categoría: cualquiera que no repita la clase del otro plato principal
+        const parejas = (segs, prs = primeros) => segs.flatMap(sg => prs.filter(pr => !(pr.huevo && sg.huevo) && !(pr.procesada && sg.procesada)).map(pr => [pr, sg]));
+        let ops = [...base.filter(x => x.rec.pl === 'unico' && deCat(x)).map(x => [x]), ...parejas(base.filter(x => x.rec.pl === 'segundo' && deCat(x)))];
+        if (!ops.length) { // nada de esa categoría: cualquiera que no repita la clase del otro plato principal
           const otra = c === 'cena' ? clase(plan.comidas[d]) : clase(plan.cenas[d]);
           const libre = x => x.cat && clase(x.cat) !== otra;
-          opciones = [...base.filter(x => x.rec.pl === 'unico' && libre(x)).map(x => [x]), ...parejas(base.filter(x => x.rec.pl === 'segundo' && libre(x)))];
+          ops = [...base.filter(x => x.rec.pl === 'unico' && libre(x)).map(x => [x]), ...parejas(base.filter(x => x.rec.pl === 'segundo' && libre(x)))];
         }
-        if (!opciones.length) opciones = pool.filter(x => x.rec.pl === 'unico').map(x => [x]);
-      } else {
-        opciones = base.filter(x => x.rec.pl === 'unico').map(x => [x]);
+        // Lo último: cualquier plato único, o un primero y un segundo, del grupo (sin más reglas que el huevo y la procesada).
+        if (!ops.length) ops = [...pool.filter(x => x.rec.pl === 'unico').map(x => [x]), ...parejas(pool.filter(x => x.rec.pl === 'segundo'), pool.filter(x => x.rec.pl === 'primero'))];
+        return ops;
+      };
+      let opciones = opcionesDe(pool);
+      // C-NUT-TUPPER-3: si esa noche no queda ninguna cena apta (gustos, frecuencias, lo del mundo entre semana…) o solo
+      // repitiendo plato (C-NUT-VAR-1), la de siempre; el menú lo dice (aviso de variedad) y la cena no lleva la marca.
+      if (c === 'cena' && tupperDia(d) && (!opciones.length || !frescas)) {
+        const deSiempre = opcionesDe(cand[tipo].filter(mundoVale));
+        if (deSiempre.length && (frescas || !opciones.length)) opciones = deSiempre;
       }
       // Lo fijo de esta comida: café con leche en el desayuno sin bebida, fruta de postre en la comida.
       let mejor = null;
@@ -966,7 +975,7 @@ export function racionarSemana(ctx, platos) {
   const reparto = REPARTO[p.comidas];
   const comidas = Object.keys(reparto);
   const cand = candidatas(p);
-  const tup = mascaraDe(ctx); // C-NUT-TUPPER-3: los complementos de la cena en tupper, solo lo que se lleva
+  const tup = mascaraPropia(ctx); // C-NUT-TUPPER-3: los complementos de la cena en tupper, solo lo que se lleva
   const info = new Map();
   for (const tt of Object.keys(cand)) for (const x of cand[tt]) info.set(x.rec.id, x);
   const compl = complementosVale(p);

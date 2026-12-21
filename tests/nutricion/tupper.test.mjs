@@ -25,6 +25,8 @@ const ctxDe = ({ d = {}, n = {}, semana = SEMANA, semilla = 0, tupper = 0 } = {}
   nutricion: { comidas: 4, dieta: 'omnivora', alergias: [], evitar: [], gustos: {}, ...n },
   semana, semilla, anteriores: [], ...(tupper ? { tupper } : {}),
 });
+// ¿Alguna noche de tupper del menú (las suyas, `menu.tupper`) con una cena que no se lleva bien?
+const fueraDeTupper = menu => [0, 1, 2, 3, 4, 5, 6].some(d => T.enTupper(menu.tupper || 0, d) && M.cenaNoApta(menu, d));
 const aptaCena = cm => cm.platos.every(x => R.receta(x.r).tupper === true) && cm.extras.every(x => R.complemento(x.c).tupper !== false);
 
 // ── El ajuste (C-NUT-TUPPER-1) ──
@@ -111,13 +113,13 @@ test('C-NUT-TUPPER-3: barrido de perfiles, dietas y alergias: ninguna cena de tu
       casos++;
       const p = M.preferencias(base.nutricion, base.objetivo);
       const util = M.mascaraUtil({ tupper }, M.candidatas(p));
-      if (!util) { sinApta++; assert.ok(!con.tupper || !M.fueraDeTupper(con) || con.avisos.some(a => a.tipo === 'variedad')); continue; }
+      if (!util) { sinApta++; assert.ok(!con.tupper || !fueraDeTupper(con) || con.avisos.some(a => a.tipo === 'variedad')); continue; }
       assert.equal(con.tupper, tupper);
       for (let dd = 0; dd < 7; dd++) {
         if (!T.enTupper(tupper, dd)) continue;
         if (!aptaCena(con.dias[dd].cena)) fallos.push(`${sexo} ${objetivos} ${dieta} ${alergias} día ${dd}: ${con.dias[dd].cena.platos.map(x => x.r)} ${con.dias[dd].cena.extras.map(x => x.c)}`);
       }
-      assert.equal(M.fueraDeTupper(con), false);
+      assert.equal(fueraDeTupper(con), false);
       fueraSin += M.resumenSemana(sin, p).dias.filter(x => !M.dentro(x, base.objetivo)).length;
       fueraCon += M.resumenSemana(con, p).dias.filter(x => !M.dentro(x, base.objetivo)).length;
     }
@@ -170,16 +172,40 @@ test('C-NUT-TUPPER-3: «Cambiar plato» en la cena de una noche de tupper solo o
   }
 });
 
-test('C-NUT-TUPPER-3: un menú con una cena que no se lleva en una noche de tupper se nota (y se rehace)', () => {
+test('C-NUT-TUPPER-3: una cena que no se lleva en una noche de tupper se nota (sin la marca)', () => {
   const menu = M.montarSemana(ctxDe({ tupper: LV }));
-  assert.equal(M.fueraDeTupper(menu), false);
+  assert.equal(fueraDeTupper(menu), false);
   const malo = JSON.parse(JSON.stringify(menu));
   const noApta = RECETAS.find(r => r.c.includes('cena') && r.tupper === false && r.pl === 'unico');
   malo.dias[0].cena.platos = [{ r: noApta.id, f: 1 }];
   assert.equal(M.cenaNoApta(malo, 0), true);
-  assert.equal(M.fueraDeTupper(malo), true);
+  assert.equal(fueraDeTupper(malo), true);
   malo.tupper = 0b0000010; // si el lunes no es noche de tupper (solo el martes), da igual
-  assert.equal(M.fueraDeTupper(malo), false);
+  assert.equal(fueraDeTupper(malo), false);
+});
+
+test('C-NUT-TUPPER-3: si esa noche no queda ninguna cena apta sin repetir (gustos, frecuencias…), la de siempre y se avisa', () => {
+  // Todas las cenas aptas con «no me gusta» salvo un primero y un segundo: antes se caía el motor (sin opciones).
+  const deja = ['pollo-tomate', 'acelgas-patata'];
+  const gustos = Object.fromEntries(RECETAS.filter(r => r.tupper && r.c.includes('cena') && !deja.includes(r.id)).map(r => [r.id, 'nogusta']));
+  for (const semilla of [0, 1, 2, 3, 4]) {
+    const menu = M.montarSemana(ctxDe({ n: { gustos }, semilla, tupper: LV }));
+    const cenas = menu.dias.map(d => d.cena.platos.map(x => x.r).join('+'));
+    assert.equal(new Set(cenas).size, 7, `sin repetir la cena: ${cenas}`);
+    assert.equal(menu.tupper, LV);
+    const noAptas = [0, 1, 2, 3, 4].filter(d => M.cenaNoApta(menu, d)).length;
+    assert.ok(noAptas >= 3, `${noAptas}`);
+    assert.ok(menu.avisos.some(a => a.tipo === 'variedad' && new RegExp(`las de ${noAptas} de tus noches fuera`).test(a.texto)));
+  }
+  // Y en un barrido con muchas restricciones, nunca se cae por el tupper.
+  let x = 7; const azar = () => (x = (x * 1103515245 + 12345) % 2147483648) / 2147483648;
+  const aptas = RECETAS.filter(r => r.tupper && r.c.includes('cena')).map(r => r.id);
+  for (let i = 0; i < 120; i++) {
+    const n = { comidas: [3, 4, 5][i % 3], dieta: ['omnivora', 'vegetariana', 'vegana'][i % 3], gustos: Object.fromEntries(aptas.filter(() => azar() < 0.7).map(id => [id, 'rechazo'])) };
+    let sin = true;
+    try { M.montarSemana(ctxDe({ n, semilla: i })); } catch { sin = false; }
+    if (sin) assert.doesNotThrow(() => M.montarSemana(ctxDe({ n, semilla: i, tupper: [LV, 127][i % 2] })), JSON.stringify(n));
+  }
 });
 
 // ── La IA (C-NUT-TUPPER-4) ──
@@ -229,6 +255,7 @@ test('C-NUT-TUPPER-4: el contexto marca las noches y los candidatos; el servidor
     assert.equal(c1.tupper, 0b0000101);
     assert.equal(IA.contextoMenu(Sx, { semana: SEMANA, tupperComun: 0b0010000 }).tupper, 0b0000101, 'sin menú común, la de la pareja no cuenta');
     assert.equal(IA.contextoMenu(Sx, { semana: SEMANA, comunes: ['pisto'], tupperComun: 0b0010000 }).tupper, 0b0010101);
+    assert.equal(IA.contextoMenu(Sx, { semana: SEMANA, comunes: ['pisto'], tupperComun: 0b0010000 }).tupperPropio, 0b0000101, 'y aparte, las suyas');
     const sinT = JSON.parse(JSON.stringify(Sx)); sinT.nutricion.tupper.activo = false;
     assert.notEqual(IA.huellaMenu(Sx, SEMANA), IA.huellaMenu(sinT, SEMANA), 'cambiar el tupper mientras piensa la IA se nota');
   }
@@ -264,6 +291,20 @@ test('C-NUT-JUNTOS-12: los dos móviles llegan al mismo menú común y la cena d
     const m = C.menuDeComun(ctx, r1.comun, null, { s: r1.s });
     assert.ok(m.ok, m.motivo);
     assert.deepEqual(m.menu.dias.map(d => d.cena.platos.map(y => y.r)), r1.comun.platos.map(d => d.cena));
+  }
+  // Quien no se lleva la cena no ve la marca ni el aviso de las noches de la otra persona: su menú guarda solo las suyas.
+  {
+    const comunesSinApta = RECETAS.filter(r => !(r.c.includes('cena') && r.tupper)).map(r => r.id);
+    const ctx = { ...ctxDe(PAREJA.ella), comunes: comunesSinApta, tupper: 0b0000011, tupperPropio: 0 };
+    const m = M.montarSemana(ctx);
+    assert.equal(m.tupper, undefined);
+    assert.ok(!(m.avisos || []).some(a => /tupper/.test(a.texto)), JSON.stringify(m.avisos));
+    const platos = m.dias.map(d => Object.fromEntries(Object.entries(d).map(([c, cm]) => [c, cm.platos.map(y => y.r)])));
+    assert.equal(M.racionarSemana(ctx, platos).tupper, undefined);
+    // Y quien sí: solo sus noches (el lunes), aunque la unión lleve también el martes.
+    const suyo = M.montarSemana({ ...ctx, tupperPropio: 0b0000001 });
+    assert.equal(suyo.tupper, 0b0000001);
+    assert.ok(suyo.avisos.some(a => /la de una de tus noches fuera/.test(a.texto)));
   }
   // Sin noches de tupper, la base es la de siempre (las apps de antes llegan al mismo menú).
   const [a0, b0] = par(0, 0);

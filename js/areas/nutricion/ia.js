@@ -25,8 +25,9 @@ export function contextoMenu(S, { semana, semilla = 0, comunes = null, ad = null
   if (!objetivo.ok) return null;
   const nut = (S && S.nutricion) || {};
   const persona = S && S.persona && S.persona.nombre ? S.persona.nombre : (S && S.dueño) || '';
-  const tupper = (mascaraTupper(nut, semana) | (comunes ? tupperComun & 127 : 0));
-  return { ...(tupper ? { tupper } : {}), objetivo, nutricion: { ...nut, menu: null }, semana, semilla, anteriores: Array.isArray(nut.recientes) ? nut.recientes : [], persona, ...(comunes ? { comunes } : {}), ...(comunes && ad && Object.keys(ad).length ? { adJuntos: { s: ad, r: comunes } } : {}) };
+  const propio = mascaraTupper(nut, semana);
+  const tupper = propio | (comunes ? tupperComun & 127 : 0);
+  return { ...(tupper ? { tupper } : {}), ...(tupper !== propio ? { tupperPropio: propio } : {}), objetivo, nutricion: { ...nut, menu: null }, semana, semilla, anteriores: Array.isArray(nut.recientes) ? nut.recientes : [], persona, ...(comunes ? { comunes } : {}), ...(comunes && ad && Object.keys(ad).length ? { adJuntos: { s: ad, r: comunes } } : {}) };
 }
 
 // Qué tipo de día de entreno es cada uno de la semana, si hay plan de esta semana: solo el tipo (fuerza, suave,
