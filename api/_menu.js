@@ -45,7 +45,7 @@ const BASE = `Eres el planificador de menús de Pipos Fitness: dietista-nutricio
 
 ## La semana (AESAN 2022)
 - Ningún plato se repite en la semana. Evita los de "recientes" (la semana pasada) si hay otros.
-- Entre comidas y cenas: legumbre al menos 4 veces (mejor a mediodía); pescado 3-4 veces, de ellas 1-2 azul ("pescado-azul") y como mucho 1 marisco; carne como mucho 3 veces ("ave" y "carne-roja"), de ella roja como mucho 1; el resto, huevo, queso o, en la dieta vegana, algo de tofu o seitán (legumbres primero).
+- Entre comidas y cenas: legumbre al menos 4 veces (mejor a mediodía); pescado 3-4 veces, de ellas 1-2 azul ("pescado-azul") y como mucho 1 marisco; carne como mucho 3 veces ("ave" y "carne-roja"), de ella roja como mucho 1; el resto, huevo, queso o, en la dieta vegana o en la vegetariana sin lácteos, algo de tofu o seitán (legumbres primero).
 - "procesada" (jamón, fiambres) como mucho 3 veces en toda la semana contando desayunos y meriendas; huevo como mucho 4 veces y como mucho un plato con huevo al día.
 - La comida y la cena del mismo día no repiten clase (dos pescados, dos carnes) ni la misma proteína (pollo y pollo, garbanzos y garbanzos).
 - "cat" es la proteína principal del plato (null en primeros y platos sin una clara).

@@ -346,10 +346,31 @@ function infoNeutra(comunes, s = null) {
 // ni familia; y las frecuencias de C-NUT-FREC-1 con los máximos más estrictos (procesada ≤ 1). El pescado y el azul
 // solo se exigen si la intersección los tiene. Se mira la versión para los dos (`s`). Devuelve '' si valen o el
 // primer motivo por el que no.
+// ¿Da la intersección para que la comida y la cena no repitan clase los 7 días? Hace falta al menos un plato principal
+// distinto por día fuera de la clase que más hay (o sin clase). Si no (p. ej. vegana y «como de todo»: lo común es casi
+// todo legumbre, porque el tofu y el seitán no valen para quien come de todo, C-NUT-REC-4), no se exige, como hace
+// el validador con `mismaClase` (C-NUT-IA-3); sin repetir plato ni familia sí.
+const memoClase = new WeakMap();
+function claseEvitable(info) {
+  if (memoClase.has(info)) return memoClase.get(info);
+  const porClase = new Map(), vistos = new Set();
+  let sinClase = 0;
+  for (const c of PRINCIPALES) for (const x of info[c].values()) {
+    if (x.rec.pl === 'primero' || vistos.has(x.rec.id)) continue;
+    vistos.add(x.rec.id);
+    const k = clase(x.cat);
+    if (k) porClase.set(k, (porClase.get(k) || 0) + 1); else sinClase++;
+  }
+  const n = [...porClase.values()];
+  const ok = n.reduce((a, b) => a + b, 0) + sinClase - Math.max(0, ...n) >= 7;
+  memoClase.set(info, ok);
+  return ok;
+}
 // `tupper` (C-NUT-JUNTOS-12): las noches cuya cena común debe ser apta para tupper (si la intersección tiene alguna).
 export function motivoNoComun(platos, comunes, s = null, tupper = 0) {
   if (!Array.isArray(platos) || platos.length !== 7) return 'forma';
   const info = infoNeutra(comunes, s);
+  const evitarClase = claseEvitable(info);
   const tup = tupperUtil(info, tupper);
   const usadas = new Set();
   const f = { legumbre: 0, pescado: 0, azul: 0, carne: 0, carneRoja: 0, procesada: 0, huevo: 0 };
@@ -373,7 +394,7 @@ export function motivoNoComun(platos, comunes, s = null, tupper = 0) {
     const delMundo = todos.filter(y => y.mundo).length;
     for (let hoy = 0; hoy < delMundo; hoy++, mundo++) if (!mundoCabe(n, hoy, mundo)) return 'mundo';
     const a = catPrincipal(xsDe.comida), b = catPrincipal(xsDe.cena);
-    if (a && b && clase(a) === clase(b)) return 'clase';
+    if (evitarClase && a && b && clase(a) === clase(b)) return 'clase';
     const fams = new Set(xsDe.comida.map(x => x.fam).filter(Boolean));
     if (xsDe.cena.some(x => x.fam && fams.has(x.fam))) return 'familia';
     for (const x of todos) {

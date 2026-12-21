@@ -108,9 +108,9 @@ test('C-NUT-REC-4: en la vegana, las legumbres primero y el tofu o el seitán de
   for (const x of MENUS.filter(y => y.dieta === 'vegana')) {
     const principales = x.menu.dias.flatMap(d => ['comida', 'cena'].flatMap(c => d[c].platos.map(y => receta(y.r)).filter(r => r.pl !== 'primero')));
     const leg = principales.filter(r => RC.categoria(r) === 'legumbre').length;
-    const moda = principales.filter(r => RC.esModa(r)).length;
+    const moda = principales.filter(r => RC.esModa(r)).length, soja = principales.filter(r => RC.categoria(r) === 'soja').length;
     assert.ok(leg >= 7, `${x.caso}: ${leg} de legumbre`);
-    assert.ok(leg > moda, `${x.caso}: ${leg} de legumbre y ${moda} de moda`);
+    assert.ok(leg >= moda && leg > soja, `${x.caso}: ${leg} de legumbre, ${soja} de soja y ${moda} de moda`);
     const p = M.preferencias(x.nutricion, x.objetivo);
     const fuera = x.menu.dias.filter(d => !M.dentro(M.resumenDia(d, p), x.objetivo)).length;
     assert.ok(fuera <= 2, `${x.caso}: ${fuera} días fuera`);
@@ -286,4 +286,53 @@ test('C-NUT-REC-4: un menú guardado de antes (con recetas quitadas, de moda o d
   sabado.dias[5].cena.platos = [{ r: 'salmon-teriyaki', f: 1 }];
   assert.equal(M.fueraDeCercania(sabado, p), true, 'dos del mundo el mismo día');
   assert.equal(M.fueraDeCercania(null, p), false);
+});
+
+test('C-NUT-FREC-2: la vegana sola nunca repite clase en la comida y la cena del mismo día (7 de legumbre, una al día)', () => {
+  assert.equal(M.VEGANA_LEGUMBRE, 7);
+  const objetivo = E.objetivosDiarios({ sexo: 'm', peso: 60, altura: 165, edad: 35, dias: 3, objetivos: ['salud'], nivel: 1, falta: [] });
+  for (const nutricion of [{ comidas: 4, dieta: 'vegana' }, { comidas: 4, dieta: 'vegetariana', alergias: ['lacteos'] }]) {
+    const p = M.preferencias(nutricion, objetivo);
+    const cand = M.candidatas(p), info = new Map(['comida', 'cena'].flatMap(c => cand[c].map(x => [x.rec.id, x])));
+    const cat = pl => { const xs = pl.map(y => info.get(y.r)).filter(Boolean); const s = xs.find(x => x.rec.pl !== 'primero') || xs[0]; return s && s.cat; };
+    for (const [semana, semilla] of SEMANAS) for (const s of [semilla, semilla + 1, semilla + 2]) {
+      const menu = M.montarSemana({ objetivo, nutricion, semana, semilla: s });
+      menu.dias.forEach((d, i) => { const a = cat(d.comida.platos), b = cat(d.cena.platos); assert.ok(!(a && b && M.clase(a) === M.clase(b)), `${nutricion.dieta} ${semana} ${s} día ${i + 1}: ${a} y ${b}`); });
+    }
+  }
+});
+
+test('C-NUT-JUNTOS-3: con alguien vegano en la pareja también sale el menú para los dos', () => {
+  const PERS = {
+    vegana: { d: { sexo: 'h', peso: 70, altura: 175, edad: 36, dias: 3, objetivos: ['salud'], nivel: 1 }, n: { dieta: 'vegana' } },
+    vegetSinLact: { d: { sexo: 'm', peso: 61, altura: 167, edad: 36, dias: 3, objetivos: ['salud'], nivel: 1 }, n: { dieta: 'vegetariana', alergias: ['lacteos'] } },
+    omnivora: { d: { sexo: 'h', peso: 82, altura: 181, edad: 40, dias: 4, objetivos: ['musculo'], nivel: 2 }, n: {} },
+  };
+  const ctx = x => ({ objetivo: E.objetivosDiarios({ falta: [], ...x.d }), nutricion: { comidas: 4, dieta: 'omnivora', alergias: [], evitar: [], gustos: {}, ...x.n }, semana: '2026-W50', semilla: 0, anteriores: [] });
+  for (const [a, b] of [['vegana', 'vegana'], ['vegana', 'vegetSinLact'], ['vegana', 'omnivora']]) {
+    const pa = M.prefsDeCtx(ctx(PERS[a])), pb = M.prefsDeCtx(ctx(PERS[b]));
+    const aa = C.adaptacionesDe(pa), ab = C.adaptacionesDe(pb);
+    const A = C.publicacion({ semana: '2026-W50', ids: C.idsPublicables(pa, ab), ad: aa }), B = C.publicacion({ semana: '2026-W50', ids: C.idsPublicables(pb, aa), ad: ab });
+    for (let k = 0; k < 6; k++) {
+      const r = C.resolverComun(A, B, '2026-W50', 1000 + k * 7);
+      assert.equal(r.estado, 'ok', `${a}+${b} ${k}`);
+      const ids = r.comun.platos.flatMap(d => [...d.comida, ...d.cena]);
+      assert.equal(new Set(ids).size, ids.length, 'sin repetir plato');
+      for (const [x, p] of [[a, pa], [b, pb]]) {
+        const m = C.menuDeComun({ ...ctx(PERS[x]), comunes: r.comunes }, r.comun, null, { s: r.s });
+        assert.ok(m.ok, `${a}+${b} ${k}: ${x} ${m.motivo}`);
+        assert.equal(M.fueraDeCercania(m.menu, p), false);
+      }
+    }
+  }
+});
+
+test('C-NUT-REC-4: un complemento de moda guardado con «como de todo» también rehace el menú', () => {
+  const objetivo = E.objetivosDiarios(PERFILES.victor), nutricion = { comidas: 4, dieta: 'omnivora' };
+  const p = M.preferencias(nutricion, objetivo);
+  const menu = M.montarSemana({ objetivo, nutricion, semana: '2026-W50', semilla: 5 });
+  assert.equal(M.fueraDeCercania(menu, p), false);
+  menu.dias[1].merienda.extras.push({ c: 'skyr', k: 1 });
+  assert.equal(M.fueraDeCercania(menu, p), true);
+  assert.equal(M.fueraDeCercania(menu, M.preferencias({ ...nutricion, dieta: 'vegana' }, objetivo)), false);
 });
