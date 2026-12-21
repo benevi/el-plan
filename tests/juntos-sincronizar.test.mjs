@@ -19,11 +19,15 @@ const blob = new BlobSimulado(); ponerAlmacen(blob); reiniciar();
 let caido = false;
 let retener = null; // una promesa: los borrados esperan a que se cumpla (un borrado «en vuelo»)
 let retenerLectura = null, lecturaRetenida = false; // una lectura ya hecha en el servidor cuya respuesta aún no llega
+let retenerEscritura = null, escrituraRetenida = false; // una escritura que aún no ha llegado al servidor
+let lecturas = 0;
 const llamadas = [];
 ponerRed(true, async (url, init) => {
   llamadas.push(String(url));
   if (caido) throw new TypeError('Failed to fetch');
   if (retener && String(init.body || '').includes('"accion":"borrar"')) await retener;
+  if (String(init.body || '').includes('"accion":"leer"')) lecturas++;
+  if (retenerEscritura && String(init.body || '').includes('"accion":"escribir"')) { escrituraRetenida = true; await retenerEscritura; }
   const h = Object.fromEntries(Object.entries(init.headers || {}).map(([k, v]) => [k.toLowerCase(), String(v)]));
   const bytes = Buffer.from(init.body || '');
   h['content-length'] = String(bytes.length);
@@ -426,4 +430,65 @@ test('una sincronización pedida con otra en marcha hace otra vuelta al acabar: 
   assert.equal(JSON.stringify(JM.comunActual()), antes, 'la de en marcha leyó lo de antes');
   await p2;
   assert.notEqual(JSON.stringify(JM.comunActual()), antes, 'la vuelta siguiente ya ve el cambio');
+});
+
+const esperarA = async f => { for (let i = 0; i < 300 && !f(); i++) await new Promise(r => setTimeout(r, 1)); assert.ok(f()); };
+const calmarse = () => new Promise(r => setTimeout(r, 20));
+
+test('la vuelta encolada ajusta el plan si alguna de las peticiones lo pedía (aunque la primera fuera la de antes del plan)', async () => {
+  const COD = 'MNPQ2345RSTV';
+  fijarFecha('2026-12-07T09:00'); // lunes
+  const v = movil('victor', { disponibilidad: { dias: 3, minutos: 60, diasSemana: [1, 3, 5] } }); usar(v);
+  assert.ok(await JM.emparejar(COD));
+  await escribirComo(COD, '5'.repeat(32), { ...DISP, dias: [3, 5], lugares: { 3: ['gym'], 5: ['gym'] } });
+  assert.equal((await JM.sincronizar()).estado, 'ok');
+  await ent.crearPlanSemana({ dias: [1, 3, 5], minutos: 60, lugares: ['gym'] }, { conIA: false });
+  await JM.sincronizar();
+  assert.deepEqual(lugares().filter(d => d[2]).map(d => d[0]), [3, 5]);
+  // La de en marcha ya ha leído; entonces la pareja cambia y llegan una petición sin ajustar y otra normal.
+  let soltar; retenerLectura = new Promise(r => { soltar = r; }); lecturaRetenida = false;
+  const p1 = JM.sincronizar({ ajustar: false });
+  await esperarA(() => lecturaRetenida);
+  await escribirComo(COD, '5'.repeat(32), { ...DISP, dias: [1], lugares: { 1: ['gym'] } });
+  const p2 = JM.sincronizarAntesDePlan();
+  const p3 = JM.sincronizar();
+  retenerLectura = null; soltar();
+  await p1; await p2; const r3 = await p3;
+  assert.equal(r3.estado, 'ok');
+  assert.deepEqual(lugares().filter(d => d[2]).map(d => d[0]), [1], 'la vuelta de más ha ajustado el plan');
+  await calmarse();
+});
+
+test('antes del plan, con una en marcha que aún no ha leído: espera solo a esa (sin vuelta de más)', async () => {
+  usar(movil('victor', {}));
+  assert.ok(await JM.emparejar('MNPQ2345RSTW'));
+  await escribirComo('MNPQ2345RSTW', '6'.repeat(32), DISP);
+  await JM.sincronizar(); await calmarse();
+  JM.apuntarPedida([3], ['gym']); // lo propio cambia: la siguiente escribe antes de leer
+  let soltar; retenerEscritura = new Promise(r => { soltar = r; }); escrituraRetenida = false;
+  const n = lecturas;
+  const p1 = JM.sincronizar();
+  await esperarA(() => escrituraRetenida);
+  const p2 = JM.sincronizarAntesDePlan();
+  retenerEscritura = null; soltar();
+  const [r1, r2] = await Promise.all([p1, p2]);
+  await calmarse();
+  assert.equal(r2, r1, 'el resultado de la de en marcha');
+  assert.equal(lecturas - n, 1, 'una sola lectura');
+});
+
+test('si lo propio cambia durante una vuelta y ya hay otra encolada, la «otra vez» es esa (dos vueltas, no tres)', async () => {
+  usar(movil('victor', {}));
+  assert.ok(await JM.emparejar('MNPQ2345RSTX'));
+  await escribirComo('MNPQ2345RSTX', '7'.repeat(32), DISP);
+  await JM.sincronizar(); await calmarse();
+  let soltar; retenerLectura = new Promise(r => { soltar = r; }); lecturaRetenida = false;
+  const n = lecturas;
+  const p1 = JM.sincronizar();
+  await esperarA(() => lecturaRetenida);
+  const p2 = JM.sincronizar(); // encolada
+  JM.apuntarPedida([5], ['gym']); // y lo propio cambia mientras (p1 terminará con otraVez)
+  retenerLectura = null; soltar();
+  await p1; await p2; await calmarse(); await calmarse();
+  assert.equal(lecturas - n, 2);
 });

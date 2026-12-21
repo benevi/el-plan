@@ -140,23 +140,33 @@ const darAnexos = crudo => anexos.forEach((a, k) => { try { a.recibir(crudo && t
 // Escribe la propia si ha cambiado, lee la de la pareja, calcula la semana común, la guarda y ajusta el plan.
 // Nunca lanza: un fallo deja la última semana común sabida y un aviso discreto.
 export const VIEJO_MS = 21 * 864e5; // la pareja sin abrir la app en 3 semanas: como si no hubiera pareja
-let enCurso = null, siguiente = null, releida = false;
+let enCurso = null, vuelta = null, siguiente = null, ajustarPend = false, releida = false;
 const enNavegador = () => typeof window !== 'undefined' && typeof document !== 'undefined';
+// Una vuelta más al acabar la de en marcha (una sola para todas las que lleguen mientras), con `ajustar` si alguna de
+// ellas lo quería.
+function encolar(ajustar) {
+  ajustarPend = ajustarPend || ajustar;
+  if (!siguiente) siguiente = enCurso.catch(() => null).then(() => { siguiente = null; const a = ajustarPend; ajustarPend = false; return sincronizar({ ajustar: a }); });
+  return siguiente;
+}
 export function sincronizar(op = {}) {
   if (!emparejado()) { reintentarBorrado(); return Promise.resolve(null); }
   apuntarId(leerJuntos().id); // emparejados antes de que el identificador fuera en pipos4
-  // Pedida con otra en marcha: esa pudo leer ya el documento de la pareja (o escribir el mío) antes de lo que motiva
-  // esta petición, así que no basta con su resultado: otra vuelta al acabar (una sola para todas las que lleguen
-  // mientras tanto). Antes se devolvía la de en marcha y lo nuevo de la pareja esperaba a la relectura de los 30 s.
+  const ajustar = op.ajustar !== false;
   if (enCurso) {
-    if (!siguiente) siguiente = enCurso.catch(() => null).then(() => { siguiente = null; return sincronizar(op); });
-    return siguiente;
+    // Pedida con otra en marcha. Si esa aún no ha leído el documento de la pareja, lo leerá después de esta petición:
+    // vale su resultado (y ajusta el plan si esta lo pide). Si ya lo leyó, pudo ser antes de lo que motiva esta
+    // petición: otra vuelta al acabar. (Antes se devolvía siempre la de en marcha y lo nuevo de la pareja esperaba a
+    // la relectura de los 30 s.) Lo propio que cambie mientras lo recoge `otraVez`.
+    if (!vuelta.leida) { vuelta.ajustar = vuelta.ajustar || ajustar; return enCurso; }
+    return encolar(ajustar);
   }
-  enCurso = hacerSincronizar(op).finally(() => { enCurso = null; });
+  vuelta = { ajustar, leida: false };
+  enCurso = hacerSincronizar(vuelta).finally(() => { enCurso = null; });
   return enCurso.then(r => {
-    // Cambios a la vez: si lo propio cambió durante la llamada, otra vuelta; si la pareja acaba de escribir, una
-    // relectura a los 30 s por si estaba a mitad de montar su semana.
-    if (r && r.otraVez) setTimeout(() => sincronizar(), 0);
+    // Cambios a la vez: si lo propio cambió durante la llamada, otra vuelta (la ya encolada, si la hay); si la pareja
+    // acaba de escribir, una relectura a los 30 s por si estaba a mitad de montar su semana.
+    if (r && r.otraVez) { if (siguiente) ajustarPend = true; else setTimeout(() => sincronizar(), 0); }
     else if (r && r.reciente && !releida && enNavegador()) { releida = true; setTimeout(() => { releida = false; sincronizar(); }, 30000); }
     return r;
   });
@@ -170,7 +180,7 @@ const MOTIVO = e => {
   if (e.sinRed) return 'no hay conexión';
   return { 409: 'ese código ya lo usan dos móviles: crea un código nuevo y ponlo en los dos', 503: 'la nube aún no está activada', 401: 'el código de acceso no es correcto', 429: 'demasiadas comprobaciones, prueba en un rato' }[e.status] || 'el servidor no responde';
 };
-async function hacerSincronizar({ ajustar = true } = {}) {
+async function hacerSincronizar(v = { ajustar: true, leida: false }) {
   const J = leerJuntos(), S = estado();
   const semana = semanaISO();
   try {
@@ -184,6 +194,7 @@ async function hacerSincronizar({ ajustar = true } = {}) {
       await llamar('juntos', { accion: 'escribir', pareja, quien, d: await cifrar(clave, mia, aadDe(pareja, quien)) }, { espera: 15000 });
       tocar(x => { x.escrito = hMia; });
     }
+    v.leida = true; // desde aquí, lo que la pareja escriba puede no verse en esta vuelta
     const r = await llamar('juntos', { accion: 'leer', pareja, quien }, { espera: 15000 });
     const docs = ((r && r.docs) || []).filter(Boolean);
     // El mío no está (el servidor liberó el hueco tras no usarlo en dos semanas): la próxima vez se vuelve a escribir.
@@ -196,7 +207,7 @@ async function hacerSincronizar({ ajustar = true } = {}) {
     if (!doc || viejo) {
       const salio = !viejo && !!leerJuntos().vistoPareja;
       tocar(x => { x.ultima = { semana, comun: null, fecha: new Date().toISOString() }; x.error = ''; x.salio = salio; x.viejo = viejo; });
-      if (ajustar) ajustarPlanJuntos(null);
+      if (v.ajustar) ajustarPlanJuntos(null);
       darAnexos(null);
       return { estado: viejo ? 'viejo' : salio ? 'salio' : 'esperando' };
     }
@@ -211,7 +222,7 @@ async function hacerSincronizar({ ajustar = true } = {}) {
     // vez por cambio, hasta que se cierra (C-JUNTOS-9).
     tocar(x => { if (x.vistoPareja && x.qPareja && x.qPareja !== doc.q) x.cambioPareja = doc.q; x.qPareja = doc.q; });
     tocar(x => { x.vistoPareja = true; x.salio = false; x.viejo = false; x.error = ''; x.ultima = { semana, comun, fecha: new Date().toISOString() }; });
-    const cambio = ajustar ? ajustarPlanJuntos(comun) : '';
+    const cambio = v.ajustar ? ajustarPlanJuntos(comun) : '';
     darAnexos(crudo);
     const otraVez = huella(miDocumento(estado(), leerJuntos(), semana, quien)) !== hMia && !cambio;
     return { estado: 'ok', comun, cambio, otraVez, reciente: Date.now() - (+doc.t || 0) < 60000 };
