@@ -12,6 +12,9 @@
 //   eligió. Nada de salud, calorías, objetivos, pesos ni el motivo por el que falta una receta. Sus candidatas ya
 //   vienen sin lo «de moda» donde no vale (C-NUT-REC-4).
 // - La cocina del mundo, solo el fin de semana (C-NUT-REC-5): cumpleComun lo comprueba en los platos comunes.
+// - Las cenas en tupper (C-NUT-JUNTOS-12, C-NUT-TUPPER-5): cada móvil publica solo qué cenas de la semana deben ser
+//   aptas para tupper (`t`, 7 cifras 0/1; nunca el motivo, los días elegibles ni la frecuencia). La cena común de una
+//   noche marcada por cualquiera de los dos se elige apta para tupper (el otro la cena en casa; se cocina una vez).
 // - Los platos comunes (C-NUT-JUNTOS-3) salen de la intersección de las dos listas con una función simétrica y
 //   determinista (resolverComun): los dos móviles llegan a lo mismo sin coordinarse, con una semilla que sale del
 //   código de la pareja y la semana. Por reglas: montarSemana con un objetivo neutro, restringida a la intersección,
@@ -25,10 +28,11 @@
 
 import { RECETAS } from '../../datos/recetas.js';
 import { ALIMENTOS, SUSTITUTOS } from '../../datos/alimentos.js';
-import { candidatas, restringir, preferencias, montarSemana, racionarSemana, rangoPlato, clase, FRECUENCIA, PROCESADA_HIPERTENSION, prefsDeCtx, resumenDia, desvio, limitesDuros, mundoCabe } from './motor.js';
+import { candidatas, restringir, preferencias, montarSemana, mascaraUtil, racionarSemana, rangoPlato, clase, FRECUENCIA, PROCESADA_HIPERTENSION, prefsDeCtx, resumenDia, desvio, limitesDuros, mundoCabe } from './motor.js';
 import { adaptar, vale } from './recetario.js';
 import { menuConPropuesta } from './propuesta.js';
 import { huella } from '../../reglas/juntos.js';
+import { enTupper } from './tupper.js';
 
 // 2: con la versión para los dos (C-NUT-JUNTOS-10). Un documento de otra versión no se mezcla: «tenéis versiones
 // distintas de la app» (la 1 no publicaba sus cambios de ingrediente y cocinar una vez podría no ser seguro).
@@ -172,7 +176,8 @@ export function idsPublicables(p, adPareja = null) {
 }
 // Lo que llega del otro móvil es un dato no fiable: forma estricta, sin claves desconocidas.
 // { v: 2, semana, ids: 'códigos', ad: 'pares de códigos', gu: 'códigos', vuelta, no: [huellas rechazadas], h: huella
-//   del menú común que sirve, ia?: { base, p: [7 × 'códigos|códigos'] } }. null si no vale (o es de otra versión).
+//   del menú común que sirve, ia?: { base, p: [7 × 'códigos|códigos'] }, t?: '0010100' (las cenas que deben ser aptas
+//   para tupper, C-NUT-JUNTOS-12) }. null si no vale (o es de otra versión).
 export const MAX_VUELTA = 1000;
 // La vuelta va con 4 cifras (B-d: largo fijo): '0007'. Se lee con parseInt (un número suelto también vale).
 const LARGO_VUELTA = 4;
@@ -198,16 +203,23 @@ export function normalizarMenuJuntos(x) {
   }
   const r = leerRaciones(x.r);
   if (r) out.r = r;
+  // C-NUT-JUNTOS-12: las cenas en tupper, una cifra 0/1 por día (lunes primero). Sin el campo (una app de antes del
+  // 20-12-2026), null: no se sabe. Con algo que no es eso, el documento entero no vale (como un cambio imposible).
+  if (x.t === undefined) out.t = null;
+  else if (typeof x.t === 'string' && /^[01]{7}$/.test(x.t)) out.t = [...x.t].reduce((m, b, d) => (b === '1' ? m | (1 << d) : m), 0);
+  else return null;
   return out;
 }
+// Las cenas en tupper ↔ 7 cifras (siempre las 7: el largo no dice nada).
+export const escribirTupper = m => [0, 1, 2, 3, 4, 5, 6].map(d => (enTupper(m, d) ? '1' : '0')).join('');
 // ¿Es un documento de menú de otra versión de la app? (para decirlo en vez de «esperando»)
 export const otraVersion = x => !!x && typeof x === 'object' && Number.isInteger(x.v) && x.v !== VERSION_MENU_JUNTOS;
 // La forma que se publica (lo contrario de normalizarMenuJuntos), con cada campo a su largo fijo (B3: también los
 // rechazos, siempre MAX_NO, y la elección de la IA, siempre presente: vacía si no la hay).
 const rellenarNo = no => { const l = no.slice(-MAX_NO).map(h => rellenar(h, LARGO_H)); while (l.length < MAX_NO) l.push(rellenar('', LARGO_H)); return l; };
-export function publicacion({ semana, ids, ad = {}, gu = [], vuelta = 0, no = [], h = '', ia = null, r = null }) {
+export function publicacion({ semana, ids, ad = {}, gu = [], vuelta = 0, no = [], h = '', ia = null, r = null, t = 0 }) {
   return {
-    r: escribirRaciones(r),
+    r: escribirRaciones(r), t: escribirTupper(t),
     v: VERSION_MENU_JUNTOS, semana, ids: rellenar(empaquetar(ids), LARGO_IDS), ad: rellenar(empaquetarAd(ad), LARGO_AD),
     gu: rellenar(empaquetar(gu).slice(0, LARGO_GU), LARGO_GU), vuelta: String(Math.min(Math.max(0, vuelta | 0), MAX_VUELTA)).padStart(LARGO_VUELTA, '0'), no: rellenarNo(no), h: rellenar(h || '', LARGO_H),
     ia: ia ? { base: rellenar(ia.base, LARGO_H), p: empaquetarPlatos(ia.platos).map(d => rellenar(d, LARGO_DIA)) } : { base: rellenar('', LARGO_H), p: Array(7).fill(rellenar('', LARGO_DIA)) },
@@ -334,9 +346,11 @@ function infoNeutra(comunes, s = null) {
 // ni familia; y las frecuencias de C-NUT-FREC-1 con los máximos más estrictos (procesada ≤ 1). El pescado y el azul
 // solo se exigen si la intersección los tiene. Se mira la versión para los dos (`s`). Devuelve '' si valen o el
 // primer motivo por el que no.
-export function motivoNoComun(platos, comunes, s = null) {
+// `tupper` (C-NUT-JUNTOS-12): las noches cuya cena común debe ser apta para tupper (si la intersección tiene alguna).
+export function motivoNoComun(platos, comunes, s = null, tupper = 0) {
   if (!Array.isArray(platos) || platos.length !== 7) return 'forma';
   const info = infoNeutra(comunes, s);
+  const tup = tupperUtil(info, tupper);
   const usadas = new Set();
   const f = { legumbre: 0, pescado: 0, azul: 0, carne: 0, carneRoja: 0, procesada: 0, huevo: 0 };
   let mundo = 0;
@@ -354,6 +368,7 @@ export function motivoNoComun(platos, comunes, s = null) {
     }
     const todos = [...xsDe.comida, ...xsDe.cena];
     if (todos.filter(x => x.huevo).length > 1) return 'huevo-dia';
+    if (enTupper(tup, n) && xsDe.cena.some(x => !x.tupper)) return 'tupper'; // C-NUT-JUNTOS-12
     // C-NUT-REC-5: la cocina del mundo, solo el fin de semana (uno al día, dos a la semana).
     const delMundo = todos.filter(y => y.mundo).length;
     for (let hoy = 0; hoy < delMundo; hoy++, mundo++) if (!mundoCabe(n, hoy, mundo)) return 'mundo';
@@ -382,7 +397,12 @@ export function motivoNoComun(platos, comunes, s = null) {
   if (f.huevo > FRECUENCIA.huevo[1]) return 'huevo';
   return '';
 }
-export const cumpleComun = (platos, comunes, s = null) => !motivoNoComun(platos, comunes, s);
+export const cumpleComun = (platos, comunes, s = null, tupper = 0) => !motivoNoComun(platos, comunes, s, tupper);
+// Las noches de tupper que la intersección puede cumplir (como mascaraUtil del motor): sin ninguna cena común que se
+// lleve bien, ninguna (cada móvil rechazará entonces lo que no le valga y tendrá su menú).
+function tupperUtil(info, tupper) {
+  return tupper ? mascaraUtil({ tupper }, { cena: [...info.cena.values()] }) : 0;
+}
 
 // La elección por reglas: el motor de siempre con el objetivo neutro, 3 comidas y solo la intersección en comida y
 // cena. El reparto de la semana (C-NUT-FREC-2) es el de la dieta que admite la intersección: se prueba con todo, luego
@@ -392,8 +412,8 @@ export const cumpleComun = (platos, comunes, s = null) => !motivoNoComun(platos,
 // intersección, versión, semana y semilla → mismos platos). null si no se puede.
 export const INTENTOS = 10;
 const memoReglas = new Map();
-export function eleccionReglas(comunes, semana, semilla, s = null) {
-  const k = `${semana}|${semilla}|${comunes.join(',')}|${JSON.stringify(s || {})}`;
+export function eleccionReglas(comunes, semana, semilla, s = null, tupper = 0) {
+  const k = `${semana}|${semilla}|${tupper}|${comunes.join(',')}|${JSON.stringify(s || {})}`;
   if (memoReglas.has(k)) return memoReglas.get(k);
   let platos = null;
   const info = infoNeutra(comunes, s);
@@ -402,9 +422,9 @@ export function eleccionReglas(comunes, semana, semilla, s = null) {
   fuera: for (const dieta of dietas) {
     for (let i = 0; i < INTENTOS; i++) {
       try {
-        const m = montarSemana({ objetivo: NEUTRO, nutricion: { comidas: 3, dieta }, semana, semilla: (semilla + i * 7919) % 1e9, anteriores: [], comunes, ...conAd(comunes, s) });
+        const m = montarSemana({ objetivo: NEUTRO, nutricion: { comidas: 3, dieta }, semana, semilla: (semilla + i * 7919) % 1e9, anteriores: [], comunes, ...conAd(comunes, s), ...(tupper ? { tupper } : {}) });
         const x = m.dias.map(d => ({ comida: d.comida.platos.map(y => y.r), cena: d.cena.platos.map(y => y.r) }));
-        if (cumpleComun(x, comunes, s)) { platos = x; break fuera; }
+        if (cumpleComun(x, comunes, s, tupper)) { platos = x; break fuera; }
       } catch { break; /* con esta dieta no hay platos: la siguiente */ }
     }
   }
@@ -414,7 +434,8 @@ export function eleccionReglas(comunes, semana, semilla, s = null) {
 }
 
 // Huella de una base (la intersección con su versión para los dos, la semana y la vuelta) y de unos platos sobre ella.
-export const huellaBase = (semana, vuelta, comunes, s = {}) => huella(['menu', semana, vuelta, comunes, s]);
+// Con cenas en tupper, también su máscara (sin ellas, la huella es la de siempre: una app de antes llega a lo mismo).
+export const huellaBase = (semana, vuelta, comunes, s = {}, tupper = 0) => huella(tupper ? ['menu', semana, vuelta, comunes, s, tupper] : ['menu', semana, vuelta, comunes, s]);
 export const huellaPlatos = (base, platos) => huella([base, platos.map(d => [d.comida, d.cena])]);
 
 // Lo de un móvil que vale para esta semana: de esta semana, todo; de otra (aún no ha abierto Comida esta semana, o
@@ -422,7 +443,8 @@ export const huellaPlatos = (base, platos) => huella([base, platos.map(d => [d.c
 function deLaSemana(x, semana) {
   const n = normalizarMenuJuntos(x);
   if (!n) return null;
-  return n.semana === semana ? { ...n, supuesta: false } : { ...n, vuelta: 0, no: [], h: '', ia: undefined, supuesta: true };
+  // Las cenas en tupper de otra semana no dicen nada de esta (con semanas alternas, serían al revés): ninguna.
+  return n.semana === semana ? { ...n, supuesta: false } : { ...n, vuelta: 0, no: [], h: '', ia: undefined, t: n.t === null ? null : 0, supuesta: true };
 }
 
 // ── La resolución (simétrica: f(a, b) = f(b, a)) ──
@@ -445,8 +467,12 @@ export function resolverComun(a, b, semana, semilla = 0) {
   const enComunes = new Set(comunes.flatMap(id => porId.get(id).i.map(([x]) => x)));
   const s = Object.fromEntries(Object.entries(mez.s).filter(([de]) => enComunes.has(de)));
   const vuelta = Math.max(A.vuelta, B.vuelta);
-  const base = huellaBase(semana, vuelta, comunes, s);
-  const fuera = { comunes, s, base, vuelta, supuesta: A.supuesta || B.supuesta };
+  // C-NUT-JUNTOS-12: las cenas que deben ser aptas para tupper, las de cualquiera de los dos. Si uno las tiene y el
+  // otro usa una app de antes (no las publica ni las respetaría), no hay menú común: «versiones distintas».
+  const tupper = (A.t || 0) | (B.t || 0);
+  if (tupper && (A.t === null || B.t === null)) return { estado: 'version' };
+  const base = huellaBase(semana, vuelta, comunes, s, tupper);
+  const fuera = { comunes, s, base, vuelta, supuesta: A.supuesta || B.supuesta, ...(tupper ? { tupper } : {}) };
   if (comunes.length < MIN_COMUNES) return { estado: 'pocos', ...fuera };
   const no = new Set([...A.no, ...B.no]);
   // Primero lo que eligió una IA para esta misma base (si hay dos, la de huella menor); después, las reglas.
@@ -456,12 +482,12 @@ export function resolverComun(a, b, semana, semilla = 0) {
   const probar = op => {
     if (!op || !op.platos) return null;
     if (no.has(op.huella)) { rechazado = true; return null; }
-    return cumpleComun(op.platos, comunes, s) ? op : null;
+    return cumpleComun(op.platos, comunes, s, tupper) ? op : null;
   };
   for (const op of deIA) { const ok = probar(op); if (ok) return { estado: 'ok', comun: ok, ...fuera }; }
   // Las reglas, y si alguien rechazó esa semana, la de la semilla siguiente (hasta OTRAS_SEMILLAS más).
   for (let j = 0; j <= OTRAS_SEMILLAS; j++) {
-    const platos = eleccionReglas(comunes, semana, (semilla + vuelta + j * 104729) % 1e9, s);
+    const platos = eleccionReglas(comunes, semana, (semilla + vuelta + j * 104729) % 1e9, s, tupper);
     if (!platos) break;
     const ok = probar({ platos, fuente: 'reglas', huella: huellaPlatos(base, platos) });
     if (ok) return { estado: 'ok', comun: ok, ...fuera };
