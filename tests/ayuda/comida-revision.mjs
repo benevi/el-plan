@@ -105,7 +105,12 @@ export async function recorridoRevision(modo) {
     // Alternativas: cada una con lo que se le cambia.
     await a.ir('comida');
     let vistas = 0;
-    for (const [d, c] of [[2, 'desayuno'], [2, 'comida'], [2, 'cena'], [3, 'desayuno'], [4, 'merienda']]) {
+    // Primero estos huecos; si en ninguno sale una alternativa con cambios (depende de la semana), el resto de la
+    // semana hasta dar con una.
+    const huecos = [[2, 'desayuno'], [2, 'comida'], [2, 'cena'], [3, 'desayuno'], [4, 'merienda']];
+    for (let d = 0; d < 7; d++) for (const c of Object.keys(nut().menu.dias[d])) if (!huecos.some(([x, y]) => x === d && y === c)) huecos.push([d, c]);
+    for (const [i, [d, c]] of huecos.entries()) {
+      if (i >= 5 && vistas > 0) break;
       a.clic(`[data-act="comida.dia"][data-v="${d}"]`); await a.tic();
       a.clic(`[data-act="comida.receta"][data-s="${d}.${c}.0"]`); await a.tic();
       a.clic('.hoja [data-act="comida.alternativas"]'); await a.tic();

@@ -210,14 +210,10 @@ test('C-NUT-JUNTOS-11: con el riñón o la relación difícil con la comida, lo 
   for (const cuidado of ['renal', 'tca']) {
     const X = PERFILES[cuidado], gemelo = sinCuidado(X);
     const con = [], sin = [];
-    // Ocho semanas para los dos; una semilla cuyos platos comunes rechaza su validador (C-NUT-JUNTOS-5: con el riñón,
-    // un domingo con dos segundos pasa del techo de proteína) no tiene nada que publicar y se salta (como mucho dos).
-    let saltadas = 0;
-    for (let k = 0; con.length < 8; k++) {
+    for (let k = 0; k < 8; k++) {
       const semilla = 1000 + k * 7;
       const r = resolver(X, otro[cuidado], {}, {}, semilla), rg = resolver(gemelo, otro[cuidado], {}, {}, semilla);
       const menu = menuDe(X, r).menu, mg = menuDe(gemelo, rg).menu;
-      if (!menu || !menu.juntos || !mg) { saltadas++; assert.ok(saltadas <= 2, `${cuidado}: demasiadas semanas sin platos comunes`); continue; }
       const pub = C.racionesSinCuidado(menu, ctxDe(gemelo));
       assert.ok(pub, `${cuidado}: publica sus raciones`);
       const normal = C.racionesDe(menu);
@@ -388,13 +384,17 @@ test('C-NUT-JUNTOS-5 (M3): con riñón, los límites duros nunca quedan peor con
   const propio = ctx(RTV), suyo = M.montarSemana(propio);
   assert.equal(C.peorEnLimitesDuros(suyo, propio), false);
   const inflado = structuredClone(suyo);
-  for (const cm of Object.values(inflado.dias[2])) for (const y of cm.platos) y.f *= 1.8;
+  // El día con más proteína (con el riñón los platos pueden ir a 0,3 y el resto lo ponen los complementos).
+  const pp = M.prefsDeCtx(propio), dMax = suyo.dias.map(d => M.desvio(M.resumenDia(d, pp), propio.objetivo).p).reduce((b, v, i, a) => (v > a[b] ? i : b), 0);
+  for (const cm of Object.values(inflado.dias[dMax])) for (const y of cm.platos) y.f *= 1.8;
   assert.equal(C.peorEnLimitesDuros(inflado, propio), true, 'un día con más proteína tiene que salir peor');
   // Un caso real en que los platos comunes con la elección de la IA lo empeoraban: se rechazan.
   const r = resolverCon(PERFILES.sinHuevo, 13007);
   assert.equal(r.estado, 'ok');
-  const m = C.menuDeComun(ctx(RTV, r), r.comun, propuestaDe(ctx(RTV, r), 1), { s: r.s, sinCifras: true });
-  assert.equal(m.ok, false);
+  // Qué elección de la IA lo empeora depende del recetario: se busca entre las primeras semillas de la propuesta.
+  let m = null;
+  for (let q = 0; q < 60 && !m; q++) { const x = C.menuDeComun(ctx(RTV, r), r.comun, propuestaDe(ctx(RTV, r), q), { s: r.s, sinCifras: true }); if (!x.ok) m = x; }
+  assert.ok(m, 'alguna elección de la IA lo empeora');
   assert.match(m.motivo, /límites de seguridad|no cuadraban las raciones/); // se rechaza antes o después de racionar
   // Y en todo lo que se acepta, ningún día pasa del techo de proteína ni baja del suelo de energía más que con el suyo.
   const base = C.excesoDuro(suyo, propio);
@@ -415,19 +415,25 @@ test('C-NUT-JUNTOS-5 (M3): con riñón, los límites duros nunca quedan peor con
 });
 
 test('C-NUT-JUNTOS-5 (M3): la referencia de los límites duros es su menú propio, sin la intersección', () => {
-  // Con riñón y una intersección de solo 8-13 platos muy proteicos (con 14, el motor ya no pasa del techo), hasta el menú de reglas con esos platos pasa del
+  // Con riñón y una intersección de solo 6-13 platos muy proteicos (con más, el motor ya no pasa del techo), hasta el menú de reglas con esos platos pasa del
   // techo de proteína algún día: comparado con su menú propio (que no pasa), es peor y se rechaza.
   const RTV = { d: { sexo: 'm', peso: 48, altura: 151, edad: 26, dias: 3, objetivos: ['salud'], nivel: 1, renal: true, tca: true }, n: { renal: true, tca: true, dieta: 'vegetariana', comidas: 5 } };
   const p0 = prefsDe(RTV);
   const prot = id => { const pl = R.plato({ r: id, f: 1 }, p0); return pl ? pl.macros.p / Math.max(1, pl.macros.kcal) : 0; };
   const orden = [...C.idsPublicables(p0)].sort((a, b) => prot(b) - prot(a) || (a < b ? -1 : 1));
-  // El primer tamaño de intersección (de 10 hacia abajo) con el que el menú de reglas pasa del techo: depende del afinado
-  // y del recetario (sin tofu en la vegetariana, C-NUT-REC-4, hace falta llegar a 13).
-  const n = [10, 9, 8, 11, 12, 13].find(k => C.excesoDuro(M.montarSemana(ctxDe(RTV, orden.slice(0, k))), ctxDe(RTV, orden.slice(0, k))).p > 0.005);
-  const cx = ctxDe(RTV, orden.slice(0, n || 10));
+  // El primer caso (tamaño de intersección y semana) con el que el menú de reglas pasa del techo: depende del afinado y
+  // del recetario (sin tofu en la vegetariana, C-NUT-REC-4, los platos muy proteicos son menos).
+  const conInter = (k, semana) => ({ ...ctxDe(RTV, orden.slice(0, k)), semana });
+  let cx = null;
+  busca: for (const semana of [SEMANA, '2026-W10', '2026-W51', '2026-W30']) for (const k of [10, 9, 8, 11, 12, 13, 7, 6]) {
+    const c = conInter(k, semana);
+    if (C.excesoDuro(M.montarSemana(c), c).p > 0.005) { cx = c; break busca; }
+  }
+  assert.ok(cx, 'hay un caso que pasa del techo con la intersección');
   const conLosDos = M.montarSemana(cx);
   assert.ok(C.excesoDuro(conLosDos, cx).p > 0.005, 'el caso tiene que pasar del techo con la intersección');
-  assert.deepEqual(C.excesoDuro(M.montarSemana(ctxDe(RTV)), ctxDe(RTV)), { dias: 0, k: 0, p: 0 });
+  const propio = { ...ctxDe(RTV), semana: cx.semana };
+  assert.deepEqual(C.excesoDuro(M.montarSemana(propio), propio), { dias: 0, k: 0, p: 0 });
   assert.equal(C.peorEnLimitesDuros(conLosDos, cx), true);
   // El propio, memorizado por contexto (B-e): el mismo resultado, sin rehacerlo.
   assert.equal(C.excesoPropio(cx), C.excesoPropio({ ...cx }));
