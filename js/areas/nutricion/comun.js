@@ -6,8 +6,12 @@
 //
 // - Lo que publica cada móvil (C-NUT-JUNTOS-2): los ids de SUS candidatas de comida y cena (ya sin alergias, dieta,
 //   «no lo quiero», platos rechazados ni cuidados de salud), en códigos cortos, más la semana, la «vuelta» (otro menú),
-//   los platos comunes que su validador ha rechazado y, si su IA eligió, los platos comunes que eligió. Nada de salud,
-//   cifras, pesos ni el motivo por el que falta una receta.
+//   los platos comunes que su validador ha rechazado, la huella del menú común que sirve, el tamaño de sus raciones de
+//   los platos comunes (C-NUT-JUNTOS-11: solo el factor de ración, para la lista de la compra de los dos; con riñón o
+//   relación difícil con la comida, el que pondría alguien sin ese cuidado) y, si su IA eligió, los platos comunes que
+//   eligió. Nada de salud, calorías, objetivos, pesos ni el motivo por el que falta una receta. Sus candidatas ya
+//   vienen sin lo «de moda» donde no vale (C-NUT-REC-4).
+// - La cocina del mundo, solo el fin de semana (C-NUT-REC-5): cumpleComun lo comprueba en los platos comunes.
 // - Los platos comunes (C-NUT-JUNTOS-3) salen de la intersección de las dos listas con una función simétrica y
 //   determinista (resolverComun): los dos móviles llegan a lo mismo sin coordinarse, con una semilla que sale del
 //   código de la pareja y la semana. Por reglas: montarSemana con un objetivo neutro, restringida a la intersección,
@@ -21,7 +25,7 @@
 
 import { RECETAS } from '../../datos/recetas.js';
 import { ALIMENTOS, SUSTITUTOS } from '../../datos/alimentos.js';
-import { candidatas, restringir, preferencias, montarSemana, racionarSemana, rangoPlato, clase, FRECUENCIA, PROCESADA_HIPERTENSION, prefsDeCtx, resumenDia, desvio, limitesDuros } from './motor.js';
+import { candidatas, restringir, preferencias, montarSemana, racionarSemana, rangoPlato, clase, FRECUENCIA, PROCESADA_HIPERTENSION, prefsDeCtx, resumenDia, desvio, limitesDuros, mundoCabe } from './motor.js';
 import { adaptar, vale } from './recetario.js';
 import { menuConPropuesta } from './propuesta.js';
 import { huella } from '../../reglas/juntos.js';
@@ -317,7 +321,8 @@ function infoNeutra(comunes, s = null) {
   const k = JSON.stringify([comunes, s || {}]);
   if (memoInfo.has(k)) return memoInfo.get(k);
   const p = s && Object.keys(s).length ? preferencias({ comidas: 3 }, NEUTRO, conAd(comunes, s)) : PREFS_NEUTRAS;
-  const cand = restringir(candidatas(p), comunes);
+  // La intersección ya viene filtrada por cada móvil (también lo «de moda», C-NUT-REC-4): aquí no se vuelve a filtrar.
+  const cand = restringir(candidatas(p, { todas: true }), comunes);
   const out = Object.fromEntries(PRINCIPALES.map(c => [c, new Map(cand[c].map(x => [x.rec.id, x]))]));
   if (memoInfo.size > 8) memoInfo.clear();
   memoInfo.set(k, out);
@@ -329,12 +334,35 @@ function infoNeutra(comunes, s = null) {
 // ni familia; y las frecuencias de C-NUT-FREC-1 con los máximos más estrictos (procesada ≤ 1). El pescado y el azul
 // solo se exigen si la intersección los tiene. Se mira la versión para los dos (`s`). Devuelve '' si valen o el
 // primer motivo por el que no.
+// ¿Da la intersección para que la comida y la cena no repitan clase los 7 días? Hace falta al menos un plato principal
+// distinto por día fuera de la clase que más hay (o sin clase). Si no (p. ej. vegana y «como de todo»: lo común es casi
+// todo legumbre, porque el tofu y el seitán no valen para quien come de todo, C-NUT-REC-4), no se exige, como hace
+// el validador con `mismaClase` (C-NUT-IA-3); sin repetir plato ni familia sí.
+const memoClase = new WeakMap();
+function claseEvitable(info) {
+  if (memoClase.has(info)) return memoClase.get(info);
+  const porClase = new Map(), vistos = new Set();
+  let sinClase = 0;
+  for (const c of PRINCIPALES) for (const x of info[c].values()) {
+    if (x.rec.pl === 'primero' || vistos.has(x.rec.id)) continue;
+    vistos.add(x.rec.id);
+    const k = clase(x.cat);
+    if (k) porClase.set(k, (porClase.get(k) || 0) + 1); else sinClase++;
+  }
+  const n = [...porClase.values()];
+  const ok = n.reduce((a, b) => a + b, 0) + sinClase - Math.max(0, ...n) >= 7;
+  memoClase.set(info, ok);
+  return ok;
+}
 export function motivoNoComun(platos, comunes, s = null) {
   if (!Array.isArray(platos) || platos.length !== 7) return 'forma';
   const info = infoNeutra(comunes, s);
+  const evitarClase = claseEvitable(info);
   const usadas = new Set();
   const f = { legumbre: 0, pescado: 0, azul: 0, carne: 0, carneRoja: 0, procesada: 0, huevo: 0 };
-  for (const d of platos) {
+  let mundo = 0;
+  for (let n = 0; n < 7; n++) {
+    const d = platos[n];
     const xsDe = {};
     for (const c of PRINCIPALES) {
       const ids = d && d[c];
@@ -347,8 +375,11 @@ export function motivoNoComun(platos, comunes, s = null) {
     }
     const todos = [...xsDe.comida, ...xsDe.cena];
     if (todos.filter(x => x.huevo).length > 1) return 'huevo-dia';
+    // C-NUT-REC-5: la cocina del mundo, solo el fin de semana (uno al día, dos a la semana).
+    const delMundo = todos.filter(y => y.mundo).length;
+    for (let hoy = 0; hoy < delMundo; hoy++, mundo++) if (!mundoCabe(n, hoy, mundo)) return 'mundo';
     const a = catPrincipal(xsDe.comida), b = catPrincipal(xsDe.cena);
-    if (a && b && clase(a) === clase(b)) return 'clase';
+    if (evitarClase && a && b && clase(a) === clase(b)) return 'clase';
     const fams = new Set(xsDe.comida.map(x => x.fam).filter(Boolean));
     if (xsDe.cena.some(x => x.fam && fams.has(x.fam))) return 'familia';
     for (const x of todos) {

@@ -61,6 +61,18 @@ export const familia = (rec, lista = rec.i) => {
   if (lista.some(([id]) => id === rec.prot)) return a.fam;
   return null; // si la proteína principal se cambió por otra cosa, no hay familia que vigilar
 };
+// ── Cercanía (C-NUT-REC-4 y 5, decisiones de Víctor del 19 y el 20-12-2026) ──
+// Cada receta es de casa (española, o italiana sencilla: cualquier día), del mundo (texmex, china, tailandesa, francesa
+// o japonesa: solo el fin de semana, C-NUT-REC-5) o «de moda» (lleva tal cual está escrita un ingrediente poco
+// habitual en una casa española, `moda` en js/datos/alimentos.js: solo en la dieta vegana, como recurso, C-NUT-REC-4).
+export const COCINAS_MUNDO = Object.freeze(['texmex', 'china', 'tailandesa', 'francesa', 'japonesa']);
+export const esMundo = rec => !!rec && COCINAS_MUNDO.includes(rec.cocina);
+export const esModa = (rec, lista = rec.i) => lista.some(([id]) => !!(ALIMENTOS[id] || {}).moda);
+export const cercania = rec => (esModa(rec) ? 'moda' : esMundo(rec) ? 'mundo' : 'casa');
+export const CERCANIA = Object.freeze(Object.fromEntries(RECETAS.map(r => [r.id, cercania(r)])));
+// Lo «de moda» solo vale en la dieta vegana (para llegar a la proteína: legumbres primero, tofu y seitán de recurso)
+// y en la vegetariana que no puede tomar lácteos (sin queso ni yogur, su proteína es la de la vegana).
+export const modaVale = p => !!p && (p.dieta === 'vegana' || (p.dieta === 'vegetariana' && Array.isArray(p.alergias) && p.alergias.includes('lacteos')));
 export const alergenosDe = lista => [...new Set(lista.flatMap(([id]) => (ALIMENTOS[id] ? ALIMENTOS[id].al : [])))].sort();
 const origenes = lista => new Set(lista.map(([id]) => (ALIMENTOS[id] || {}).o));
 export function etiquetas(lista) {

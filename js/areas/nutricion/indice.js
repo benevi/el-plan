@@ -37,7 +37,7 @@ import { chip, segmento, devolverFoco } from '../perfil/controles.js';
 import { ponerGrupo } from '../perfil/grupo.js';
 import { nutricionVacia } from './forma.js';
 import { datosNutricion, objetivosDiarios, cuidadosDe, NOMBRE_COMIDA, AVISO_GENERAL } from './energia.js';
-import { menuDesdeEstado, recetasDe, preferencias, resumenDia, alternativas, listaCompra, lunesDe, ajustarRaciones, plural } from './motor.js';
+import { menuDesdeEstado, recetasDe, preferencias, resumenDia, alternativas, listaCompra, lunesDe, ajustarRaciones, plural, fueraDeCercania } from './motor.js';
 import { receta, plato, extra, etiquetas, DIETAS } from './recetario.js';
 import { RECETAS, COMPLEMENTOS } from '../../datos/recetas.js';
 import { menuSemana, iaMenuPosible, huellaMenu, revalidar } from './ia.js';
@@ -146,6 +146,8 @@ function estadoMenu(S, c = contexto(S), { rapido = false } = {}) {
   // calculado: si no, se calcula enseguida y el menú se rehace entonces (C-NUT-JUNTOS-7).
   if (desajusteJuntos(S, m, { rapido })) return 'rehacer';
   if (m.dias.some(d => Object.values(d).some(cm => cm.platos.some(x => !plato(x, c.p)) || cm.extras.some(x => !extra(x, c.p))))) return 'rehacer';
+  // Un menú de antes de la cocina de casa (C-NUT-REC-4 y 5): con platos «de moda» o del mundo entre semana.
+  if (fueraDeCercania(m, c.p)) return 'rehacer';
   if (fueraDeLimites(m, c.obj)) return 'ajustar';
   return 'ok';
 }

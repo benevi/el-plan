@@ -17,8 +17,9 @@
 //   que no debe (suplementos, ayunos, salud, cifras, peso o cuerpo, enlaces, órdenes). Con TCA, ningún texto de la
 //   IA: ni notas ni resumen (C-NUT-IA-5).
 
-import { candidatas, restringir, prefsDeCtx, montarSemana, racionarSemana, resumenSemana, resumenDia, dentro, desvio, limitesDuros, tolerancia, fueraDe, estacion, clase, FRECUENCIA, PROCESADA_HIPERTENSION } from './motor.js';
+import { candidatas, restringir, prefsDeCtx, montarSemana, racionarSemana, resumenSemana, resumenDia, dentro, desvio, limitesDuros, tolerancia, fueraDe, estacion, clase, FRECUENCIA, PROCESADA_HIPERTENSION, mundoCabe } from './motor.js';
 import { TIPO_COMIDA, REPARTO } from './energia.js';
+import { MACROS } from './recetario.js';
 
 export const COMIDAS_IA = ['desayuno', 'mediamanana', 'comida', 'merienda', 'cena'];
 export const TIPOS_IA = ['desayuno', 'comida', 'merienda', 'cena'];
@@ -41,7 +42,7 @@ export function candidatosIA(p, { cifras = true, comunes = null } = {}) {
       const r = x.rec;
       porId.set(r.id, {
         id: r.id, n: r.n, c: [tipo], pl: r.pl, cat: x.cat || null, t: r.t,
-        ...(r.temp.length ? { temp: [...r.temp] } : {}), ...(r.cocina ? { cocina: r.cocina } : {}),
+        ...(r.temp.length ? { temp: [...r.temp] } : {}), ...(r.cocina ? { cocina: r.cocina } : {}), ...(x.mundo ? { mundo: true } : {}),
         ...(p.gustos[r.id] === 'gusta' ? { gusta: true } : {}),
         ...(cifras ? { kcal: Math.round(x.m.kcal), p: Math.round(x.m.p) } : {}),
       });
@@ -179,6 +180,12 @@ export function menuConPropuesta(ctx, propuesta, { sinCifras = false, fijos = nu
     if (!sinTope && orden.some(x => (usadas.get(x.rec.id) || 0) >= topeDe(c))) return null; // C-NUT-VAR-1
     const otros = comidas.filter(cc => cc !== c && platos[d][cc]).flatMap(cc => platos[d][cc].map(id => ({ c: cc, x: info(cc, id) })));
     if (!huevoDoble && orden.some(x => x.huevo) && otros.some(o => o.x.huevo)) return null; // un plato con huevo al día (C-NUT-FREC-1)
+    // C-NUT-REC-5: la cocina del mundo, solo sábado y domingo, uno al día y dos a la semana (no se fía del prompt).
+    if (orden.some(x => x.mundo)) {
+      const enDia = otros.filter(o => o.x.mundo).length;
+      const enSemana = platos.reduce((s, dd, i) => s + (i === d ? 0 : comidas.reduce((t, cc) => t + (dd[cc] || []).filter(id => info(cc, id).mundo).length, 0)), 0) + enDia;
+      if (orden.filter(x => x.mundo).length > 1 || !mundoCabe(d, enDia, enSemana)) return null;
+    }
     if (PRINCIPAL(c)) { // C-NUT-VAR-2 y C-NUT-FREC-2: comida y cena sin la misma familia ni la misma clase
       const otra = otros.filter(o => o.c === (c === 'comida' ? 'cena' : 'comida')).map(o => o.x);
       const fams = new Set(otra.map(x => x.fam).filter(Boolean));
@@ -304,10 +311,35 @@ export function menuConPropuesta(ctx, propuesta, { sinCifras = false, fijos = nu
   // soja con mucha proteína), un día justo en el borde no decide.
   const tol = tolerancia(ctx.objetivo);
   const lejos = m => m.dias.reduce((s, dd) => { const v = desvio(resumenDia(dd, p), ctx.objetivo); return s + fueraDe(v.k, tol.k) + fueraDe(v.p, tol.p); }, 0);
-  if (fuera(menu) > fuera(reglas) && lejos(menu) > lejos(reglas) * 1.1 + 1e-6) return deReglas('con los platos de la IA no cuadraban las raciones');
   // Y nunca más días que las reglas por debajo del suelo de seguridad o por encima del techo (C-NUT-SEG-8).
   const duros = limitesDuros(ctx.objetivo);
-  const rotos = m => m.dias.filter(dd => { const v = desvio(resumenDia(dd, p), ctx.objetivo); return v.k < duros.sueloK - 0.005 || v.p > duros.techoP + 0.005; }).length;
+  const roto = dd => { const v = desvio(resumenDia(dd, p), ctx.objetivo); return v.k < duros.sueloK - 0.005 || v.p > duros.techoP + 0.005; };
+  const rotos = m => m.dias.filter(roto).length;
+  // Con platos fijos (los de los dos), un día que se pasa de la proteína (p. ej. con el riñón, cuyo margen acaba en su
+  // objetivo: un día común de primero y segundo en la comida y en la cena) se arregla con lo que sí es de cada uno: el
+  // desayuno, la media mañana y la merienda de ese día pasan al candidato que valga con menos proteína por caloría, y
+  // se vuelve a racionar. Solo se queda si deja menos días fuera sin romper más límites duros, y con las frecuencias
+  // bien (C-NUT-JUNTOS-5, C-NUT-SEG-8).
+  const sePasa = dd => desvio(resumenDia(dd, p), ctx.objetivo).p > tol.p[1] + 0.005;
+  if (fijos && menu.dias.some(sePasa)) {
+    const densidad = id => { const m = MACROS[id]; return m && m.kcal > 0 ? m.p / m.kcal : Infinity; };
+    const antes = platos.map(dd => ({ ...dd })), origenAntes = origen.map(o => ({ ...o }));
+    menu.dias.forEach((dd, d) => {
+      if (!sePasa(dd)) return;
+      for (const c of comidas) {
+        if (esFijo(c) || PRINCIPAL(c)) continue;
+        const ahora = quitar(d, c);
+        const mejor = opciones(c).map(ids => opcion(d, c, ids)).filter(Boolean)
+          .sort((x, y) => densidad(x[0]) - densidad(y[0]))[0];
+        poner(d, c, mejor && densidad(mejor[0]) < densidad(ahora[0]) ? mejor : ahora, 'app');
+      }
+    });
+    let otro = null;
+    if (faltas() <= 0) { try { otro = racionarSemana(ctx, platos); } catch { otro = null; } }
+    if (otro && rotos(otro) <= rotos(menu) && fuera(otro) < fuera(menu)) menu = otro;
+    else for (let d = 0; d < 7; d++) for (const c of comidas) { if (esFijo(c)) continue; quitar(d, c); poner(d, c, antes[d][c], origenAntes[d][c]); }
+  }
+  if (fuera(menu) > fuera(reglas) && lejos(menu) > lejos(reglas) * 1.1 + 1e-6) return deReglas('con los platos de la IA no cuadraban las raciones');
   if (rotos(menu) > rotos(reglas)) return deReglas('con los platos de la IA no cuadraban las raciones');
 
   const firmas = menu.dias.map(firmaDia);
