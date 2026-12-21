@@ -118,7 +118,6 @@ const FILAS = [
   ['pasta-sin-gluten', 'Pasta sin gluten', 353, 7, 77, 1.5, 2, DE, 'paq:500', { gr: 'cereal', fam: 'pasta' }],
   ['fideos-arroz', 'Fideos de arroz', 353, 6, 80, 0.6, 1.6, DE, 'paq:200', { gr: 'cereal' }],
   ['quinoa', 'Quinoa', 364, 14, 60, 6, 7, DE, 'paq:500', { gr: 'cereal', moda: true }],
-  ['cuscus', 'Cuscús', 355, 12.8, 72, 0.6, 5, DE, 'paq:500', { gr: 'cereal', al: ['gluten'] }],
   ['copos-avena', 'Copos de avena', 373, 13.5, 59, 7, 10, DE, 'paq:500', { gr: 'cereal', al: ['gluten'], casa: 2 }],
   ['pan-integral', 'Pan integral', 245, 9, 41, 3.5, 7, PA, 'ud:400', { gr: 'cereal', fam: 'pan', al: ['gluten'], udn: 'barra' }],
   ['pan-blanco', 'Pan blanco', 258, 8.5, 51, 1.6, 2.2, PA, 'ud:250', { gr: 'cereal', fam: 'pan', al: ['gluten'], udn: 'barra' }], // BEDCA (pan de barra); con el riñón, menos fósforo y potasio que el integral
@@ -267,7 +266,6 @@ export const SUSTITUTOS = {
   'pan-blanco': ['pan-sin-gluten'],
   'pasta-integral': ['pasta-sin-gluten'],
   pasta: ['pasta-sin-gluten'],
-  cuscus: ['quinoa'],
   'tortilla-trigo': ['tortilla-maiz'],
   'pan-rallado': ['maicena'],
   harina: ['maicena'],

@@ -25,7 +25,7 @@ import { RECETAS, COMPLEMENTOS } from '../../datos/recetas.js';
 import { ALIMENTOS, SECCIONES } from '../../datos/alimentos.js';
 import { semanaISO } from '../../nucleo/modelo.js';
 import {
-  receta, plato, extra, macros, frutaVerdura, adaptarReceta, adaptarComplemento, categoria, familia, gruposReceta, gruposDe,
+  receta, complemento, plato, extra, macros, frutaVerdura, adaptarReceta, adaptarComplemento, categoria, familia, gruposReceta, gruposDe,
   prefsNormales, clavePrefs, FACTOR_MIN, FACTOR_MAX, esModa, esMundo, modaVale,
 } from './recetario.js';
 import { REPARTO, TIPO_COMIDA, datosNutricion, objetivosDiarios, cuidadosDe } from './energia.js';
@@ -149,6 +149,8 @@ export function fueraDeCercania(menu, p) {
         if (esModa(rec) && !modaVale(p)) return true;
         if (esMundo(rec)) { if (!mundoCabe(d, dia, semana)) return true; dia++; semana++; }
       }
+      // Y los complementos «de moda» (skyr, yogur de soja, edamame, tofu) donde no valen.
+      for (const x of (cm && cm.extras) || []) { const k = complemento(x.c); if (k && esModa(k) && !modaVale(p)) return true; }
     }
   }
   return false;
@@ -192,18 +194,15 @@ const SIN_RENAL = ['medio-aguacate', 'platano', 'guarnicion-patata', 'frutos-sec
 // Los complementos «de moda» (skyr, yogur de soja, edamame, tofu) solo en la dieta vegana (C-NUT-REC-4).
 const complementosVale = p => COMPLEMENTOS.filter(c => (c.renal ? p.renal : !(p.renal && SIN_RENAL.includes(c.id))) && (modaVale(p) || !esModa(c)) && adaptarComplemento(c, p));
 
-// C-NUT-REC-4: legumbres de la vegana a la semana; con la proteína por encima del 25 % de la energía, una menos (el
-// tofu, de recurso, hace falta para acercarse: C-NUT-MENU-6).
-export const VEGANA_LEGUMBRE = 8, VEGANA_LEGUMBRE_PROTEINA = 7;
+// C-NUT-REC-4: legumbres de la vegana a la semana (las primeras: más que tofu y seitán). Con 7, una al día: con más,
+// algún día comida y cena repetirían clase (C-NUT-FREC-2).
+export const VEGANA_LEGUMBRE = 7;
 // C-NUT-FREC-2: reparto de categorías de proteína entre las 14 comidas y cenas de la semana (AESAN 2022).
-function cuotas(p, rnd, disp, obj) {
+function cuotas(p, rnd, disp) {
   let q;
   // Vegana: legumbres primero; tofu y seitán, de recurso (C-NUT-REC-4). Vegetariana: sin soja ni seitán (de moda),
   // salvo sin lácteos, que el tofu ocupa el sitio del queso.
-  if (p.dieta === 'vegana') {
-    const leg = obj && obj.proteina * 4 / obj.kcal > 0.25 ? VEGANA_LEGUMBRE_PROTEINA : VEGANA_LEGUMBRE;
-    q = { legumbre: leg, soja: 12 - leg, seitan: 2 };
-  }
+  if (p.dieta === 'vegana') q = { legumbre: VEGANA_LEGUMBRE, soja: 12 - VEGANA_LEGUMBRE, seitan: 2 };
   else if (p.dieta === 'vegetariana') q = modaVale(p) ? { legumbre: 6, huevo: 4, soja: 4 } : { legumbre: 6, huevo: 4, queso: 4 };
   else {
     // Legumbres 4-5, pescado 3-4 (1-2 azul, 0-1 marisco), carne 3 (ave o conejo; 0-1 roja), huevo el resto (3-4).
@@ -462,6 +461,7 @@ export const PANES = new Set(['pan', 'tostada-aceite', 'pan-aceite']);
 // El ingrediente principal de un complemento (el de más gramos), salvo el aceite (va en casi todos los platos).
 const PRINCIPAL = new Map(COMPLEMENTOS.map(k => { const [id] = [...k.i].sort((a, b) => b[1] - a[1])[0] || []; return [k.id, id && id !== 'aceite-oliva' ? id : null]; }));
 const principalDe = k => PRINCIPAL.get(k.id) ?? null;
+const MISMO_ING = { claras: 'huevo', huevo: 'claras' };
 // ¿Lleva ya la comida (sus platos o sus complementos) este ingrediente (con al menos 20 g)?
 const COMPL_ING = new Map(COMPLEMENTOS.map(k => [k.id, new Set(k.i.filter(([, g]) => g >= 20).map(([x]) => x))]));
 const memoIng = new Map();
@@ -518,8 +518,10 @@ function complementoVale(k, cm, p, lacteosHoy, flexible) {
   // un vaso de leche con el café con leche).
   // En un apuro (el rescate o un caso de seguridad), repetir solo cuesta: antes eso que quedarse fuera del objetivo
   // (p. ej. con muchas alergias, o la vegetariana y la vegana con poca proteína de donde elegir).
-  const pr = principalDe(k);
-  if (pr && (cm.platos.some(x => ingredientesBase(x.r).has(pr)) || cm.extras.some(x => { const o = COMPL_ING.get(x.c); return o && o.has(pr); }))) {
+  // Las claras cuentan como huevo: una tortilla de claras con la tortilla de patata repite el huevo.
+  const pr = principalDe(k), otro = pr && MISMO_ING[pr];
+  const lleva = set => !!set && (set.has(pr) || (!!otro && set.has(otro)));
+  if (pr && (cm.platos.some(x => lleva(ingredientesBase(x.r))) || cm.extras.some(x => lleva(COMPL_ING.get(x.c))))) {
     if (!flexible) return false;
     extraCoste += 0.01;
   }
@@ -765,7 +767,7 @@ export function montarSemana(ctx) {
   const vistos = new Set();
   for (const tt of ['comida', 'cena']) for (const x of cand[tt]) if (x.rec.pl !== 'primero' && x.cat && !vistos.has(x.rec.id)) { vistos.add(x.rec.id); disp[x.cat] = (disp[x.cat] || 0) + 1; }
   const hay = (tt, cat) => cand[tt].some(x => x.rec.pl !== 'primero' && x.cat === cat);
-  const plan = colocar(cuotas(p, rnd, disp, obj), rnd, hay);
+  const plan = colocar(cuotas(p, rnd, disp), rnd, hay);
   // Un sesgo por receta para esta semana y semilla: hace que cada semana elija platos distintos entre los que
   // cuadran parecido (C-NUT-VAR-3), sin depender del orden en que se miran.
   const sesgo = new Map(RECETAS.map(r => [r.id, rnd() * 0.6]));
@@ -846,7 +848,7 @@ export function montarSemana(ctx) {
         for (const x of op) {
           const id = x.rec.id;
           if (us.has(id)) pen += 2 * us.get(id);
-          if (anteriores.has(id)) pen += 0.25; // C-NUT-VAR-3: rotar semanas
+          if (anteriores.has(id)) pen += 0.35; // C-NUT-VAR-3: rotar semanas
           if (x.rec.temp.length) pen += x.rec.temp.includes(est) ? -0.1 : 0.6; // C-NUT-VAR-4
           if (p.gustos[id] === 'gusta') pen -= 0.15;
           pen += sesgo.get(id) || 0;
