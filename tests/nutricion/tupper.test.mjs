@@ -85,7 +85,7 @@ test('C-NUT-TUPPER-2: todas las recetas de cena revisadas (sí o no) y los compl
   assert.ok(si.size >= cenas.length / 2, `${si.size} de ${cenas.length} se llevan bien`);
   // Lo que se calienta al microondas sin estropearse, sí; el pescado a la plancha o la ensalada de hoja, no.
   for (const id of ['lentejas-verduras', 'pollo-tomate', 'crema-calabacin', 'tortilla-patata', 'pisto']) if (R.receta(id) && R.receta(id).c.includes('cena')) assert.equal(R.receta(id).tupper, true, id);
-  for (const id of ['merluza-plancha', 'huevos-rotos', 'pizza-verduras']) if (R.receta(id) && R.receta(id).c.includes('cena')) assert.equal(R.receta(id).tupper, false, id);
+  for (const id of ['merluza-plancha', 'huevos-rotos', 'sepia-plancha']) if (R.receta(id) && R.receta(id).c.includes('cena')) assert.equal(R.receta(id).tupper, false, id);
   assert.ok(COMPLEMENTOS.every(k => typeof k.tupper === 'boolean'));
   assert.equal(R.complemento('tortilla-claras').tupper, false);
   for (const id of ['pan', 'fruta-postre']) if (R.complemento(id)) assert.equal(R.complemento(id).tupper, true, id);

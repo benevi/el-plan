@@ -32,14 +32,14 @@ const PARA_LLEVAR = new Set(`lasana-verduras espaguetis-pesto ensaladilla-ligera
   berenjenas-rellenas-queso calabacines-rellenos-queso pimientos-rellenos-quinoa
   pollo-pisto brochetas-pollo wraps-pollo fajitas-ternera pollo-curry-ligero sopa-pollo
   garbanzos-salteados-verduras ensalada-garbanzos-pimientos ensalada-griega ensalada-alubias-aguacate crema-lentejas
-  tofu-plancha-verduras tofu-judias-ajillo tofu-pisto tofu-horno-boniato revuelto-tofu seitan-pimientos`.split(/\s+/));
-const NO_LLEVAR = new Set(`salmon-patata-horno lubina-horno merluza-horno-verduras caballa-escalivada boquerones-horno trucha-almendras salmon-papillote
-  salmon-plancha salmon-esparragos salmon-quinoa-brocoli dorada-plancha-ensalada sardinas-plancha lenguado-verduras
-  sepia-plancha calamares-plancha-verduras gambas-champinones pulpo-gallega ternera-piquillos lomo-pimientos
+  tofu-plancha-verduras tofu-judias-ajillo tofu-pisto tofu-horno-boniato revuelto-tofu seitan-pimientos
+  salmon-patata-horno lubina-horno merluza-horno-verduras caballa-escalivada boquerones-horno trucha-almendras salmon-papillote lomo-pimientos pizza-tortilla pizza-verduras`.split(/\s+/));
+const NO_LLEVAR = new Set(`salmon-plancha salmon-esparragos salmon-quinoa-brocoli dorada-plancha-ensalada sardinas-plancha lenguado-verduras
+  sepia-plancha calamares-plancha-verduras gambas-champinones pulpo-gallega ternera-piquillos
   ensalada-mixta ensalada-tomate ensalada-remolacha ensalada-salmon-aguacate ensalada-completa ensalada-cesar ensalada-cabra
   ensalada-queso-fresco ensalada-pollo-mango esparragos-plancha
   revuelto-setas revuelto-esparragos revuelto-gambas-espinacas huevos-rotos pisto-huevo garbanzos-espinacas-huevo
-  pizza-tortilla pizza-verduras tacos-lentejas`.split(/\s+/));
+  tacos-lentejas`.split(/\s+/));
 export const TUPPER_REVISADAS = Object.freeze({ si: Object.freeze([...PARA_LLEVAR]), no: Object.freeze([...NO_LLEVAR]) });
 
 const r = (id, n, c, pl, prot, t, dif, i, pasos, x = {}) => Object.freeze({
