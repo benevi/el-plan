@@ -184,18 +184,22 @@ test('C-NUT-TUPPER-3: una cena que no se lleva en una noche de tupper se nota (s
   assert.equal(fueraDeTupper(malo), false);
 });
 
-test('C-NUT-TUPPER-3: si esa noche no queda ninguna cena apta sin repetir (gustos, frecuencias…), la de siempre y se avisa', () => {
-  // Todas las cenas aptas con «no me gusta» salvo un primero y un segundo: antes se caía el motor (sin opciones).
+test('C-NUT-TUPPER-3: esa noche, mejor repetir una cena apta que una no apta; si los topes lo impiden, la de siempre con aviso', () => {
+  // Todas las cenas aptas con «no me gusta» salvo un primero y un segundo de pollo: antes se caía el motor.
   const deja = ['pollo-tomate', 'acelgas-patata'];
   const gustos = Object.fromEntries(RECETAS.filter(r => r.tupper && r.c.includes('cena') && !deja.includes(r.id)).map(r => [r.id, 'nogusta']));
   for (const semilla of [0, 1, 2, 3, 4]) {
-    const menu = M.montarSemana(ctxDe({ n: { gustos }, semilla, tupper: LV }));
-    const cenas = menu.dias.map(d => d.cena.platos.map(x => x.r).join('+'));
-    assert.equal(new Set(cenas).size, 7, `sin repetir la cena: ${cenas}`);
+    const ctx = ctxDe({ n: { gustos }, semilla, tupper: LV });
+    const menu = M.montarSemana(ctx);
     assert.equal(menu.tupper, LV);
-    const noAptas = [0, 1, 2, 3, 4].filter(d => M.cenaNoApta(menu, d)).length;
-    assert.ok(noAptas >= 3, `${noAptas}`);
-    assert.ok(menu.avisos.some(a => a.tipo === 'variedad' && new RegExp(`las de ${noAptas} de tus noches fuera`).test(a.texto)));
+    const aptas = [0, 1, 2, 3, 4].filter(d => !M.cenaNoApta(menu, d));
+    // La apta se repite (el pollo, hasta su tope de carne de la semana: C-NUT-FREC-1).
+    assert.ok(aptas.length >= 2, `${aptas.length} noches con la apta`);
+    for (const d of aptas) assert.deepEqual(menu.dias[d].cena.platos.map(x => x.r), deja.slice().reverse());
+    const f = M.resumenSemana(menu, M.preferencias(ctx.nutricion, ctx.objetivo)).frecuencias;
+    assert.ok(f.carne <= M.FRECUENCIA.carne[1], `carne ${f.carne}`);
+    const noAptas = 5 - aptas.length;
+    if (noAptas) assert.ok(menu.avisos.some(a => a.tipo === 'variedad' && (noAptas === 1 ? /la de una de tus noches fuera/ : new RegExp(`las de ${noAptas} de tus noches fuera`)).test(a.texto)));
   }
   // Y en un barrido con muchas restricciones, nunca se cae por el tupper.
   let x = 7; const azar = () => (x = (x * 1103515245 + 12345) % 2147483648) / 2147483648;

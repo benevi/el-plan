@@ -851,12 +851,12 @@ export function montarSemana(ctx) {
         if (cat !== 'carne-roja' && x.grupos.includes('carne-roja') && cu.carneRoja + pendientes(d, c, k => k === 'carne-roja') >= FRECUENCIA.carneRoja[1]) return false;
         return true;
       };
-      let frescas = false;
+      let enTopes = () => true; // ¿la opción respeta los topes de la semana? (las últimas se cogen del grupo entero)
       const opcionesDe = pool => {
         const validas = pool.filter(vale);
         const libres = validas.filter(x => !us.has(x.rec.id));
         const base = libres.length ? libres : validas.length ? validas : pool;
-        frescas = libres.length > 0;
+        const ok = new Set(validas); enTopes = op => op.every(x => ok.has(x));
         if (!principal) return base.filter(x => x.rec.pl === 'unico').map(x => [x]);
         const deCat = x => (cat ? x.cat === cat : true);
         const primeros = base.filter(x => x.rec.pl === 'primero');
@@ -872,11 +872,16 @@ export function montarSemana(ctx) {
         return ops;
       };
       let opciones = opcionesDe(pool);
-      // C-NUT-TUPPER-3: si esa noche no queda ninguna cena apta (gustos, frecuencias, lo del mundo entre semana…) o solo
-      // repitiendo plato (C-NUT-VAR-1), la de siempre; el menú lo dice (aviso de variedad) y la cena no lleva la marca.
-      if (c === 'cena' && tupperDia(d) && (!opciones.length || !frescas)) {
-        const deSiempre = opcionesDe(cand[tipo].filter(mundoVale));
-        if (deSiempre.length && (frescas || !opciones.length)) opciones = deSiempre;
+      // C-NUT-TUPPER-3: esa noche, mejor repetir una cena apta que llevarse una que no lo es (criterio del 21-12-2026).
+      // Solo si no queda ninguna apta dentro de los topes de la semana (gustos, frecuencias, lo del mundo entre
+      // semana…), la de siempre; el menú lo dice (aviso de variedad) y la cena no lleva la marca.
+      if (c === 'cena' && tupperDia(d)) {
+        const aptas = opciones.filter(enTopes);
+        if (aptas.length) opciones = aptas;
+        else {
+          const deSiempre = opcionesDe(cand[tipo].filter(mundoVale));
+          if (deSiempre.length && (!opciones.length || deSiempre.some(enTopes))) opciones = deSiempre;
+        }
       }
       // Lo fijo de esta comida: café con leche en el desayuno sin bebida, fruta de postre en la comida.
       let mejor = null;
