@@ -8,6 +8,7 @@ import { cargaMuscular, rango, hechasConSueltos } from '../../reglas/progresion.
 import { ex, riesgo, hayMaterial, EJERCICIOS, ZONAS, fasesDe, dosisRehab, notaRehab, riesgoDetalle, techoDolor as techoZona, bandasZonas, nivelesDe, riesgoHoy, faseLesion, alternativas, detalleDe } from '../../reglas/catalogo.js';
 import { LUGARES, MUSCULOS, OBJETIVOS } from '../../datos/constantes.js';
 import { semanaISO } from '../../nucleo/modelo.js';
+import { GRANDES, volumenObjetivo } from './volumen.js';
 import { restriccionesSalud } from './salud.js';
 import { acompañado, pideAyudante, esPesada, conNotaAyudante, BARRA_CON_AYUDANTE } from '../../reglas/ayudante.js';
 import { validarSesion, problemasSesion } from './validar.js';
@@ -677,7 +678,7 @@ export function valePrincipal(S, e, ctx, m = e.m[0]) {
 export function elegirPrincipales(S, ctx, op) {
   const huecos = op.huecos, k = op.k || 0, usados = op.usados || {};
   const an = ctx.an || {}, carga = ctx.futuro ? {} : cargaMuscular(S);
-  const excluir = op.excluir || [];
+  const excluir = [...(op.excluir || [])];
   const elegidos = [];
   let gastado = 0;
   const conRiesgo = z => elegidos.filter(e => (e.r || {})[z]).length;
@@ -700,6 +701,7 @@ export function elegirPrincipales(S, ctx, op) {
       && a.niv <= Math.max(ctx.nivel, e.niv) && valePrincipal(S, a, ctx) && Object.keys(ctx.bandas).every(z => !(a.r || {})[z] || conRiesgo(z) < 2)) || null;
   };
   const maximo = op.maximo || 9;
+  const series = Object.fromEntries(GRANDES.map(m => [m, 0]));
   for (let i = 0; i < huecos.length * 2 && elegidos.length < maximo; i++) {
     const m = huecos[i % huecos.length];
     const c = candidatosDe(m);
@@ -710,9 +712,12 @@ export function elegirPrincipales(S, ctx, op) {
     const e0 = c.sort((a, b) => nota(b) - nota(a) || a.id.localeCompare(b.id))[0];
     const e = altSinAyuda(e0) || e0;
     const d = dosis(S, e, elegidos.length, ctx.lugar);
+    // Como mucho op.maxSesion series directas de cada músculo grande en la sesión (C-VOL-1): el siguiente hueco.
+    if (op.maxSesion && e.m.some(mm => GRANDES.includes(mm) && series[mm] + d.series > op.maxSesion)) { excluir.push(e.id); continue; }
     const t = tiempoEj({ ...d, id: e.id });
     if (elegidos.length >= 3 && gastado + t > op.presupuesto) break;
     elegidos.push(e); gastado += t;
+    e.m.forEach(mm => { series[mm] += d.series; });
     if (i >= huecos.length && elegidos.length >= huecos.length) break;
   }
   // Orden: multiarticulares primero, core al final; nunca el primero con riesgo en una zona activa (C-DOSIS-4).
@@ -743,7 +748,7 @@ export function montarDia(S, op) {
   const tCal = minutosCalentamiento(S, ctx), tVue = minutosVuelta(S, ctx);
   const presupuesto = minutos - tCal - tVue - (cardio ? minDe(cardio.reps) : 0) - ejercicios.reduce((t, x) => t + tiempoEj(x), 0);
   const maximo = ctx.energia === 1 ? 3 : ctx.energia === 2 ? 4 : 9; // C-ENERGIA-1
-  const elegidos = elegirPrincipales(S, ctx, { huecos, presupuesto, k, usados, excluir: rehab.map(r => r.id), maximo });
+  const elegidos = elegirPrincipales(S, ctx, { huecos, presupuesto, k, usados, excluir: rehab.map(r => r.id), maximo, maxSesion: volumenObjetivo(S).sesion });
   // Lo que dejo fuera por el análisis (estancado, molesta, no lo quiere): cada uno lo sustituye un elegido del mismo músculo.
   const fuera = Object.values(an).filter(a => motivoFuera(a) && ex(a.id) && !elegidos.some(e => e.id === a.id));
   elegidos.forEach((e, i) => {

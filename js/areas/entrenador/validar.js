@@ -29,7 +29,8 @@
 //     Tras quitar la fuerza, 1 principal que no cargue la zona si quedan 4 min o más (C-TIEMPO-5, decisión A del 24-11-2026).
 
 import { ex, hayMaterial, puntosTipo } from '../../reglas/catalogo.js';
-import { rango, acotarKg, hechasConSueltos, cargaMuscular, semanaDescarga, topeSeries } from '../../reglas/progresion.js';
+import { rango, acotarKg, hechasConSueltos, cargaMuscular, semanaDescarga, seriesDescarga, topeSeries } from '../../reglas/progresion.js';
+import { GRANDES, PEQUEÑOS, volumenObjetivo, volumenSemana, hechasEstaSemana, cabeVolumen, patron } from './volumen.js';
 import {
   contextoDia, riesgoHoy, maxDolorHoy, esCardioValido, reglaCardio, cardioDelDia, opcionesCardio, valePrincipal, elegirPrincipales, permitidoBase,
   rehabValida, candidatosRehab, fasesRehab, ejercicioRehab, faseDeBanda, zonasRehab, dosis, tipoEj, pausaMinima, AISLA_HOMBRO, esEstiramiento, tareaOk,
@@ -37,6 +38,7 @@ import {
   sincronizarDosis, techoDolor, noSabeNadar, CARDIO_ULTIMO, minCardioBloque, cardioEnTareas, conMinimosSalud,
 } from './dia.js';
 import { diaDolorAlto, tablaDolorAlto } from './dolor-alto.js';
+import { MUSCULOS as MUSCULO_TXT } from '../../datos/constantes.js';
 import { acompañado, pideAyudante, esPesada, BARRA_CON_AYUDANTE, conNotaAyudante, tieneNotaAyudante, sinNotasAyudante, piscinaVetada, lugarSinPiscina, MOTIVO_PISCINA } from '../../reglas/ayudante.js';
 
 const copia = x => JSON.parse(JSON.stringify(x));
@@ -442,13 +444,19 @@ export function validarSesion(S, sesion, ctxIn = {}) {
       else { ejs.splice(ejs.indexOf(x), 1); cambios.push(`quito ${nombre(ex(x.id))}: ya hay 2 ejercicios que implican tu ${nombreZona(z)}`); }
     });
   });
+  // 5b. Volumen (C-VOL-1, C-VOL-2, C-DESCARGA-1): máximo por sesión y músculo, techo semanal con lo ya hecho esta
+  // semana y, en semana de descarga, la mitad de series. Antes de rellenar hasta 3 principales, para que el relleno
+  // vaya a otros músculos (auditoría del 25-12-2026: la IA ponía 20 series de pecho en un día y pasaba).
+  const vol = volumenDe(S, ctx, ctxIn);
+  limitarVolumen(S, ejs, ctx, cambios, vol);
+  const ctxVol = { ...ctx, pool: poolConVolumen(S, ctx, ejs, vol) };
   const suaveDelPlan = (ctxIn.tipo || s.tipo) === 'suave' && nPrin() === 0; // día suave del reparto (C-REP-2): sin fuerza
   // La vista previa del plan ya trae sus principales ajustados al volumen semanal (C-VOL-2): no se rellenan aquí.
   let añadidos = null;
   const faltan = s.explicacion.some(esUltimoRecurso) || suaveDelPlan || ctxIn.mia || ctxIn.vistaPrevia ? 0 : Math.min(3, maximo) - nPrin(); // C-MIA-1
   if (faltan > 0) {
     const tipo = tipoParaLugar(ctxIn.tipo || s.tipo, lugar);
-    const nuevos = elegirPrincipales(S, ctx, { huecos: PLANTILLAS[tipo].huecos, presupuesto: Infinity, k: ctxIn.k || 0, excluir: ejs.map(x => x.id), maximo: faltan });
+    const nuevos = elegirPrincipales(S, ctxVol, { huecos: PLANTILLAS[tipo].huecos, presupuesto: Infinity, k: ctxIn.k || 0, excluir: ejs.map(x => x.id), maximo: faltan });
     nuevos.forEach(e => {
       const i = nPrin(), d = dosis(S, e, i, lugar);
       ejs.push({ id: e.id, rol: 'principal', ...d, nota: porQueEjercicio(S, e, { i, d, an: ctx.an, carga: {}, niveles: ctx.niveles, dolorHoy }) });
@@ -525,6 +533,9 @@ export function validarSesion(S, sesion, ctxIn = {}) {
     if (x.kg == null) delete x.kg;
     delete x.zona;
   });
+
+  // 6b. Otra vez el volumen, con la dosis ya puesta (lo que se ha rellenado y la descarga): idempotente.
+  limitarVolumen(S, ejs, ctx, cambios, vol);
 
   // 9a. Barra libre que pide ayudante (C-AYUDA-3): con la dosis ya puesta y antes del calentamiento (su aproximación
   // es la del primer compuesto que queda) y del ajuste de tiempo (la superserie nombra lo que de verdad va).
@@ -642,6 +653,13 @@ export function validarSesion(S, sesion, ctxIn = {}) {
     // Un aviso de último recurso solo (validar otra vez no lo repite).
     s.explicacion = s.explicacion.filter(t => !esUltimoRecurso(t));
     s.explicacion.splice(1, 0, ultimo);
+  } else if (!ctxIn.mia) {
+    // Un aviso de último recurso de otra validación con 3 principales o más (un día del plan al que luego se le ha
+    // añadido uno) ya no es verdad: fuera, y el número de principales es el que hay. Con menos, el aviso sigue siendo
+    // verdad aunque esta vez ya quepa (validar otra vez no lo quita).
+    const n = s.ejercicios.filter(x => x.rol === 'principal').length;
+    s.explicacion = s.explicacion.filter(t => n < 3 || !esUltimoRecurso(t))
+      .map(t => String(t).replace(/(para unos \d+ minutos: )\d+ ejercicios principales/, `$1${n} ejercicios principales`));
   }
   // Si el ajuste de tiempo ha bajado el bloque de cardio (C-SALUD-0, paso 5b), la explicación dice los minutos que quedan.
   const cardioDespues = s.ejercicios.find(x => x.rol === 'cardio');
@@ -656,6 +674,76 @@ export function validarSesion(S, sesion, ctxIn = {}) {
   if (!s.ejercicios.some(x => x.rol === 'principal')) { const fuera = notas.filter(n => /de margen en cada serie/.test(n)); s.explicacion = s.explicacion.filter(t => !fuera.includes(t)); notas = notas.filter(n => !fuera.includes(n)); }
   const valida = problemasSesion(S, s, { ...ctxIn, lugar, minutos, dolorHoy }).length === 0;
   return { sesion: s, cambios, valida, ultimoRecurso: !!ultimo, notasSalud: notas };
+}
+
+// ── Volumen de la sesión (C-VOL-1, C-VOL-2, C-DESCARGA-1) ──
+// Lo que manda en esta sesión: el objetivo de volumen, lo ya hecho esta semana (para el techo semanal; en un día del
+// plan, futuro, el techo lo cuadra el plan entero) y si es semana de descarga. Una de «Mis sesiones» se respeta tal
+// cual (C-MIA-1): sin límites aquí.
+// La descarga de un día del plan por reglas la hace el plan (planReglas, después de cuadrar el volumen): aquí no,
+// para no bajar dos veces; sí en lo de la IA y en la sesión de hoy.
+function volumenDe(S, ctx, ctxIn = {}) {
+  if (ctxIn.mia) return null;
+  const planReglas = ctx.futuro && ctxIn.origen !== 'ia';
+  return { obj: volumenObjetivo(S), semana: ctx.futuro ? null : hechasEstaSemana(S), descarga: !planReglas && semanaDescarga(S).toca };
+}
+// Series con las que cuenta un principal (la dosis aún sin normalizar: como mucho el tope de su nivel).
+const seriesDe = (S, x, ctx) => { const e = ex(x.id), n = Math.round(+x.series); return n >= 1 ? Math.min(n, maxSeries(e, ctx.lugar, 'principal', ctx.nivel)) : dosis(S, e, 0, ctx.lugar).series; };
+// Series en semana de descarga: la mitad del tope de su nivel, con 2 en los compuestos (C-DESCARGA-1).
+const topeDescarga = (e, ctx) => seriesDescarga(e, topeSeries(ctx.nivel));
+const NOTA_DESCARGA = 'Semana de descarga: deja 4 repeticiones de margen.';
+// Recorta lo que pasa del volumen y lo dice (C-IA-3). Idempotente: validar otra vez no cambia nada.
+function limitarVolumen(S, ejs, ctx, cambios, v) {
+  if (!v) return;
+  const { obj, semana, descarga } = v;
+  const prin = () => ejs.filter(x => x.rol === 'principal' && ex(x.id));
+  // 1. Descarga: mismos ejercicios, la mitad de series y 4 de margen.
+  if (descarga) {
+    const bajan = [];
+    prin().forEach(x => {
+      const e = ex(x.id), tope = topeDescarga(e, ctx);
+      if (seriesDe(S, x, ctx) > tope) { x.series = tope; bajan.push(`${nombre(e)} a ${tope}`); }
+      if (!/4 repeticiones de margen/.test(String(x.nota || ''))) x.nota = `${NOTA_DESCARGA} ${x.nota || ''}`.trim().slice(0, 300);
+    });
+    if (bajan.length) cambios.push(`semana de descarga, la mitad de series: ${lista(bajan)} series`);
+  }
+  const quitar = x => { ejs.splice(ejs.indexOf(x), 1); };
+  // 2. Como mucho N series directas de cada músculo grande por sesión (6, 8 o 10 según el nivel): se quedan los primeros.
+  GRANDES.forEach(m => {
+    let llevo = 0;
+    const partes = [];
+    prin().filter(x => ex(x.id).m.includes(m)).forEach(x => {
+      const n = seriesDe(S, x, ctx), queda = obj.sesion - llevo;
+      if (n <= queda) { llevo += n; return; }
+      if (queda >= 2) { x.series = queda; llevo += queda; partes.push(`${nombre(ex(x.id))} a ${queda} series`); } else { quitar(x); partes.push(`quito ${nombre(ex(x.id))}`); }
+    });
+    if (partes.length) cambios.push(`como mucho ${obj.sesion} series de ${minus(MUSCULO_TXT[m] || m)} en una sesión: ${lista(partes)}`);
+  });
+  // 3. Techo semanal con lo ya hecho esta semana (C-VOL-2: nunca se supera). Se quita de lo último y más directo.
+  if (!semana) return;
+  [...GRANDES, ...PEQUEÑOS].forEach(m => {
+    if (!obj.musculos[m]) return;
+    const techo = obj.musculos[m].techo;
+    const vol = () => volumenSemana([...semana, { ejercicios: prin().map(x => ({ ...x, series: seriesDe(S, x, ctx) })) }])[m] || 0;
+    const partes = {};
+    for (let g = 0; g < 60 && vol() > techo + 1e-9; g++) {
+      const con = prin().filter(x => ex(x.id).m.includes(m) || (ex(x.id).s || []).includes(m)).reverse()
+        .sort((a, b) => ex(b.id).m.includes(m) - ex(a.id).m.includes(m));
+      const x = con.find(y => seriesDe(S, y, ctx) > 2) || con[0];
+      if (!x) break;
+      const n = nombre(ex(x.id));
+      if (seriesDe(S, x, ctx) > 2) { x.series = seriesDe(S, x, ctx) - 1; partes[n] = `${n} a ${x.series} series`; } else { quitar(x); partes[n] = `quito ${n}`; }
+    }
+    if (Object.keys(partes).length) cambios.push(`con lo que ya llevas esta semana, ${minus(MUSCULO_TXT[m] || m)} pasaría de ${techo} series: ${lista(Object.values(partes))}`);
+  });
+}
+// Los principales que aún caben en el volumen de hoy (para rellenar hasta 3 sin pasar de nada): con la dosis que les
+// daría la app y, en descarga, la mitad.
+function poolConVolumen(S, ctx, ejs, v) {
+  if (!v) return ctx.pool;
+  const { obj, semana, descarga } = v;
+  const prin = ejs.filter(x => x.rol === 'principal' && ex(x.id)).map(x => ({ ...x, series: seriesDe(S, x, ctx) }));
+  return ctx.pool.filter(e => cabeVolumen(obj, prin, e, descarga ? topeDescarga(e, ctx) : dosis(S, e, prin.length, ctx.lugar).series, semana));
 }
 
 // C-AYUDA-3 · Alternativa segura de una barra libre que pide ayudante: la primera de su lista que vale hoy como
@@ -795,6 +883,49 @@ function unPrincipal(S, s, ctx, limite, { tipo, k = 0, usados = {}, originales =
   return null;
 }
 
+// Paso 6a de ajustarTiempo: con 3 principales, una pareja de antagonistas en superserie de 2 series (90-120 s entre
+// parejas, nunca menos que C-PAUSA-1 de los dos, S18) y el tercero a 2 series con su descanso mínimo. Se prueban primero
+// las parejas cuyo tercero es del otro tren (pierna con torso). Si no cabe ninguna, todo queda como estaba.
+const INFERIOR_M = ['cuadriceps', 'gluteo', 'isquios', 'gemelo'];
+function superserieConTercero(s, ctx, limite, cambios, originales = []) {
+  const prin = s.ejercicios.filter(x => x.rol === 'principal');
+  if (prin.length !== 3) return false;
+  const tren = x => (INFERIOR_M.includes(ex(x.id).m[0]) ? 'inf' : 'sup');
+  const pausa = x => pausaPrincipal(x, ctx);
+  const opciones = [];
+  prin.forEach((a, i) => prin.slice(i + 1).forEach(b => {
+    if (!antagonistas(ex(a.id), ex(b.id))) return;
+    const c = prin.find(x => x !== a && x !== b);
+    opciones.push({ par: [a, b], c, otro: tren(c) !== tren(a) });
+  }));
+  opciones.sort((x, y) => y.otro - x.otro);
+  const antes = s.ejercicios.map(x => ({ ...x }));
+  for (const { par, c } of opciones) {
+    // El primero de la pareja, el que no tiene riesgo en una zona activa (C-DOSIS-4).
+    const [p0, p1] = riesgoHoy(ex(par[0].id), ctx.niveles, ctx.bandas) !== 'ok' && riesgoHoy(ex(par[1].id), ctx.niveles, ctx.bandas) === 'ok' ? [par[1], par[0]] : par;
+    const resto = s.ejercicios.filter(x => x.rol !== 'principal');
+    const i = s.ejercicios.findIndex(x => x.rol === 'principal');
+    const a = { ...p0, series: 2, superserie: true, descanso: 0 }, b = { ...p1, series: 2 }, t = { ...c, series: 2 };
+    delete b.superserie; delete t.superserie;
+    b.descanso = Math.min(120, Math.max(90, pausa(p0), pausa(p1)));
+    t.descanso = pausa(t);
+    a.nota = `En superserie con ${nombre(ex(b.id))}: una serie de cada uno seguidas y descansa ${b.descanso} s. ${p0.nota || ''}`.slice(0, 300);
+    s.ejercicios = [...resto.slice(0, i), a, b, t, ...resto.slice(i)];
+    if (tiempoSesionExacto(s) <= limite) {
+      // Con el sitio que queda, vuelven series (hasta las que traían): primero el tercero, luego la pareja.
+      const orig = x => Math.max(2, Math.round(+((originales.find(y => y.id === x.id) || {}).series)) || 2);
+      const sube = (xs, tope) => { xs.forEach(x => x.series++); if (tiempoSesionExacto(s) <= limite && xs.every(x => x.series <= tope(x))) return true; xs.forEach(x => x.series--); return false; };
+      while (sube([t], orig));
+      while (sube([a, b], x => Math.min(orig(a), orig(b), x === a ? orig(a) : orig(b))));
+      const n = x => (x.series === 2 ? '2 series' : `${x.series} series`);
+      cambios.push(`con ${ctx.minutos} minutos, ${nombre(ex(a.id))} y ${nombre(ex(b.id))} van en superserie (${a.series} series: una de cada uno seguidas) y ${nombre(ex(t.id))} a ${n(t)}`);
+      return true;
+    }
+    s.ejercicios = antes.map(x => ({ ...x }));
+  }
+  return false;
+}
+
 // Orden para cuadrar el tiempo (C-TIEMPO-2). Devuelve el texto del último recurso si se ha usado.
 function ajustarTiempo(S, s, ctx, cambios, op = {}) {
   const limite = topeMinutos(ctx.minutos);
@@ -859,11 +990,20 @@ function ajustarTiempo(S, s, ctx, cambios, op = {}) {
     }
   }
   if (T() <= limite) { reponer(); return null; }
+  // 6a. Antes del último recurso, con 3 principales: 2 antagonistas en superserie (C-TIEMPO-3: con 30 minutos el
+  // principal va en superseries de antagonistas) y el tercero, del otro tren si lo hay, a 2 series. Así un cuerpo
+  // completo de 30 minutos no se queda sin pierna (auditoría del 25-12-2026: el paso 6 dejaba siempre pecho y espalda).
+  if (superserieConTercero(s, ctx, limite, cambios, originales)) { reponer(); return null; }
   // 6. Último recurso: 2 principales en superserie de 2 series (decisión 8, C-TIEMPO-3).
   // La pareja, de antagonistas si la hay: empuje-tirón o rodilla-cadera (C-TIEMPO-3, revisión del PR #48).
   const todos = prin();
   const pares = todos.flatMap((a, i) => todos.slice(i + 1).map(b => [a, b]));
-  const par = pares.find(([a, b]) => antagonistas(ex(a.id), ex(b.id))) || todos.slice(0, 2);
+  // En días alternos del plan (k impar), la pareja de pierna (rodilla-cadera) va antes que la de torso: así una semana
+  // de 30 minutos con mucho cardio no se queda entera sin pierna (auditoría del 25-12-2026).
+  const pierna = ([a, b]) => ['rodilla', 'cadera'].includes(patron(ex(a.id))) && ['rodilla', 'cadera'].includes(patron(ex(b.id)));
+  const antag = pares.filter(([a, b]) => antagonistas(ex(a.id), ex(b.id)));
+  if ((ctx.k || 0) % 2 === 1) antag.sort((x, y) => pierna(y) - pierna(x));
+  const par = antag[0] || todos.slice(0, 2);
   todos.filter(x => !par.includes(x)).forEach(x => s.ejercicios.splice(s.ejercicios.indexOf(x), 1));
   // El primero, el que no tiene riesgo en una zona activa (C-DOSIS-4).
   const [p0, p1] = prin();

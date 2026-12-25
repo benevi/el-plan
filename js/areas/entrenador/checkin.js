@@ -16,7 +16,8 @@ import { diaDolorAlto } from './dolor-alto.js';
 import { validarSesion, esUltimoRecurso, topeMinutos, LUGAR_TXT } from './validar.js';
 import { avisosConsulta, T8 } from './alarma.js';
 import { restriccionesSalud } from './salud.js';
-import { planDeLaSemana, diaElegido } from './plan.js';
+import { planDeLaSemana, diaElegido, estadoDias } from './plan.js';
+import { volumenObjetivo, hechasEstaSemana, cabeVolumen } from './volumen.js';
 import { miaDe, miaComoDia } from './mias.js';
 import { piscinaVetada, lugarSinPiscina, miaVetada } from '../../reglas/ayudante.js';
 import { esLibre } from '../../modo.js';
@@ -162,6 +163,13 @@ export function ajustarAlCheckin(S, dia, ci) {
   });
   if (cargados.size) cambios.push(`${lista([...cargados].map(m => MUSCULOS[m]))} aún se recupera${cargados.size > 1 ? 'n' : ''}: como mucho 2 series con 3 de margen y sin subir peso.`);
 
+  // Volumen de la semana para lo que el check-in añade (C-VOL-1, C-VOL-2): lo hecho esta semana y los días del plan que
+  // aún quedan, sin el de hoy. Una de «Mis sesiones» no se rellena ni sube (C-MIA-1).
+  const descarga = semanaDescarga(S).toca;
+  const vol = mia ? null : {
+    obj: volumenObjetivo(S),
+    semana: [...hechasEstaSemana(S), ...estadoDias(S).filter(d => d.estado === 'pendiente' && (!dia || d.diaSemana !== dia.diaSemana))],
+  };
   // Energía (C-ENERGIA-1): el cardio se queda en su mínimo de D3 a esfuerzo 3, nunca por debajo (C-CARDIO-3).
   if (energia <= 2) {
     const antes = ej.filter(x => x.rol === 'principal').length;
@@ -172,18 +180,28 @@ export function ajustarAlCheckin(S, dia, ci) {
     const c = ej.find(x => x.rol === 'cardio');
     if (c) c.nota = `${c.reps} suaves (esfuerzo 3 de 10): hoy tienes poca energía (${energia}/5). Ritmo en el que puedas hablar, sin intervalos.`;
     cambios.push(`Energía ${energia === 1 ? 'muy baja' : 'baja'}: una serie menos${antes > tope ? `, ${antes - tope} ejercicio${antes - tope > 1 ? 's' : ''} menos` : ''}, cardio suave y sin subir peso.`);
-  } else if (energia === 5) {
+  } else if (energia === 5 && !descarga) {
+    // Sin pasar el máximo por sesión ni el techo semanal (C-ENERGIA-1, C-VOL-1); en descarga, no (C-DESCARGA-1).
     const p = ej.find(x => x.rol === 'principal' && ex(x.id).t === 'reps');
-    if (p && p.series < topeSeries(S.perfil.nivel)) { p.series++; cambios.push(`Energía a tope: una serie más de ${ex(p.id).n.toLowerCase()}.`); } // D-B (S14)
+    if (p && p.series < topeSeries(S.perfil.nivel) && (!vol || cabeVolumen(vol.obj, ej, ex(p.id), 1, vol.semana))) { p.series++; cambios.push(`Energía a tope: una serie más de ${ex(p.id).n.toLowerCase()}.`); } // D-B (S14)
   }
 
   // Tiempo disponible: si sobra mucho, más principales (si falta, lo cuadra el validador con C-TIEMPO-2).
   let t = tiempoSesion({ ...base, ejercicios: ej });
-  if (!mia && t < minutos - 15 && energia > 2 && tipoHoy !== 'suave') {
+  // En semana de descarga no: mismos ejercicios y la mitad de series (C-DESCARGA-1).
+  if (!mia && !descarga && t < minutos - 15 && energia > 2 && tipoHoy !== 'suave') {
     const extra = montarDia(S, { lugar: ci.lugar, minutos: minutos + 30, tipo: tipoHoy, dolorHoy, energia, k: diaSemana() + 1 }).ejercicios
       .filter(x => x.rol === 'principal' && !ej.some(y => y.id === x.id) && !cargados.has(ex(x.id).m[0]));
     const añadidos = [];
-    while (extra.length && t < minutos - 10) { const x = extra.shift(); const pos = ej.map(y => y.rol).lastIndexOf('principal') + 1; ej.splice(pos, 0, x); añadidos.push(ex(x.id).n.toLowerCase()); t = tiempoSesion({ ...base, ejercicios: ej }); }
+    while (extra.length && t < minutos - 10) {
+      const x = extra.shift();
+      // En descarga, con la mitad de series (C-DESCARGA-1); y solo si cabe en el máximo por sesión y en el techo
+      // semanal contando lo hecho y lo que queda del plan (C-VOL-1, C-VOL-2; auditoría del 25-12-2026: el glúteo
+      // llegaba a 24 con techo 18).
+      if (descarga) { x.series = seriesDescarga(ex(x.id), x.series); x.nota = ['Semana de descarga: deja 4 repeticiones de margen.', x.nota].filter(Boolean).join(' '); }
+      if (vol && !cabeVolumen(vol.obj, ej, ex(x.id), x.series, vol.semana)) continue;
+      const pos = ej.map(y => y.rol).lastIndexOf('principal') + 1; ej.splice(pos, 0, x); añadidos.push(ex(x.id).n.toLowerCase()); t = tiempoSesion({ ...base, ejercicios: ej });
+    }
     if (añadidos.length) cambios.push(`Tienes ${minutos} minutos: añado ${lista(añadidos)}.`);
   }
 

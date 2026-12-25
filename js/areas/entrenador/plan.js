@@ -5,67 +5,19 @@ import { estado, cambiar, hoyISO } from '../../nucleo/estado.js';
 import { es } from '../../nucleo/ui.js';
 import { semanaISO, diaSemana } from '../../nucleo/modelo.js';
 import { tendencias } from '../../reglas/contexto.js';
-import { sesionesHechas, semanaDescarga, seriesDescarga, lesionNueva, topeSeries } from '../../reglas/progresion.js';
+import { sesionesHechas, semanaDescarga, seriesDescarga, topeSeries } from '../../reglas/progresion.js';
 import { ex, ZONAS, disponibles, nivelesZona, riesgo } from '../../reglas/catalogo.js';
 import { MUSCULOS, OBJETIVOS, DIAS, LUGARES } from '../../datos/constantes.js';
-import { validarSesion, topeMinutos } from './validar.js';
+import { validarSesion, topeMinutos, esUltimoRecurso } from './validar.js';
+import { GRANDES, PEQUEÑOS, volumenObjetivo, volumenSemana, directas, patron, empujeTiron, MUSCULOS_PATRON, PATRONES } from './volumen.js';
 import { lugaresPosibles, piscinaVetada, lugarSinPiscina, conPareja, paraDia } from '../../reglas/ayudante.js';
-import { montarDia, objetivosDe, tiene, lista, minus, minusNombre, sincronizarDosis, contextoDia, valePrincipal, dosis, porQueEjercicio, tiempoEj, tiempoSesionExacto, riesgoHoy } from './dia.js';
+import { PLANTILLAS, montarDia, objetivosDe, tiene, lista, minus, minusNombre, sincronizarDosis, contextoDia, valePrincipal, dosis, porQueEjercicio, tiempoEj, tiempoSesionExacto, riesgoHoy } from './dia.js';
 
-const GRANDES = ['pecho', 'espalda', 'cuadriceps', 'gluteo', 'isquios', 'hombro'];
-const PEQUEÑOS = ['biceps', 'triceps', 'gemelo', 'core'];
 // Zonas en las que la piscina descarga (cardio sin impacto).
 const ZONAS_CARGA = ['cadera_lateral', 'rodilla', 'lumbar', 'tobillo_pie'];
 
-// ── C-VOL-1 · Series semanales por músculo grande, por nivel ──
-// banda, techo y máximo por sesión y músculo (series directas).
-const VOLUMEN = { 1: { banda: [6, 10], techo: 12, sesion: 6 }, 2: { banda: [10, 14], techo: 16, sesion: 8 }, 3: { banda: [12, 18], techo: 20, sesion: 10 } };
-// C-VOL-4 · Mapa zona → músculos (lumbar, dorsal y cervical: se cambia el tipo de ejercicio, no el volumen).
-const MUSCULOS_ZONA = { cadera_lateral: ['gluteo'], rodilla: ['cuadriceps'], tobillo_pie: ['gemelo'], hombro: ['hombro', 'pecho'], codo: ['biceps', 'triceps'], 'muñeca': ['biceps', 'triceps'] };
-
-// Volumen objetivo de la semana: { m: { min, techo } } para cada músculo con límites.
-export function volumenObjetivo(S) {
-  const nivel = Math.min(3, Math.max(1, +S.perfil.nivel || 1));
-  const v = VOLUMEN[nivel], [lo, hi] = v.banda;
-  const prin = objetivosDe(S)[0];
-  // Dentro de la banda: músculo, mitad alta; fuerza y perder grasa, mitad; salud, resistencia y nadar mejor, mitad baja.
-  const min = prin === 'musculo' ? Math.round(lo + (hi - lo) * 0.75) : prin === 'fuerza' || prin === 'perder' ? Math.round((lo + hi) / 2) : lo;
-  const techo = nivel === 2 && prin === 'musculo' ? 18 : v.techo;
-  const out = {};
-  GRANDES.forEach(m => { out[m] = { min, techo }; });
-  // C-VOL-3 · Bíceps, tríceps y gemelo: directas 0-6 (principiante) y 4-10 (resto). Core: 4-10.
-  ['biceps', 'triceps', 'gemelo'].forEach(m => { out[m] = { min: 0, techo: nivel === 1 ? 6 : 10 }; });
-  out.core = { min: 0, techo: 10 };
-  // C-VOL-4 y C-DOLOR-1 · Banda de cada zona con el dolor de ficha, como mucho B2 (C-DOLOR-0); en lesión
-  // nueva, dolor 2-3 cuenta como B2 (C-LES-2).
-  (S.perfil.lesiones || []).filter(l => l.activa).forEach(l => {
-    const d = +l.dolor || 0, nueva = lesionNueva(S, l.zona);
-    const banda = d >= 4 || (nueva && d >= 2) ? 2 : d >= 1 ? 1 : 0;
-    (MUSCULOS_ZONA[l.zona] || []).forEach(m => {
-      if (banda === 1) out[m].techo = Math.min(out[m].techo, nivel === 1 ? 8 : VOLUMEN[nivel - 1].techo);
-      if (banda === 2) { // −50 % de la banda
-        const [bl, bh] = GRANDES.includes(m) ? v.banda : [0, out[m].techo];
-        out[m].techo = Math.min(out[m].techo, Math.floor(bh / 2)); out[m].min = Math.floor(bl / 2);
-      }
-      out[m].min = Math.min(out[m].min, out[m].techo);
-    });
-  });
-  return { nivel, banda: v.banda, sesion: v.sesion, musculos: out };
-}
-
-// Series de la semana por músculo: directas (músculo en `m`) × 1 e indirectas (en `s`) × 0,5. Solo ejercicios
-// principales: no cuentan rehabilitación, cardio ni calentamiento.
-export function volumenSemana(dias) {
-  const vol = {};
-  dias.forEach(d => (d.ejercicios || []).filter(x => x.rol === 'principal').forEach(x => {
-    const e = ex(x.id); if (!e) return;
-    e.m.forEach(m => { vol[m] = (vol[m] || 0) + x.series; });
-    (e.s || []).forEach(m => { vol[m] = (vol[m] || 0) + x.series / 2; });
-  }));
-  return vol;
-}
-// Series directas de un músculo en un día.
-const directas = (d, m) => (d.ejercicios || []).filter(x => x.rol === 'principal' && ex(x.id) && ex(x.id).m.includes(m)).reduce((t, x) => t + x.series, 0);
+// El volumen (C-VOL-1 a C-VOL-4) se mide en volumen.js, igual para las reglas, la IA y el check-in.
+export { volumenObjetivo, volumenSemana };
 // Días seguidos en el calendario, también domingo → lunes (el plan se repite cada semana).
 const seguido = (a, b) => b === (a % 7) + 1;
 // Días del plan que caen justo antes o justo después (en el calendario) de d.
@@ -268,8 +220,18 @@ function recortarDia(d, m, tope) {
 export const topeRelleno = nivel => topeSeries(nivel);
 // Otro principal del músculo m en un día de seco (D-B): de su nivel, sin riesgo en una zona activa, que quepa
 // en los minutos del día y sin pasar el máximo por sesión, el techo semanal ni crear un choque de C-REP-1.
+// Un día partido (torso, pierna, empuje, tirón) solo recibe músculos de su plantilla: nada de una extensión de
+// cuádriceps en «Torso» ni de un press de banca en «Pierna y glúteo» (el nombre del día tiene que ser verdad).
+const PARTIDOS = ['torso', 'pierna', 'empuje', 'tiron'];
+export const cabeEnTipo = (tipo, m) => !PARTIDOS.includes(tipo) || PLANTILLAS[tipo].huecos.includes(m);
+// ¿x es el único principal de su patrón (empuje, tirón, rodilla, cadera) en el día? Entonces no se quita para cuadrar
+// volumen: un cuerpo completo se quedaría sin tirón o sin pierna (C-REP-4).
+const unicoDeSuPatron = (d, x) => {
+  const p = ex(x.id) && patron(ex(x.id));
+  return !!p && d.ejercicios.filter(y => y.rol === 'principal' && ex(y.id) && patron(ex(y.id)) === p).length <= 1;
+};
 function añadirEjercicio(S, out, d, m, obj, vol) {
-  if (d.lugar === 'piscina' || d.tipo === 'suave') return false;
+  if (d.lugar === 'piscina' || d.tipo === 'suave' || !cabeEnTipo(d.tipo, m)) return false;
   const ctx = contextoDia(S, { lugar: d.lugar, minutos: d.minutos, futuro: true });
   const enSemana = new Set(out.flatMap(o => o.ejercicios.map(x => x.id)));
   const cand = ctx.pool.filter(e => valePrincipal(S, e, ctx, m) && e.niv <= ctx.nivel && !d.ejercicios.some(x => x.id === e.id) && riesgoHoy(e, ctx.niveles, ctx.bandas) === 'ok')
@@ -283,7 +245,10 @@ function añadirEjercicio(S, out, d, m, obj, vol) {
     if ([...e.m, ...(e.s || [])].some(mm => obj.musculos[mm] && (vol[mm] || 0) + series * (e.m.includes(mm) ? 1 : 0.5) > obj.musculos[mm].techo)) continue;
     if (e.m.some(mm => GRANDES.includes(mm) && directas(d, mm) + series >= 4 && vecinos(out, d).some(o => directas(o, mm) >= 4))) continue;
     const x = { id: e.id, rol: 'principal', ...dz, series };
-    if (tiempoSesionExacto(d) + tiempoEj(x) > topeMinutos(+d.minutos || 60)) return false;
+    // Si no cabe en los minutos del día, con menos series (mínimo 2); si ni así, el siguiente (un aislamiento, más corto).
+    const tope = topeMinutos(+d.minutos || 60);
+    while (tiempoSesionExacto(d) + tiempoEj(x) > tope && x.series > 2) x.series--;
+    if (tiempoSesionExacto(d) + tiempoEj(x) > tope) continue;
     x.nota = porQueEjercicio(S, e, { i: iPrin, d: x, an: {}, carga: {}, niveles: ctx.niveles, dolorHoy: {} });
     const pos = d.ejercicios.map(y => y.rol).lastIndexOf('principal') + 1;
     d.ejercicios.splice(pos, 0, x);
@@ -291,64 +256,215 @@ function añadirEjercicio(S, out, d, m, obj, vol) {
   }
   return false;
 }
-// C-VOL-1 y C-VOL-2 · Rellena hasta el mínimo y recorta hasta el techo; nunca añade series a un ejercicio con
-// r en una zona activa, ni pasa el máximo por sesión, ni crea un choque de C-REP-1.
+// C-VOL-1 y C-VOL-2 · Recorta hasta el techo, rellena hasta el mínimo y vuelve a comprobar el techo; nunca añade
+// series a un ejercicio con r en una zona activa, ni pasa el máximo por sesión, ni crea un choque de C-REP-1.
 // previos: días ya entrenados (o la sesión de hoy ya abierta) de esta semana; cuentan para el volumen y C-REP-1,
 // pero no se tocan.
-function ajustarVolumen(S, out, obj, { rellenar = true, previos = [] } = {}) {
+// El relleno va primero al músculo más lejos de su banda (auditoría del 25-12-2026: el glúteo, que suma como directo en
+// sentadillas, prensa y peso muerto, llegaba a su techo y dejaba el cuádriceps en 8 con banda 10-14). Si lo que
+// falta solo cabe quitando de un músculo que ya pasa de su mínimo (un puente de glúteo para que entre más prensa),
+// se cede ese sitio; el músculo que cede nunca baja de su mínimo.
+export function ajustarVolumen(S, out, obj, { rellenar = true, previos = [] } = {}) {
   const niveles = nivelesZona(S.perfil);
   const tocaZona = e => Object.keys(e.r || {}).some(z => niveles[z]);
   const semana = [...previos, ...out];
   const volT = () => volumenSemana(semana);
   let vol = volT();
-  if (rellenar) {
-    GRANDES.forEach(m => {
-      for (let guarda = 0; guarda < 40 && (vol[m] || 0) < obj.musculos[m].min; guarda++) {
-        const cand = [];
-        out.forEach(d => d.ejercicios.filter(x => x.rol === 'principal' && ex(x.id) && ex(x.id).m[0] === m).forEach(x => {
-          const e = ex(x.id);
-          if (tocaZona(e) || x.series >= topeRelleno(obj.nivel)) return;
-          if (e.m.some(mm => directas(d, mm) + 1 > obj.sesion)) return;
-          if ([...e.m, ...(e.s || [])].some(mm => obj.musculos[mm] && (vol[mm] || 0) + (e.m.includes(mm) ? 1 : 0.5) > obj.musculos[mm].techo)) return;
-          if (e.m.some(mm => GRANDES.includes(mm) && directas(d, mm) + 1 >= 4 && vecinos(semana, d).some(o => directas(o, mm) >= 4))) return;
-          cand.push(x);
-        }));
-        const x = cand.sort((a, b) => a.series - b.series)[0];
-        if (x) { x.series++; vol = volT(); continue; }
-        // Todos en su tope de series: otro ejercicio del mismo músculo en el día que menos lleva (D-B).
-        const dias0 = out.slice().sort((a, b) => directas(a, m) - directas(b, m) || a.diaSemana - b.diaSemana);
-        if (!dias0.some(d => añadirEjercicio(S, semana, d, m, obj, vol))) break;
-        vol = volT();
-      }
-    });
-  }
-  // Techo: quitar series de lo que más aporta, empezando por los últimos días.
-  [...GRANDES, ...PEQUEÑOS].forEach(m => {
+  const aporta = (e, mm) => (e.m.includes(mm) ? 1 : (e.s || []).includes(mm) ? 0.5 : 0);
+  const musculosDe = e => [...e.m, ...(e.s || [])];
+  // Al quitar una serie (o el ejercicio entero) de e, ¿algún otro músculo con banda bajaría de su mínimo?
+  const deja = (e, n, salvo) => musculosDe(e).filter(mm => mm !== salvo && obj.musculos[mm] && obj.musculos[mm].min > 0 && (vol[mm] || 0) - n * aporta(e, mm) < obj.musculos[mm].min).length;
+  // Lo que le falta a un músculo para su mínimo si e pierde n series (para elegir qué recortar sin dejar corto a otro).
+  const falta = (mm, menos = 0) => Math.max(0, obj.musculos[mm].min - ((vol[mm] || 0) - menos));
+  const coste = (e, n, salvo) => musculosDe(e).filter(mm => mm !== salvo && obj.musculos[mm] && obj.musculos[mm].min > 0)
+    .reduce((t, mm) => t + falta(mm, n * aporta(e, mm)) - falta(mm), 0);
+  const techo = () => [...GRANDES, ...PEQUEÑOS].forEach(m => {
     if (!obj.musculos[m]) return;
     for (let guarda = 0; guarda < 60 && (vol[m] || 0) > obj.musculos[m].techo; guarda++) {
-      const cand = [];
+      // Opciones: una serie menos o, en un día que sigue con más de 3 principales, fuera el ejercicio. Gana la que menos
+      // deja corto a otro músculo por cada serie que quita a este (antes, la prensa perdía series por el glúteo y el
+      // cuádriceps se quedaba en 8 mientras los puentes de glúteo seguían); a igualdad, una serie menos de lo que más
+      // aporta y solo a este músculo.
+      const ops = [];
       out.slice().reverse().forEach(d => d.ejercicios.forEach(x => {
         const e = x.rol === 'principal' && ex(x.id);
-        if (e && (e.m.includes(m) || (e.s || []).includes(m)) && x.series > minSeries(e)) cand.push({ x, peso: e.m.includes(m) ? 1 : 0.5, otros: e.m.length });
+        if (!e || !aporta(e, m)) return;
+        const base = { d, x, peso: aporta(e, m), otros: e.m.filter(mm => mm !== m).length };
+        if (x.series > minSeries(e)) ops.push({ ...base, quita: false, valor: coste(e, 1, m) / base.peso });
+        if (nPrin(d) > 3 && !unicoDeSuPatron(d, x)) ops.push({ ...base, quita: true, valor: coste(e, x.series, m) / (base.peso * x.series) });
       }));
-      // Primero lo que más aporta y solo a este músculo (así no se quita volumen a otro que va justo).
-      const c = cand.sort((a, b) => b.peso - a.peso || a.otros - b.otros || b.x.series - a.x.series)[0];
-      if (c) { c.x.series--; vol = volT(); continue; }
-      // Sin series que quitar: fuera el ejercicio que más aporta a este músculo y menos a los demás
-      // (C-VOL-2: el techo no se supera nunca).
+      const o = ops.sort((a, b) => a.valor - b.valor || a.quita - b.quita || b.peso - a.peso || a.otros - b.otros || b.x.series - a.x.series)[0];
+      if (o) {
+        if (o.quita) o.d.ejercicios.splice(o.d.ejercicios.indexOf(o.x), 1); else o.x.series--;
+        vol = volT(); continue;
+      }
+      // Sin series que quitar ni días con más de 3 principales: fuera el ejercicio que más aporta a este músculo y menos
+      // a los demás (C-VOL-2: el techo no se supera nunca).
       const quitar = [];
       out.slice().reverse().forEach(d => d.ejercicios.forEach(x => {
         const e = x.rol === 'principal' && ex(x.id);
-        if (e && (e.m.includes(m) || (e.s || []).includes(m))) quitar.push({ d, x, peso: e.m.includes(m) ? 1 : 0.5, otros: e.m.filter(mm => mm !== m).length });
+        if (e && aporta(e, m)) quitar.push({ d, x, peso: aporta(e, m), otros: e.m.filter(mm => mm !== m).length });
       }));
-      // Primero de los días que siguen con 3 principales o más después de quitarlo (C-TIEMPO-2: mínimo 3).
-      const q = quitar.sort((a, b) => (nPrin(a.d) > 3 ? 0 : 1) - (nPrin(b.d) > 3 ? 0 : 1) || a.otros - b.otros || b.peso - a.peso || b.x.series - a.x.series)[0];
+      const q = quitar.sort((a, b) => a.otros - b.otros || b.peso - a.peso || b.x.series - a.x.series)[0];
       if (!q) break;
       q.d.ejercicios.splice(q.d.ejercicios.indexOf(q.x), 1); vol = volT();
-
     }
   });
+  techo();
+  if (rellenar) {
+    // Una serie más a un principal del músculo m; null si no cabe. bloqueo: músculos cuyo techo lo impide.
+    const subir = (m, { soloTecho = false } = {}) => {
+      const cand = [];
+      out.forEach(d => d.ejercicios.filter(x => x.rol === 'principal' && ex(x.id) && ex(x.id).m[0] === m).forEach(x => {
+        const e = ex(x.id);
+        if (tocaZona(e) || x.series >= topeRelleno(obj.nivel)) return;
+        if (e.m.some(mm => GRANDES.includes(mm) && directas(d, mm) + 1 > obj.sesion)) return;
+        if (e.m.some(mm => GRANDES.includes(mm) && directas(d, mm) + 1 >= 4 && vecinos(semana, d).some(o => directas(o, mm) >= 4))) return;
+        // Que quepa en los minutos del día (antes se subía sin mirarlo y el repaso por tiempo quitaba series a otro).
+        x.series++; const largo = tiempoSesionExacto(d) > topeMinutos(+d.minutos || 60) + 0.01; x.series--;
+        if (largo) return;
+        const bloqueo = musculosDe(e).filter(mm => obj.musculos[mm] && (vol[mm] || 0) + aporta(e, mm) > obj.musculos[mm].techo);
+        if (soloTecho ? bloqueo.length : !bloqueo.length) cand.push({ x, e, bloqueo });
+      }));
+      return cand.sort((a, b) => a.x.series - b.x.series || a.bloqueo.length - b.bloqueo.length)[0] || null;
+    };
+    // Cede sitio en los músculos de `bloqueo` (que ya pasan de su mínimo) quitando una serie, o el ejercicio, de algo que
+    // no trabaja m. Devuelve una función para deshacerlo, o null si no se puede sin dejar a nadie bajo su mínimo.
+    const ceder = (m, c) => {
+      const copia = out.map(d => d.ejercicios.map(x => ({ ...x })));
+      const deshacer = () => { out.forEach((d, i) => { d.ejercicios = copia[i]; }); semana.splice(previos.length, out.length, ...out); vol = volT(); };
+      for (const mm of c.bloqueo) {
+        for (let g = 0; g < 8 && (vol[mm] || 0) + aporta(c.e, mm) > obj.musculos[mm].techo; g++) {
+          const opciones = [];
+          out.forEach(d => d.ejercicios.forEach(y => {
+            const ey = y !== c.x && y.rol === 'principal' && ex(y.id);
+            if (!ey || !ey.m.includes(mm) || aporta(ey, m)) return;
+            if (y.series > minSeries(ey) && !deja(ey, 1)) opciones.push({ d, y, quita: false, otros: ey.m.length });
+            else if (nPrin(d) > 3 && !deja(ey, y.series) && !unicoDeSuPatron(d, y)) opciones.push({ d, y, quita: true, otros: ey.m.length });
+          }));
+          const o = opciones.sort((a, b) => a.quita - b.quita || a.otros - b.otros || b.y.series - a.y.series)[0];
+          if (!o) { deshacer(); return null; }
+          if (o.quita) o.d.ejercicios.splice(o.d.ejercicios.indexOf(o.y), 1); else o.y.series--;
+          vol = volT();
+        }
+      }
+      return deshacer;
+    };
+    const cambiarPorTiempo = m => {
+      const dias = out.filter(d => d.lugar !== 'piscina' && d.tipo !== 'suave' && cabeEnTipo(d.tipo, m)).sort((a, b) => directas(a, m) - directas(b, m) || a.diaSemana - b.diaSemana);
+      for (const d of dias) {
+        const sobra = d.ejercicios.filter(y => y.rol === 'principal' && ex(y.id) && !aporta(ex(y.id), m) && !deja(ex(y.id), y.series) && !unicoDeSuPatron(d, y))
+          .sort((a, b) => {
+            const holgura = y => Math.min(...ex(y.id).m.filter(mm => obj.musculos[mm]).map(mm => (vol[mm] || 0) - obj.musculos[mm].min), 99);
+            return holgura(b) - holgura(a) || a.series - b.series;
+          });
+        for (const y of sobra) {
+          const i = d.ejercicios.indexOf(y);
+          d.ejercicios.splice(i, 1); vol = volT();
+          if (añadirEjercicio(S, semana, d, m, obj, vol)) return true;
+          d.ejercicios.splice(i, 0, y); vol = volT();
+        }
+      }
+      return false;
+    };
+    const atascado = new Set();
+    for (let guarda = 0; guarda < 200; guarda++) {
+      const m = GRANDES.filter(mm => !atascado.has(mm) && (vol[mm] || 0) < obj.musculos[mm].min)
+        .sort((a, b) => (vol[a] || 0) / obj.musculos[a].min - (vol[b] || 0) / obj.musculos[b].min || GRANDES.indexOf(a) - GRANDES.indexOf(b))[0];
+      if (!m) break;
+      const x = subir(m);
+      if (x) { x.x.series++; vol = volT(); continue; }
+      // Todos en su tope de series: otro ejercicio del mismo músculo en el día que menos lleva (D-B).
+      const dias0 = out.slice().sort((a, b) => directas(a, m) - directas(b, m) || a.diaSemana - b.diaSemana);
+      if (dias0.some(d => añadirEjercicio(S, semana, d, m, obj, vol))) { vol = volT(); continue; }
+      // Solo lo impide el techo de otro músculo que ya pasa de su mínimo: se le quita a ese.
+      const t = subir(m, { soloTecho: true });
+      const deshacer = t && ceder(m, t);
+      if (deshacer) {
+        const y = out.flatMap(d => d.ejercicios).find(z => z.id === t.x.id && z.rol === 'principal');
+        if (y && musculosDe(t.e).every(mm => !obj.musculos[mm] || (vol[mm] || 0) + aporta(t.e, mm) <= obj.musculos[mm].techo)) { y.series++; vol = volT(); continue; }
+        deshacer();
+      }
+      // Tampoco cabe por tiempo: en un día donde valga, se cambia un principal de un músculo que va sobrado (sigue en su
+      // mínimo sin él) por uno de m. Si no sale, todo queda como estaba.
+      if (cambiarPorTiempo(m)) { vol = volT(); continue; }
+      atascado.add(m);
+    }
+    techo();
+  }
   return vol;
+}
+
+// C-REP-4 · Empuje y tirón equilibrados en la semana (≤ 2 series de diferencia). Primero una serie más a lo que va
+// corto (sin pasar el tope de series de D-B, el máximo por sesión, el techo, C-REP-1 ni los minutos del día, y nunca
+// en lo que toca una zona activa); si no se puede, una serie menos a lo que va largo, sin dejar ningún músculo por
+// debajo de su mínimo. Si ni así, se queda como está.
+export function equilibrarEmpujeTiron(S, out, obj, previos = [], { series = true } = {}) {
+  if (series) equilibrarConSeries(S, out, obj, previos);
+  equilibrarConEjercicios(S, out, obj, previos);
+}
+// Si con series no basta (todo en su tope o en su mínimo): fuera el último del lado largo en un día con más de 3
+// principales, sin dejar a ningún músculo directo bajo su mínimo ni a un día sin su único empuje o tirón; si no, uno
+// del lado corto donde quepa (añadirEjercicio: techos, máximo por sesión, C-REP-1 y minutos).
+function equilibrarConEjercicios(S, out, obj, previos) {
+  const semana = [...previos, ...out];
+  const fuerza = out.filter(d => d.lugar !== 'piscina' && d.tipo !== 'suave');
+  const LADO = { empuje: ['pecho', 'hombro'], tiron: ['espalda'] };
+  const lesion = Object.values(nivelesZona(S.perfil)).some(Boolean);
+  for (let g = 0; g < 12; g++) {
+    const et = empujeTiron(semana), dif = et.empuje - et.tiron;
+    if (Math.abs(dif) <= 2) return;
+    const corto = dif > 0 ? 'tiron' : 'empuje', largo = dif > 0 ? 'empuje' : 'tiron';
+    const vol = volumenSemana(semana);
+    const quitar = largo === 'tiron' && lesion ? null : fuerza.filter(d => nPrin(d) > 3)
+      .flatMap(d => d.ejercicios.filter(x => x.rol === 'principal' && ex(x.id) && patron(ex(x.id)) === largo && !unicoDeSuPatron(d, x)).map(x => ({ d, x })))
+      .filter(({ x }) => !ex(x.id).m.some(mm => obj.musculos[mm] && obj.musculos[mm].min > 0 && (vol[mm] || 0) - x.series < obj.musculos[mm].min))
+      // Mejor lo que deja la diferencia más cerca de 0; a igualdad, un aislamiento antes que un básico (menos músculos
+      // secundarios) y del día con más principales.
+      .sort((a, b) => Math.abs(Math.abs(dif) - a.x.series) - Math.abs(Math.abs(dif) - b.x.series)
+        || (ex(a.x.id).s || []).length - (ex(b.x.id).s || []).length || nPrin(b.d) - nPrin(a.d))[0];
+    if (quitar && quitar.x.series <= Math.abs(dif) + 2) { quitar.d.ejercicios.splice(quitar.d.ejercicios.indexOf(quitar.x), 1); continue; }
+    const añadido = fuerza.slice().sort((a, b) => nPrin(a) - nPrin(b)).some(d => LADO[corto].some(m => {
+      const antes = d.ejercicios.slice();
+      if (!obj.musculos[m] || !añadirEjercicio(S, semana, d, m, obj, volumenSemana(semana))) return false;
+      const nuevo = d.ejercicios.find(x => !antes.includes(x));
+      if (nuevo && patron(ex(nuevo.id)) === corto && nuevo.series <= Math.abs(dif) + 2) return true;
+      d.ejercicios = antes; return false;
+    }));
+    if (!añadido) return;
+  }
+}
+function equilibrarConSeries(S, out, obj, previos) {
+  const niveles = nivelesZona(S.perfil);
+  const semana = [...previos, ...out];
+  const dias = out.filter(d => d.lugar !== 'piscina' && d.tipo !== 'suave');
+  const aporta = (e, mm) => (e.m.includes(mm) ? 1 : (e.s || []).includes(mm) ? 0.5 : 0);
+  for (let g = 0; g < 40; g++) {
+    const et = empujeTiron(semana), dif = et.empuje - et.tiron;
+    if (Math.abs(dif) <= 2) return;
+    const corto = dif > 0 ? 'tiron' : 'empuje', largo = dif > 0 ? 'empuje' : 'tiron';
+    const vol = volumenSemana(semana);
+    const subir = [], bajar = [];
+    dias.forEach(d => d.ejercicios.forEach(x => {
+      const e = x.rol === 'principal' && ex(x.id);
+      if (!e) return;
+      const musc = [...e.m, ...(e.s || [])];
+      if (patron(e) === corto && x.series < topeRelleno(obj.nivel) && !Object.keys(e.r || {}).some(z => niveles[z])
+        && !e.m.some(mm => GRANDES.includes(mm) && directas(d, mm) + 1 > obj.sesion)
+        && !musc.some(mm => obj.musculos[mm] && (vol[mm] || 0) + aporta(e, mm) > obj.musculos[mm].techo)
+        && !e.m.some(mm => GRANDES.includes(mm) && directas(d, mm) + 1 >= 4 && vecinos(semana, d).some(o => directas(o, mm) >= 4))
+        && tiempoSesionExacto(d) + 0.7 + (+x.descanso || 0) / 60 <= topeMinutos(+d.minutos || 60)) subir.push(x);
+      if (patron(e) === largo && x.series > minSeries(e) && !musc.some(mm => obj.musculos[mm] && obj.musculos[mm].min > 0 && (vol[mm] || 0) - aporta(e, mm) < obj.musculos[mm].min)) bajar.push(x);
+    }));
+    const x = subir.sort((a, b) => a.series - b.series)[0];
+    if (x) { x.series++; continue; }
+    // Con una lesión activa, el tirón que sobra no se recorta: lo corto es el empuje porque la zona lo limita, y más
+    // tirón que empuje es lo prudente (perfil «cervical y muñeca»: la espalda bajaba de 9 a 5 para igualar el pecho).
+    if (largo === 'tiron' && Object.values(niveles).some(Boolean)) return;
+    const y = bajar.sort((a, b) => b.series - a.series)[0];
+    if (y) { y.series--; continue; }
+    return;
+  }
 }
 
 // Un día de fuerza del plan que se ha quedado con menos de 3 principales (por el techo semanal o por C-REP-1) lleva
@@ -360,10 +476,111 @@ function completarPrincipales(S, out, obj, previos = []) {
   out.filter(d => d.tipo !== 'suave' && d.lugar !== 'piscina').forEach(d => {
     for (let g = 0; g < 3 && nPrin(d) < 3; g++) {
       const vol = volumenSemana(semana);
-      const conSitio = [...GRANDES, ...PEQUEÑOS].filter(m => obj.musculos[m]).sort((a, b) => (vol[a] || 0) / obj.musculos[a].techo - (vol[b] || 0) / obj.musculos[b].techo);
+      let conSitio = [...GRANDES, ...PEQUEÑOS].filter(m => obj.musculos[m]).sort((a, b) => (vol[a] || 0) / obj.musculos[a].techo - (vol[b] || 0) / obj.musculos[b].techo);
+      // En un cuerpo completo, primero lo que le falta de empuje, tirón, rodilla y cadera (C-REP-4): con 30 minutos y
+      // mucho cardio, el tercero era una plancha y la semana se quedaba sin pierna.
+      if (/^full/.test(d.tipo || '')) {
+        const hay = new Set(d.ejercicios.filter(x => x.rol === 'principal' && ex(x.id)).map(x => patron(ex(x.id))));
+        const faltan = PATRONES.filter(p => !hay.has(p)).flatMap(p => MUSCULOS_PATRON[p]).filter(m => obj.musculos[m]);
+        conSitio = [...faltan, ...conSitio.filter(m => !faltan.includes(m))];
+      }
       if (!conSitio.some(m => añadirEjercicio(S, semana, d, m, obj, vol))) break;
     }
   });
+}
+
+// Lo que dice el día cuadra con lo que lleva después de tocar el volumen (IA-5): el número de principales de la línea
+// de la plantilla y, con 3 o más, fuera el aviso de último recurso (que habla de 2, de 1 o de ninguno).
+export function textosAlDia(d) {
+  const n = d.ejercicios.filter(x => x.rol === 'principal').length;
+  d.explicacion = (d.explicacion || []).filter(t => n < 3 || !esUltimoRecurso(t))
+    .map(t => String(t).replace(/(para unos \d+ minutos: )\d+ ejercicios principales/, `$1${n} ejercicios principales`));
+}
+
+// C-REP-4 · Un día de cuerpo completo lleva empuje, tirón, rodilla y cadera. Lo que falta se añade (añadirEjercicio:
+// sin pasar techos, el máximo por sesión, C-REP-1 ni los minutos); si no cabe, se cambia el último de un patrón que
+// el día repite por el que falta. Si ni así, el día se queda como estaba.
+function completarPatronesDia(S, semana, d, obj) {
+  const prin = () => d.ejercicios.filter(x => x.rol === 'principal' && ex(x.id));
+  const tiene = p => prin().some(x => patron(ex(x.id)) === p);
+  const probar = p => MUSCULOS_PATRON[p].some(m => {
+    if (!obj.musculos[m]) return false;
+    const antes = d.ejercicios.slice();
+    if (!añadirEjercicio(S, semana, d, m, obj, volumenSemana(semana))) return false;
+    const nuevo = d.ejercicios.find(x => !antes.includes(x));
+    if (nuevo && patron(ex(nuevo.id)) === p) return true;
+    d.ejercicios = antes; return false;
+  });
+  PATRONES.filter(p => !tiene(p)).forEach(p => {
+    if (probar(p)) return;
+    const cuenta = q => prin().filter(x => patron(ex(x.id)) === q).length;
+    const repetido = prin().filter(x => cuenta(patron(ex(x.id))) > 1).pop();
+    if (!repetido) return;
+    const antes = d.ejercicios.slice();
+    d.ejercicios.splice(d.ejercicios.indexOf(repetido), 1);
+    if (!probar(p)) d.ejercicios = antes;
+  });
+}
+
+// Repaso de la semana de la IA (C-IA-3, C-PRIN-3): cada día ya pasó por validarSesion, pero el validador ve un día
+// solo. Aquí se mira la semana entera: el techo semanal de cada músculo (C-VOL-1, C-VOL-2), los cuatro patrones en
+// los días de cuerpo completo (C-REP-4), 3 principales por día y, en descarga, la mitad de series en lo que se
+// añada (C-DESCARGA-1). Auditoría del 25-12-2026: un plan de la IA con tres días solo de pecho en semana de
+// descarga pasaba con 51 series de pecho y sin pierna ni espalda. Devuelve los cambios de cada día (por diaSemana)
+// para su «Ajustado por la app»; los días que no son de la IA (los rehechos) también cuentan y se pueden tocar.
+export function repasarSemanaIA(S, out, previos = [], { completos = [], descarga = false } = {}) {
+  const obj = volumenObjetivo(S);
+  const prev = previos.map(copiaPrevio);
+  const semana = [...prev, ...out];
+  const cambios = {};
+  const nombreEj = id => ex(id).n.toLowerCase();
+  const foto = () => new Map(out.map(d => [d, d.ejercicios.filter(x => x.rol === 'principal' && ex(x.id)).map(x => ({ id: x.id, series: x.series }))]));
+  const anotar = (antes, motivo) => out.forEach(d => {
+    const a = antes.get(d), ahora = d.ejercicios.filter(x => x.rol === 'principal' && ex(x.id));
+    const t = [
+      ...a.filter(x => !ahora.some(y => y.id === x.id)).map(x => `quito ${nombreEj(x.id)}`),
+      ...ahora.filter(y => a.some(x => x.id === y.id && x.series !== y.series)).map(y => `${nombreEj(y.id)} a ${y.series} series`),
+      ...ahora.filter(y => !a.some(x => x.id === y.id)).map(y => `añado ${nombreEj(y.id)} (${y.series} series)`),
+    ];
+    if (t.length) (cambios[d.diaSemana] = cambios[d.diaSemana] || []).push(`${motivo}: ${lista(t)}`);
+  });
+  // En descarga, lo añadido también va con la mitad de series y margen 4.
+  const conDescarga = antes => {
+    if (!descarga) return;
+    out.forEach(d => d.ejercicios.forEach(x => {
+      if (x.rol !== 'principal' || !ex(x.id) || antes.get(d).some(y => y.id === x.id)) return;
+      x.series = Math.min(x.series, seriesDescarga(ex(x.id), topeSeries(obj.nivel)));
+      if (!/4 repeticiones de margen/.test(x.nota || '')) x.nota = [x.nota, 'Semana de descarga: deja 4 repeticiones de margen.'].filter(Boolean).join(' ');
+    }));
+  };
+  // 1. Techo semanal.
+  let f = foto();
+  const vol0 = volumenSemana(semana);
+  const pasados = [...GRANDES, ...PEQUEÑOS].filter(m => obj.musculos[m] && (vol0[m] || 0) > obj.musculos[m].techo);
+  if (pasados.length) {
+    ajustarVolumen(S, out, obj, { rellenar: false, previos: prev });
+    anotar(f, `en la semana, ${lista(pasados.map((m, i) => `${minus(MUSCULOS[m])}${i ? '' : ' pasaría'} de ${obj.musculos[m].techo} series`))}`);
+  }
+  // 2. Cuerpo completo con sus cuatro patrones.
+  f = foto();
+  out.filter(d => completos.includes(d.diaSemana) && d.lugar !== 'piscina' && d.tipo !== 'suave').forEach(d => completarPatronesDia(S, semana, d, obj));
+  conDescarga(f);
+  anotar(f, 'un día de cuerpo completo lleva empuje, tirón, rodilla y cadera');
+  // 3. Al menos 3 principales por día de fuerza.
+  f = foto();
+  completarPrincipales(S, out, obj, prev);
+  conDescarga(f);
+  anotar(f, 'para que el día tenga 3 ejercicios principales');
+  // 4. Empuje y tirón equilibrados (C-REP-4): en descarga, sin subir series.
+  f = foto();
+  // En descarga el volumen de la semana va a la mitad (C-DESCARGA-1): los mínimos también.
+  const objDesc = descarga ? { ...obj, musculos: Object.fromEntries(Object.entries(obj.musculos).map(([m, v]) => [m, { ...v, min: Math.floor(v.min / 2) }])) } : obj;
+  equilibrarEmpujeTiron(S, out, objDesc, prev, { series: !descarga });
+  conDescarga(f);
+  anotar(f, 'para equilibrar empuje y tirón en la semana');
+  out.forEach(sincronizarDosis);
+  out.forEach(textosAlDia);
+  return cambios;
 }
 
 // Los días de esta semana que no se rehacen y cuentan al rehacer el resto (C-REP-1, C-REP-2, C-VOL-2): los hechos,
@@ -455,6 +672,7 @@ export function planReglas(S, semana, { hechas = [], previos = [] } = {}) {
   const obj = volumenObjetivo(S);
   const desc = semanaDescarga(S);
   ajustarVolumen(S, out, obj, { rellenar: !desc.toca, previos: prev });
+  if (!desc.toca) equilibrarEmpujeTiron(S, out, obj, prev);
   // C-REP-1 · Barrera final: ningún músculo grande con ≥ 4 series directas en dos días seguidos (también con lo previo).
   sinChoques(out, prev);
   // C-DESCARGA-1 · Mismos ejercicios y peso, series −50 %, margen 4, cardio continuo con sus minutos.
@@ -476,11 +694,37 @@ export function planReglas(S, semana, { hechas = [], previos = [] } = {}) {
     const v = validarSesion(paraDia(S, d), d, { lugar: d.lugar, minutos: d.minutos, futuro: true, origen: 'plan', k: i, tipo: d.tipo, vistaPrevia: true });
     Object.assign(d, { calentamiento: v.sesion.calentamiento, ejercicios: v.sesion.ejercicios, vuelta: v.sesion.vuelta, explicacion: v.sesion.explicacion });
   });
+  const validados = out.map(d => d.ejercicios.filter(x => x.rol === 'principal').map(x => x.id).join());
   // El repaso puede cambiar algún ejercicio: el techo semanal y C-REP-1 vuelven a mandar (C-VOL-2: nunca se pasa).
   ajustarVolumen(S, out, obj, { rellenar: false, previos: prev });
   sinChoques(out, prev);
   completarPrincipales(S, out, obj, prev);
+  if (!desc.toca) equilibrarEmpujeTiron(S, out, obj, prev);
+  // En descarga, lo que haya añadido completarPrincipales también va con la mitad de series y margen 4 (C-DESCARGA-1).
+  else out.forEach(d => d.ejercicios.forEach(x => {
+    const e = x.rol === 'principal' && ex(x.id); if (!e) return;
+    x.series = Math.min(x.series, seriesDescarga(e, topeSeries(obj.nivel)));
+    if (!/4 repeticiones de margen/.test(x.nota || '')) x.nota = [x.nota, 'Semana de descarga: deja 4 repeticiones de margen.'].filter(Boolean).join(' ');
+  }));
+  // Un día al que lo anterior le ha añadido algún principal pasa otra vez por el validador: los minutos (con 30, la
+  // superserie de C-TIEMPO-3 con el tercero), y el porqué y el foco dicen lo que lleva (antes quedaba «2 ejercicios
+  // principales en superserie (último recurso)» con 3 principales). Validar no sube volumen: solo recorta o repone
+  // hasta lo que el día ya traía.
+  out.forEach((d, i) => {
+    const ids = d.ejercicios.filter(x => x.rol === 'principal').map(x => x.id);
+    if (ids.join() === validados[i] || ids.every(id => validados[i].split(',').includes(id))) return;
+    const v = validarSesion(paraDia(S, d), d, { lugar: d.lugar, minutos: d.minutos, futuro: true, origen: 'plan', k: i, tipo: d.tipo, vistaPrevia: true });
+    Object.assign(d, { calentamiento: v.sesion.calentamiento, ejercicios: v.sesion.ejercicios, vuelta: v.sesion.vuelta, explicacion: v.sesion.explicacion });
+    const prin = d.ejercicios.filter(x => x.rol === 'principal' && ex(x.id)).map(x => ex(x.id));
+    const musc = [...new Set(prin.map(e => MUSCULOS[e.m[0]]))];
+    if (musc.length) {
+      d.explicacion = d.explicacion.map((t, k) => (k === 0 ? String(t).replace(/^([^(]+) \([^)]*\) porque/, `$1 (${lista(musc.slice(0, 3).map(minus))}) porque`) : t));
+      d.foco = musc.slice(0, 4).join(', ');
+    }
+    v.cambios.forEach(c => { const t = 'Ajustado por la app: ' + c; if (!d.explicacion.includes(t)) d.explicacion.push(t); });
+  });
   out.forEach(sincronizarDosis);
+  out.forEach(textosAlDia);
   const vol = volumenSemana(semanaT());
   const hechasTxt = hechas.length ? ` Ya llevas ${hechas.length} sesión${hechas.length > 1 ? 'es' : ''} esta semana y lo que queda lo tiene en cuenta.` : '';
   const zonas = S.perfil.lesiones.filter(l => l.activa).map(l => (ZONAS[l.zona] || {}).corta).filter(Boolean);
@@ -604,6 +848,7 @@ export function reorganizar(libres, { quitarHoy = false } = {}) {
     nota = `Quedaban ${pendientes.length} días y puedes ${libres.length}: lo junto en ${libres.length === 1 ? 'una sesión de cuerpo completo' : 'sesiones de cuerpo completo'} priorizando ${lista(faltan.map(m => minus(MUSCULOS[m]))) || 'lo más importante'}.`;
   }
   nuevos.forEach(sincronizarDosis);
+  nuevos.forEach(textosAlDia); // sinChoques puede quitar un principal: el número que dice el día es el que queda
   cambiar(S2 => {
     const pl = S2.plan;
     pl.dias = [...hechos.map(d => p.dias.find(x => x.diaSemana === d.diaSemana) || d), ...nuevos.map(({ estado: _e, sesion: _s, ...d }) => d)].sort((a, b) => a.diaSemana - b.diaSemana);

@@ -8,11 +8,11 @@ import { estado, cambiar, hoyISO } from '../../nucleo/estado.js';
 import { llamarEnVivo, enLinea, textoError } from '../../nucleo/api.js';
 import { crearSesion, semanaISO, diaSemana, huellaSesion, sesionTocada, trabajoHecho, esSuelta } from '../../nucleo/modelo.js';
 import { perfilParaIA, lesionesParaIA, catalogoParaIA, historialParaIA, analizarEjercicios, analisisParaIA, recortarIA, LARGO_IA } from '../../reglas/contexto.js';
-import { cargaMuscular, lesionesSinFecha } from '../../reglas/progresion.js';
+import { cargaMuscular, lesionesSinFecha, semanaDescarga } from '../../reglas/progresion.js';
 import { nivelesZona, ex, ZONAS } from '../../reglas/catalogo.js';
 import { LUGARES, DIAS } from '../../datos/constantes.js';
 import { porQueEjercicio, porQueRehab, resumenDia, nombreCoherente, lista, minutosSesion, nombreZona, bandasHoy, contextoDia, reglaCardio, minutosCalentamiento, minutosVuelta, minus, permitidoEn, valePrincipal, tareasDelDia, sincronizarDosis } from './dia.js';
-import { planReglas, planDeLaSemana, diaElegido, estadoDias, planDeHoy, fijosValidos, diasPrevios, sinChoques } from './plan.js';
+import { planReglas, planDeLaSemana, diaElegido, estadoDias, planDeHoy, fijosValidos, diasPrevios, sinChoques, repasarSemanaIA } from './plan.js';
 import { fijosJuntos, paraDiaJuntos, sesionHoyAbierta } from './juntos.js';
 import { ajustarAlCheckin, motivoIA } from './checkin.js';
 import { validarSesion, esUltimoRecurso, topeMinutos, lugarJuntos } from './validar.js';
@@ -379,9 +379,12 @@ export async function crearPlanSemana(semana, { conIA = true, signal, alProgreso
       }, { signal, alProgreso });
       if (cambiadoMientras()) return { plan: planDeLaSemana(estado()), aviso: '', descartada: true };
       // Cuántos días suaves pone el reparto (C-REP-2): la IA no puede poner más.
-      const maxSuaves = planReglas(S, conFijos, { hechas, previos }).dias.filter(d => d.tipo === 'suave').length;
+      // Y qué tipo de día pone para cada uno: si dice cuerpo completo, el de la IA lleva los cuatro patrones (C-REP-4).
+      const reglas = planReglas(S, conFijos, { hechas, previos }).dias;
+      const maxSuaves = reglas.filter(d => d.tipo === 'suave').length;
+      const tipos = Object.fromEntries(reglas.map(d => [d.diaSemana, d.tipo]));
       if (!r || !r.plan || typeof r.plan !== 'object') throw new Error('respuesta sin plan');
-      const plan = normalizarPlan(S, r.plan, lugares, dias, semana.minutos, maxSuaves, fijos, previos);
+      const plan = normalizarPlan(S, r.plan, lugares, dias, semana.minutos, maxSuaves, fijos, previos, tipos);
       if (!plan.dias.length) throw new Error('plan vacío');
       cambiar(S2 => { S2.plan = unir(plan); }, 'plan');
       return { plan, aviso: '' };
@@ -399,7 +402,7 @@ export async function crearPlanSemana(semana, { conIA = true, signal, alProgreso
   return { plan, aviso: '' };
 }
 
-function normalizarPlan(S, p, lugares, dias, minutos, maxSuaves = 0, fijos = {}, previos = []) {
+function normalizarPlan(S, p, lugares, dias, minutos, maxSuaves = 0, fijos = {}, previos = [], tipos = {}) {
   const vistos = new Set();
   const cambiosDe = {}; // los «Ajustado por la app» de cada día de la IA, para sumar los de C-REP-1 (C-IA-3)
   let suaves = 0;
@@ -446,7 +449,7 @@ function normalizarPlan(S, p, lugares, dias, minutos, maxSuaves = 0, fijos = {},
   out.sort((a, b) => a.diaSemana - b.diaSemana);
   // C-REP-1 también con lo ya hecho esta semana: el día de la IA que va detrás no repite el músculo cargado.
   // Lo que recorta en un día de la IA se dice en su «Ajustado por la app» (C-IA-3), junto a lo que ya hubiera.
-  sinChoques(out, previos).forEach(({ diaSemana: ds, texto }) => {
+  const sumar = (ds, texto) => {
     const d = out.find(x => x.diaSemana === ds);
     if (!d || !cambiosDe[ds]) return; // un día de la app ya dice que lo ha hecho la app
     const antes = ajustadoEnUno(cambiosDe[ds])[0];
@@ -454,7 +457,15 @@ function normalizarPlan(S, p, lugares, dias, minutos, maxSuaves = 0, fijos = {},
     const linea = ajustadoEnUno(cambiosDe[ds])[0];
     const i = antes ? d.explicacion.indexOf(antes) : -1;
     d.explicacion = i >= 0 ? d.explicacion.map((t, k) => (k === i ? linea : t)) : [...d.explicacion, linea];
-  });
+  };
+  sinChoques(out, previos).forEach(({ diaSemana: ds, texto }) => sumar(ds, texto));
+  // La semana entera (el validador ve cada día solo): techo semanal, cuerpo completo con empuje, tirón, rodilla y
+  // cadera, 3 principales y descarga en lo añadido (C-VOL-1, C-VOL-2, C-REP-4, C-DESCARGA-1, C-IA-3).
+  const completo = d => /completo|full/i.test(d.nombre || '') || (/^full/.test(tipos[d.diaSemana] || '') && !/torso|pierna|inferior|superior|empuje|tir[oó]n/i.test(d.nombre || ''));
+  const repaso = repasarSemanaIA(S, out, previos, { completos: out.filter(completo).map(d => d.diaSemana), descarga: semanaDescarga(S).toca });
+  Object.entries(repaso).forEach(([ds, textos]) => textos.forEach(t => sumar(+ds, t)));
+  // Lo cambiado vuelve a respetar C-REP-1.
+  sinChoques(out, previos).forEach(({ diaSemana: ds, texto }) => sumar(ds, texto));
   out.forEach(sincronizarDosis);
   return {
     semana: semanaISO(), creado: new Date().toISOString(), fuente: 'ia',
