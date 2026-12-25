@@ -434,7 +434,7 @@ export function validarSesion(S, sesion, ctxIn = {}) {
 
   // 5. Principales: ≥ 3 (como mucho 3 con energía 1 y 4 con energía 2, C-ENERGIA-1); 2 con riesgo por zona.
   const maximo = ctxIn.mia ? 99 : ctx.energia === 1 ? 3 : ctx.energia === 2 ? 4 : 9; // C-MIA-1: no se quita por energía
-  ejs.filter(x => x.rol === 'principal').slice(maximo).forEach(x => { ejs.splice(ejs.indexOf(x), 1); cambios.push(`quito ${nombre(ex(x.id))}: hoy tienes poca energía`); });
+  ejs.filter(x => x.rol === 'principal').slice(maximo).forEach(x => { ejs.splice(ejs.indexOf(x), 1); cambios.push(`quito ${nombre(ex(x.id))}: ${ctx.energia <= 2 ? 'hoy tienes poca energía' : 'como mucho 9 ejercicios principales por sesión'}`); });
   Object.keys(ctx.bandas).forEach(z => {
     ejs.filter(x => x.rol === 'principal' && (ex(x.id).r || {})[z]).slice(2).forEach(x => {
       const alt = alternativa(S, ctx, ex(x.id), ejs.map(y => y.id), ejs);

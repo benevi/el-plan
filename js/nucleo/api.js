@@ -42,6 +42,9 @@ function errorDeRespuesta(status, datos) {
   return e;
 }
 
+// Sin código de acceso no se ofrece la IA en los botones (Tu semana, «Reintentar con IA»); si aun así llega un 401
+// (la sesión automática), la nota dice que falta el código, no que «no es correcto».
+export const hayCodigo = () => !!(estado().ajustes && estado().ajustes.codigo);
 // La versión libre (js/modo.js) no tiene servidor: nunca llama a /api (el entrenador ya no lo pide; esto es la red).
 const sinServidor = () => new ErrorApi('esta versión no usa el servidor', { tipo: 'libre' });
 export async function llamar(nombre, cuerpo, { espera = 120000 } = {}) {
@@ -175,7 +178,7 @@ export function textoError(e) {
   if (!(e instanceof ErrorApi)) return 'algo falló al leer la respuesta de la IA';
   switch (e.tipo) {
     case 'sinRed': return 'no hay conexión con el servidor';
-    case 'codigo': return 'el código de acceso no es correcto';
+    case 'codigo': return hayCodigo() ? 'el código de acceso no es correcto' : 'no has puesto el código de acceso';
     case 'ritmo':
       // Los dos frenos del servidor (S1, api/_freno.js) dicen por qué.
       if (/tope diario/.test(e.message)) return `se ha llegado al tope diario de llamadas a la IA (vuelve a estar a las ${horaVuelveIA()})`;
@@ -187,6 +190,6 @@ export function textoError(e) {
     case 'cancelada': return 'cancelaste la espera';
     case 'config': return 'el servidor aún no está configurado para la IA';
     case 'ia': return e.message && e.message.length <= 160 && !/^error \d+$/.test(e.message) ? e.message : 'la IA no dio una respuesta válida';
-    default: return e.status ? `el servidor respondió con un error (${+e.status})` : 'el servidor respondió con un error';
+    default: return e.status === 503 ? 'el servidor no está disponible ahora mismo (prueba en un rato)' : 'el servidor ha fallado (prueba en un rato)';
   }
 }

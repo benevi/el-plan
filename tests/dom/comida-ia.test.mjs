@@ -182,4 +182,13 @@ test('C-NUT-IA-6: sin código de acceso no se llama a la IA y la nota lleva a Pe
   await esperar(() => $('.nota-fallo') && /código de acceso/.test($('.nota-fallo').textContent));
   assert.equal(pedidas.length, n);
   assert.ok($('.nota-fallo [data-act="perfil.irAjustes"]'));
+  // Auditoría del 25-12: sin código no se ofrece «Reintentar con IA» (rehacía el menú con reglas, perdía los cambios
+  // a mano y decía «Menú nuevo listo»); y la acción, aunque llegue, no toca el menú.
+  assert.equal($('.nota-fallo [data-act="comida.reintentarIA"]'), null);
+  const antes = JSON.stringify(nut().menu.dias);
+  const b = a.doc.createElement('button'); b.type = 'button'; b.dataset.act = 'comida.reintentarIA'; a.vista().appendChild(b);
+  b.click(); await a.tic();
+  assert.equal(a.doc.querySelector('.hoja'), null, 'no pide confirmar nada');
+  assert.equal(JSON.stringify(nut().menu.dias), antes);
+  assert.equal(pedidas.length, n);
 });

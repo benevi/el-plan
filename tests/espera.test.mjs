@@ -110,7 +110,13 @@ test('errores: 401, 429, 504, 529 (en la respuesta o a mitad del stream), sin re
 });
 
 test('textoError: frases fijas, nunca el mensaje crudo', () => {
+  // Sin código puesto, el 401 no dice «no es correcto» (auditoría del 25-12: a quien nunca lo puso).
+  est.cambiar(X => { X.ajustes.codigo = ''; }, 'ajustes');
+  assert.equal(textoError(new ErrorApi('x', { status: 401 })), 'no has puesto el código de acceso');
+  est.cambiar(X => { X.ajustes.codigo = 'secreto'; }, 'ajustes');
   assert.equal(textoError(new ErrorApi('x', { status: 401 })), 'el código de acceso no es correcto');
+  assert.equal(textoError(new ErrorApi('x', { status: 503 })), 'el servidor no está disponible ahora mismo (prueba en un rato)');
+  assert.equal(textoError(new ErrorApi('x', { status: 500 })), 'el servidor ha fallado (prueba en un rato)');
   assert.equal(textoError(new ErrorApi('x', { status: 429 })), 'se han hecho demasiadas peticiones seguidas (prueba en un minuto)');
   // S1: los frenos del servidor dicen por qué (con sus mensajes fijos de api/_comun.js y api/entrenador.js).
   assert.match(textoError(new ErrorApi('se ha llegado al tope diario de llamadas a la IA; hoy la app hace las sesiones con sus reglas', { status: 429 })), /tope diario/);
@@ -146,6 +152,7 @@ test('cancelar la espera deja la sesión de las reglas al momento, con la nota y
 
 test('401: la nota lo dice en claro (sin texto crudo)', async () => {
   red(json({ error: 'código de acceso incorrecto' }, 401));
+  est.cambiar(X => { X.ajustes.codigo = 'otro'; }, 'ajustes');
   const r = await ent.crearSesionHoy({ ...ci0 });
   assert.equal(r.sesion.iaFallo.motivo, 'el código de acceso no es correcto');
 });

@@ -263,7 +263,8 @@ export function analizarEjercicios(S) {
       a.mejora = mejoraPct(todos, e); // desde la primera vez (C-NIVEL-1/2)
       a.unidad = conKg ? 'kg' : 'volumen';
       a.desde = conKg ? `${es(kgDe(regs[0]))} → ${es(kgDe(regs[regs.length - 1]))} kg` : '';
-      a.estancado = estaEstancado(todos, e); // C-PROG-8
+      // C-PROG-8 · El cardio va a minutos fijos (los pone la regla, C-CARDIO): no «se estanca».
+      a.estancado = !(e.m || []).includes('cardio') && estaEstancado(todos, e);
       a.dolorSube = regs.filter(r => dolorSubio(r, e).length).length;
     }
     // C-PROG-8 · Con constancia < 75 % no se cambia nada y se dice.
@@ -380,7 +381,7 @@ export function medidorNivel(S) {
   const criterios = nivel === 1
     ? [['8 semanas entrenando', semanasEntrenando >= 8, `${semanasEntrenando} semana${semanasEntrenando === 1 ? '' : 's'}`], ['6 de las últimas 8 semanas con 2 sesiones o más', semanasActivas >= 6, `${semanasActivas} de 8`], ['4 ejercicios mejorados un 10 % o más', mejoran >= 4, `${mejoran}`]]
     : nivel === 2
-      ? [['12 meses entrenando', semanasEntrenando >= 52, `${semanasEntrenando} semana${semanasEntrenando === 1 ? '' : 's'}`], ['6 de las últimas 8 semanas con 3 sesiones o más', semanasActivas >= 6, `${semanasActivas} de 8`], ['8 ejercicios mejorados un 25 % o más', mejoranMucho >= 8, `${mejoranMucho}`], ['Ninguna zona con dolor 4 o más en 8 semanas', !dolorAlto, dolorAlto ? 'con dolor' : 'sin dolor']]
+      ? [['12 meses entrenando', semanasEntrenando >= 52, `${semanasEntrenando} semana${semanasEntrenando === 1 ? '' : 's'}`], ['6 de las últimas 8 semanas con 3 sesiones o más', semanasActivas >= 6, `${semanasActivas} de 8`], ['8 ejercicios mejorados un 25 % o más', mejoranMucho >= 8, `${mejoranMucho}`], ['Ninguna zona con dolor 4 o más en 8 semanas', !dolorAlto, dolorAlto ? 'con dolor de 4 o más' : 'por debajo de 4']]
       : [];
   let sugerido = nivel, motivo = '';
   if (nivel > 1 && diasSinEntrenar != null && diasSinEntrenar >= 56) { sugerido = nivel - 1; motivo = `Llevas ${semanasSinEntrenar} semanas sin entrenar: se vuelve un nivel más abajo para retomar con cuidado.`; }

@@ -52,7 +52,14 @@ test('E2: un sábado, «Tu semana» no trae marcados ni deja marcar los días pa
 
 test('E2: un domingo, sin días marcados no hay botones; con el domingo, los dos (IA y app) y Hoy deja prepararla', async () => {
   reloj.restaurar(); reloj = fijarFecha('2026-11-22T10:00'); // domingo
+  // Sin código de acceso solo se ofrece la app (auditoría del 25-12): la IA no podría montarla.
   await reiniciar(estadoBase());
+  a.clic('[data-act="entrenador.plan"]'); await a.esperar(() => a.doc.querySelector('[data-act="entrenador.psDia"]'));
+  a.clic('[data-act="entrenador.psDia"][data-v="7"]'); await a.tic();
+  assert.deepEqual([...a.doc.querySelectorAll('[data-act="entrenador.crearPlan"]')].map(b => b.dataset.ia), ['0']);
+  assert.match(textoHoja(), /pon el código de acceso en Perfil › Ajustes/);
+  a.doc.querySelectorAll('.hoja-fondo').forEach(f => f.remove());
+  await reiniciar(estadoBase({ ajustes: { codigo: 'secreto', vibrar: true, sonido: true, apiUrl: '' } }));
   a.clic('[data-act="entrenador.plan"]'); await a.esperar(() => a.doc.querySelector('[data-act="entrenador.psDia"]'));
   for (const d of [1, 2, 3, 4, 5, 6]) assert.ok(a.doc.querySelector(`[data-act="entrenador.psDia"][data-v="${d}"]`).disabled, `día ${d} se puede tocar`);
   assert.equal(a.doc.querySelector('[data-act="entrenador.crearPlan"]'), null);
@@ -179,7 +186,7 @@ test('E9: «Termino la sesión aquí» para la sesión en curso (C-ALAR-1) y Hoy
 
 // ── E12 ──
 test('E12: «Pedírsela igualmente al entrenador IA» no sale con dolor de 7 o más, con salud que lo impide ni con la alarma marcada', async () => {
-  const ahorro = estadoBase(); ahorro.perfil.usoIA = 'ahorro';
+  const ahorro = estadoBase(); ahorro.perfil.usoIA = 'ahorro'; ahorro.ajustes.codigo = 'secreto';
   await reiniciar(ahorro);
   await abrirCheckin();
   assert.ok(a.doc.querySelector('[data-cambio="entrenador.ciIA"]'), 'en modo ahorro sí se puede pedir');

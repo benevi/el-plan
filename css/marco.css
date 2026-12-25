@@ -66,6 +66,9 @@ main#vista.entra > :nth-child(n+5) { animation-delay: calc(90ms + 4 * var(--m-es
 body.sin-nav #aviso { bottom: calc(env(safe-area-inset-bottom) + var(--e-4)); }
 body.con-temporizador #aviso { bottom: calc(var(--nav-alto) + env(safe-area-inset-bottom) + 104px); }
 body.sin-nav.con-temporizador #aviso { bottom: calc(env(safe-area-inset-bottom) + 104px); }
+/* Los breves (sin ✕ ni botones) no se quedan con el toque: lo de debajo («Serie hecha», la tarjeta de Hoy) sigue
+   funcionando mientras se ven. */
+#aviso.aviso--solo:not(.fijo) { pointer-events: none; }
 .aviso .aviso-texto { min-width: 0; overflow-wrap: anywhere; }
 .aviso .aviso-texto p { margin: 0; }
 .aviso .aviso-texto p + p, .aviso .aviso-texto p + .btn, .aviso .aviso-texto p + .boton { margin-top: var(--e-2); }
