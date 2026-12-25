@@ -6,7 +6,6 @@ import { nuevoS, ent, ctx, prog, hecha, ponerRed } from './ayuda/node.mjs';
 
 fijarFecha('2026-11-20T10:00'); // viernes (diaSemana 5)
 ponerRed(false);
-const motor = await import(modulo('js/areas/nutricion/motor.js'));
 const api = await import(modulo('js/nucleo/api.js'));
 
 test('Constancia: las sesiones hechas antes de montar la semana a mitad de semana cuentan (no «1 de 2» con 3 hechas)', () => {
@@ -17,6 +16,13 @@ test('Constancia: las sesiones hechas antes de montar la semana a mitad de seman
   hecha(S, 0, [{ id: 'press-pecho-maquina', sets: [[20, 10], [20, 10]] }]); // hoy, viernes (día del plan)
   assert.deepEqual(ent.resumenSemana(S), { planificados: 4, hechosPlan: 3, fuera: 2 });
   assert.deepEqual(ent.resumenSemana(nuevoS()), {}, 'sin plan no hay resumen');
+  // Una sesión extra después de montar el plan no sube la meta (revisión del PR #82).
+  const T = nuevoS();
+  T.plan = ent.planReglas(T, { dias: [1, 3, 5], minutos: 60, lugares: ['gym'] }, { hechas: [] });
+  T.plan.creado = new Date(Date.now() - 5 * 864e5).toISOString(); // el domingo
+  hecha(T, 4, [{ id: 'press-pecho-maquina', sets: [[20, 10], [20, 10]] }]); // lunes, del plan
+  hecha(T, 3, [{ id: 'press-pecho-maquina', sets: [[20, 10], [20, 10]] }]); // martes, extra
+  assert.deepEqual(ent.resumenSemana(T), { planificados: 3, hechosPlan: 1, fuera: 0 });
 });
 
 test('C-CARDIO-1 · Con un objetivo secundario que sube el cardio, el máximo nunca queda por debajo del mínimo', () => {
@@ -53,10 +59,18 @@ test('Progreso: los kilos de un ejercicio se dicen con sus centésimas (24,75 kg
   assert.doesNotMatch(r.motivo || '', /24,8/);
 });
 
-test('C-NUT-MENU · El queso fresco cuenta como lácteo de complemento (uno por comida y dos al día)', () => {
-  assert.ok(motor.LACTEOS.has('queso-fresco'));
-});
-
 test('IA: un error del servidor se dice sin cifras técnicas («error (503)»)', () => {
   for (const status of [500, 503]) assert.doesNotMatch(api.textoError(new api.ErrorApi('x', { status })), /\d{3}/);
+});
+
+test('Check-in: sin código de acceso la previa no anuncia la IA (revisión del PR #82)', () => {
+  const S = nuevoS({ usoIA: 'siempre' });
+  S.ajustes.codigo = '';
+  ponerRed(true);
+  const m = ent.motivoIA(S, { lugar: 'gym', minutos: 60, energia: 3, dolorHoy: {}, peticion: '', forzarIA: true }, null);
+  assert.equal(m.usar, false);
+  assert.equal(m.por, 'codigo');
+  S.ajustes.codigo = 'secreto';
+  assert.equal(ent.motivoIA(S, { lugar: 'gym', minutos: 60, energia: 3, dolorHoy: {}, peticion: '', forzarIA: true }, null).usar, true);
+  ponerRed(false);
 });

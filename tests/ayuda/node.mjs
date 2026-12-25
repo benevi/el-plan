@@ -46,6 +46,7 @@ export function cargarCon(datosGuardados = {}) {
 export function nuevoS(perfil = {}) {
   const S = cargarCon();
   S.dueño = 'victor';
+  S.ajustes.codigo = 'codigo-de-prueba'; // como en los móviles de verdad: sin código no se usa la IA
   Object.assign(S.perfil, { objetivos: ['musculo'], lugares: ['gym'] }, perfil);
   return S;
 }

@@ -603,14 +603,14 @@ acciones({
     enCurso.ctrl.abort();
   },
   'entrenador.reintentarIA': async el => {
-    if (esLibre()) return;
+    if (esLibre() || !hayCodigo()) return;
     const S = estado(), s = S.sesiones[el.dataset.v];
     if (!s || !s.iaFallo || s.estado !== 'pendiente') return;
     const f = s.iaFallo, c = s.checkin || {};
     await prepararSesion({ diaPlan: f.diaPlan, lugar: s.lugar, minutos: s.minutos || S.perfil.disponibilidad.minutos, energia: +c.energia || 3, dolorHoy: { ...(c.dolor || {}) }, peticion: f.peticion || '', forzarIA: true }, { reintento: s.id });
   },
   'entrenador.reintentarPlan': async () => {
-    if (esLibre()) return;
+    if (esLibre() || !hayCodigo()) return;
     const p = planDeLaSemana(estado());
     if (!p || !p.iaFallo) return;
     await montarPlan({ ...p.iaFallo.semana }, true);

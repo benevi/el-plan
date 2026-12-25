@@ -263,8 +263,8 @@ export function analizarEjercicios(S) {
       a.mejora = mejoraPct(todos, e); // desde la primera vez (C-NIVEL-1/2)
       a.unidad = conKg ? 'kg' : 'volumen';
       a.desde = conKg ? `${es(kgDe(regs[0]))} → ${es(kgDe(regs[regs.length - 1]))} kg` : '';
-      // C-PROG-8 · Solo lo que progresa por repeticiones o kilos: el cardio va a minutos fijos y no «se estanca».
-      a.estancado = e.t === 'reps' && estaEstancado(todos, e);
+      // C-PROG-8 · El cardio va a minutos fijos (los pone la regla, C-CARDIO): no «se estanca».
+      a.estancado = !(e.m || []).includes('cardio') && estaEstancado(todos, e);
       a.dolorSube = regs.filter(r => dolorSubio(r, e).length).length;
     }
     // C-PROG-8 · Con constancia < 75 % no se cambia nada y se dice.

@@ -454,7 +454,7 @@ export const POR_SEMANA = Object.freeze({ 'guarnicion-patata': 3, 'guarnicion-ar
 export const GUARNICIONES = new Set(['guarnicion-patata', 'guarnicion-arroz', 'guarnicion-pasta']);
 // - Un lácteo de complemento por comida (no tres parches en un desayuno) y dos al día; ninguno si el plato ya es de
 //   yogur, queso o leche.
-export const LACTEOS = new Set(['yogur', 'skyr', 'queso-batido', 'leche', 'yogur-soja', 'queso-fresco']);
+export const LACTEOS = new Set(['yogur', 'skyr', 'queso-batido', 'leche', 'yogur-soja']);
 // - La soja como complemento, solo en la dieta vegetariana o vegana (C-NUT-0-3: con todo, es la excepción).
 // En la vegetariana y la vegana, tres al día: con poca proteína de donde elegir, el yogur o la bebida de soja hacen falta.
 const maxLacteos = p => (p.dieta === 'omnivora' ? 2 : 3);

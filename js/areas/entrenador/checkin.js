@@ -255,6 +255,7 @@ export function motivoIA(S, ci, dia) {
   if (restriccionesSalud(S).soloSuave) return { usar: false, por: 'salud', motivo: 'Por tus datos de salud, hoy la sesión suave la prepara la app.' };
   if (miaDe(S, ci.mia)) return { usar: false, por: 'mia', motivo: 'Es una de tus sesiones: la ajusta la app con tu check-in, sin gastar IA.' };
   if (!enLinea()) return { usar: false, por: 'red', motivo: 'Sin conexión: lo ajusta la app con sus reglas.' };
+  if (!(S.ajustes && S.ajustes.codigo)) return { usar: false, por: 'codigo', motivo: 'Sin código de acceso: la ajusta la app. Para usar el entrenador IA, pon el código en Perfil › Ajustes.' };
   // hecho: el aviso tras prepararla bien (M20 del informe del 21-11); motivo es el de la previa.
   if (ci.forzarIA) return { usar: true, motivo: 'Se lo pides al entrenador IA.', hecho: 'Te la ha preparado el entrenador IA, como pediste.' };
   if (modo === 'ahorro') return { usar: false, por: 'ahorro', motivo: 'Modo ahorro: la IA solo hace el plan semanal.' };

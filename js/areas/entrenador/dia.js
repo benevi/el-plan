@@ -769,7 +769,7 @@ export function montarDia(S, op) {
   if (cardio) explicacion.push(`Cardio de ${cardio.reps}: toda sesión lleva cardio, y los minutos salen de tu objetivo principal (${objs[0]}).`);
   const evitados = Object.values(an).filter(a => a.estado === 'molesta' || a.gusto === 'nogusta').map(a => ex(a.id).n.toLowerCase());
   if (evitados.length) explicacion.push(`Dejo fuera o al final ${lista(evitados.slice(0, 3))}: no te gusta o te ha molestado.`);
-  const estancados = elegidos.length ? Object.values(an).filter(a => a.estado === 'estancado' && ex(a.id) && ex(a.id).t === 'reps' && !elegidos.some(e => e.id === a.id)) : [];
+  const estancados = elegidos.length ? Object.values(an).filter(a => a.estado === 'estancado' && ex(a.id) && !ex(a.id).m.includes('cardio') && !elegidos.some(e => e.id === a.id)) : [];
   if (estancados.length) explicacion.push(`Cambio ${lista(estancados.slice(0, 2).map(a => ex(a.id).n.toLowerCase()))} por variantes: llevabas 4 sesiones sin mejorar.`);
   explicacion.unshift(resumenDia(S, { plantilla, lugar, elegidos, rehab, cardio, an, carga, extraCardio: op.extraCardio || 0, dolorHoy: ctx.dolorHoy }));
   const dia = { fuente: 'reglas', lugar, minutos, nombre: plantilla.nombre, foco: [...new Set(elegidos.map(e => MUSCULOS[e.m[0]]))].slice(0, 4).join(', '), tipo, explicacion, calentamiento, ejercicios, vuelta };
