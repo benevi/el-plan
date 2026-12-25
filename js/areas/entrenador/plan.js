@@ -542,6 +542,18 @@ export function estadoDias(S) {
     return { ...d, estado: hecha ? 'hecho' : noPuede ? 'noPuedo' : d.diaSemana === hoy ? 'hoy' : d.diaSemana < hoy ? 'saltado' : 'pendiente', sesion: hecha ? hecha.id : null };
   });
 }
+// Para la constancia de Hoy y Progreso: los días del plan y los hechos, más las sesiones de esta semana hechas en
+// días que el plan no tiene (p. ej. lunes y miércoles, si la semana se montó el viernes): son sesiones de verdad y
+// sin ellas «1 de 2» contradiría lo hecho. { planificados, hechosPlan, fuera } o {} sin plan.
+export function resumenSemana(S) {
+  const dias = estadoDias(S);
+  if (!dias.length) return {};
+  const lunes = lunesISO(), enPlan = new Set(dias.map(d => d.sesion).filter(Boolean));
+  const conDia = new Set(dias.map(d => d.diaSemana));
+  const fuera = sesionesHechas(S).filter(s => s.fecha >= lunes && !enPlan.has(s.id) && !(s.origen && s.origen.tipo)
+    && !conDia.has(diaSemana(new Date(s.fecha + 'T12:00')))).length;
+  return { planificados: dias.length + fuera, hechosPlan: dias.filter(d => d.estado === 'hecho').length + fuera, fuera };
+}
 // El día que toca hoy: el de hoy si lo hay; si no, nada (se puede adelantar el siguiente).
 export function planDeHoy(S) {
   const d = estadoDias(S).find(x => x.estado === 'hoy');

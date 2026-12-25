@@ -328,9 +328,9 @@ for (let f = FACTOR_MIN; f <= FACTOR_MAX + 1e-9; f += 0.2) FACTORES.push(r2(f));
 
 // ── Raciones con sentido (C-NUT-MENU-3) ──
 // Cada plato se mueve solo dentro de un margen que deja un plato de verdad, no una cifra que cuadra:
-// - primero (crema, sopa, verdura, ensalada): entre unos 200 y 450 g en total; la energía que falte va al segundo,
+// - primero (crema, sopa, verdura, ensalada): entre unos 250 y 450 g en total; la energía que falte va al segundo,
 //   al pan o a una guarnición, nunca a una crema de casi un kilo;
-// - segundo: entre unos 120 y 260 g de su proteína principal en crudo (una ración de pescado o carne de verdad);
+// - segundo: entre unos 120 y 220 g de su proteína principal en crudo (una ración de pescado o carne de verdad);
 // - plato único de comida o cena: al menos 0,7 de la ración base (que llene) y como mucho unos 700 g en total y
 //   300 g de su carne o pescado;
 // - desayuno: de 0,6 a unos 450 g; merienda o media mañana: de 0,5 a unos 350 g.
@@ -454,7 +454,7 @@ export const POR_SEMANA = Object.freeze({ 'guarnicion-patata': 3, 'guarnicion-ar
 export const GUARNICIONES = new Set(['guarnicion-patata', 'guarnicion-arroz', 'guarnicion-pasta']);
 // - Un lácteo de complemento por comida (no tres parches en un desayuno) y dos al día; ninguno si el plato ya es de
 //   yogur, queso o leche.
-export const LACTEOS = new Set(['yogur', 'skyr', 'queso-batido', 'leche', 'yogur-soja']);
+export const LACTEOS = new Set(['yogur', 'skyr', 'queso-batido', 'leche', 'yogur-soja', 'queso-fresco']);
 // - La soja como complemento, solo en la dieta vegetariana o vegana (C-NUT-0-3: con todo, es la excepción).
 // En la vegetariana y la vegana, tres al día: con poca proteína de donde elegir, el yogur o la bebida de soja hacen falta.
 const maxLacteos = p => (p.dieta === 'omnivora' ? 2 : 3);

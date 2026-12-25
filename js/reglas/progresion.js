@@ -481,9 +481,9 @@ function sugerirBase(S, id, base, ctx) {
     let kg = kgUlt;
     // Todas las bajadas que tocan; se aplica la más fuerte (C-PARON-1, C-DOLOR-7, C-PROG-6).
     const bajadas = [];
-    if (paron) bajadas.push({ kg: bajarParon(e, kgUlt, p, paron.pct), txt: k => `Hace ${paron.txt} que no lo haces: empieza con ${es(k)} kg`, porParon: true });
-    if (peor24.length) bajadas.push({ kg: bajar(e, kgUlt, p, 0.3), txt: k => `Hoy te duele más que antes de la última sesión: ${k != null ? `baja a ${es(k)} kg` : 'usa una variante más suave'}; no subas hasta dos sesiones sin que el dolor suba` });
-    if (corto(ult) && corto(prev)) bajadas.push({ kg: bajar(e, kgUlt, p), txt: k => (k != null ? `Dos sesiones sin llegar a ${es(lo)} repeticiones: baja a ${es(k)} kg y vuelve a subir desde ahí` : `Dos sesiones sin llegar a ${es(lo)} repeticiones y ya estás en el peso más bajo: prueba una variante más fácil`) });
+    if (paron) bajadas.push({ kg: bajarParon(e, kgUlt, p, paron.pct), txt: k => `Hace ${paron.txt} que no lo haces: empieza con ${es(k, 2)} kg`, porParon: true });
+    if (peor24.length) bajadas.push({ kg: bajar(e, kgUlt, p, 0.3), txt: k => `Hoy te duele más que antes de la última sesión: ${k != null ? `baja a ${es(k, 2)} kg` : 'usa una variante más suave'}; no subas hasta dos sesiones sin que el dolor suba` });
+    if (corto(ult) && corto(prev)) bajadas.push({ kg: bajar(e, kgUlt, p), txt: k => (k != null ? `Dos sesiones sin llegar a ${es(lo)} repeticiones: baja a ${es(k, 2)} kg y vuelve a subir desde ahí` : `Dos sesiones sin llegar a ${es(lo)} repeticiones y ya estás en el peso más bajo: prueba una variante más fácil`) });
     const fuerte = bajadas.filter(b => b.kg != null).sort((a, b) => (asist ? b.kg - a.kg : a.kg - b.kg))[0] || bajadas[0];
     const extraDescarga = descarga ? ' Semana de descarga: menos series y 4 repeticiones de margen.' : '';
     if (fuerte) {
@@ -491,20 +491,20 @@ function sugerirBase(S, id, base, ctx) {
       if (paron) out.series = paron.series(base.series);
       out.motivo = fuerte.txt(fuerte.kg) + (paron && !fuerte.porParon ? ` (llevas ${paron.txt} sin hacerlo)` : '') + (paron ? `, con ${out.series} series.` : '.') + extraDescarga;
     } else if (descarga) {
-      out.motivo = `Semana de descarga: mismo peso (${es(kgUlt)} kg), menos series y deja 4 repeticiones de margen.`;
+      out.motivo = `Semana de descarga: mismo peso (${es(kgUlt, 2)} kg), menos series y deja 4 repeticiones de margen.`;
     } else if (listo && !freno) {
       const k = asist ? r2(kgUlt - p) : r2(kgUlt + p);
-      if (asist && k <= 0) out.motivo = `Ya casi no necesitas ayuda (${es(kgUlt)} kg): mantén y prueba la versión sin máquina cuando te veas con fuerza.`;
-      else { kg = k; out.tipo = 'sube'; out.motivo = asist ? `Quita ${es(p)} kg de ayuda: llegaste a ${es(hi)} en todas las series. Hoy basta con llegar a ${es(lo)}.` : `Sube ${es(p)} kg: llegaste a ${es(hi)} en todas las series. Hoy basta con llegar a ${es(lo)}.`; }
-    } else if (llego && freno) out.motivo = `Te tocaba subir, pero ${freno}: repite ${es(kgUlt)} kg.`;
-    else if (llego) out.motivo = `Llegaste a ${es(hi)} en todas: el siguiente peso es un salto grande, así que repite ${es(kgUlt)} kg y súbelo cuando llegues al tope dos veces seguidas o a ${es(hi + 2)}.`;
-    else if (top.length >= 2 && top.length < base.series && top.every(v => v >= hi)) out.motivo = freno ? `Mantén ${es(kgUlt)} kg: ${freno}.` : `Llegaste a ${es(hi)} en tus ${top.length} series; hoy son ${base.series}: mismo peso, ${es(kgUlt)} kg, y cuando llegues a ${es(hi)} en todas, subes.`;
-    else if (corto(ult)) out.motivo = `Repite ${es(kgUlt)} kg e intenta llegar a ${es(lo)} repeticiones en cada serie.`;
-    else { const obj = Math.min(hi, Math.floor(Math.max(...top, 0)) + 1); out.motivo = freno ? `Mantén ${es(kgUlt)} kg: ${freno}.` : `Mismo peso, ${es(kgUlt)} kg: intenta ${es(obj)} repeticiones por serie. Al llegar a ${es(hi)} en todas, subes.`; }
+      if (asist && k <= 0) out.motivo = `Ya casi no necesitas ayuda (${es(kgUlt, 2)} kg): mantén y prueba la versión sin máquina cuando te veas con fuerza.`;
+      else { kg = k; out.tipo = 'sube'; out.motivo = asist ? `Quita ${es(p, 2)} kg de ayuda: llegaste a ${es(hi)} en todas las series. Hoy basta con llegar a ${es(lo)}.` : `Sube ${es(p)} kg: llegaste a ${es(hi)} en todas las series. Hoy basta con llegar a ${es(lo)}.`; }
+    } else if (llego && freno) out.motivo = `Te tocaba subir, pero ${freno}: repite ${es(kgUlt, 2)} kg.`;
+    else if (llego) out.motivo = `Llegaste a ${es(hi)} en todas: el siguiente peso es un salto grande, así que repite ${es(kgUlt, 2)} kg y súbelo cuando llegues al tope dos veces seguidas o a ${es(hi + 2)}.`;
+    else if (top.length >= 2 && top.length < base.series && top.every(v => v >= hi)) out.motivo = freno ? `Mantén ${es(kgUlt, 2)} kg: ${freno}.` : `Llegaste a ${es(hi)} en tus ${top.length} series; hoy son ${base.series}: mismo peso, ${es(kgUlt, 2)} kg, y cuando llegues a ${es(hi)} en todas, subes.`;
+    else if (corto(ult)) out.motivo = `Repite ${es(kgUlt, 2)} kg e intenta llegar a ${es(lo)} repeticiones en cada serie.`;
+    else { const obj = Math.min(hi, Math.floor(Math.max(...top, 0)) + 1); out.motivo = freno ? `Mantén ${es(kgUlt, 2)} kg: ${freno}.` : `Mismo peso, ${es(kgUlt, 2)} kg: intenta ${es(obj)} repeticiones por serie. Al llegar a ${es(hi)} en todas, subes.`; }
     if (reentrada) out.series = reentrada.series(base.series);
     // C-PROG-7 · Con lesión en B0-B1 estable se sube un paso cada vez, nunca dos semanas seguidas.
     if (out.tipo === 'sube' && Object.keys(e.r || {}).some(z => (S.perfil.lesiones || []).some(l => l.activa && l.zona === z)) && subioHace(regs, asist) < 14) {
-      kg = kgUlt; out.tipo = 'igual'; out.motivo = `Con tu lesión se sube una semana sí y otra no: repite ${es(kgUlt)} kg.`;
+      kg = kgUlt; out.tipo = 'igual'; out.motivo = `Con tu lesión se sube una semana sí y otra no: repite ${es(kgUlt, 2)} kg.`;
     }
     out.kg = kg;
     return out;

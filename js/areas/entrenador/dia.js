@@ -242,6 +242,7 @@ export function reglaCardio(S, lugar, { minutos = 60, energia = 3, dolorAlto = f
   let [min, max] = CARDIO_MIN[prin];
   if (objs.slice(1).some(o => o === 'perder' || o === 'resistencia')) min = Math.max(min, +minutos >= 60 ? 15 : max); // C-OBJ-2, C-OBJ-4
   if (lugar === 'piscina') { min = prin === 'perder' || prin === 'resistencia' ? 15 : 10; max = 20; } // C-PISC-1, decisión 5
+  max = Math.max(max, min); // el secundario sube el mínimo: el máximo nunca queda por debajo (15-10 no es un rango)
   const salud = restriccionesSalud(S);
   let rpe = energia <= 2 || dolorAlto ? '3' : { perder: '4-5', resistencia: '4-6', salud: '3-5', natacion: '3-5' }[prin] || '3-4';
   if (salud.rpeMax && +rpe.slice(-1) > salud.rpeMax) rpe = String(salud.rpeMax);
@@ -761,18 +762,29 @@ export function montarDia(S, op) {
   const explicacion = [];
   const objs = objetivosDe(S).map(o => minus(OBJETIVOS[o] ? OBJETIVOS[o].nombre : o));
   const d0 = elegidos[0] ? dosis(S, elegidos[0], 0, lugar) : null;
-  explicacion.push(`${plantilla.nombre} en ${minus(LUGARES[lugar])} para unos ${minutos} minutos: ${elegidos.length} ejercicios principales${rehab.length ? `, ${rehab.length} para tu lesión` : ''}${cardio ? ' y cardio al final' : ''}.`);
+  const lineaPlantilla = n => `${plantilla.nombre} en ${minus(LUGARES[lugar])} para unos ${minutos} minutos: ${n} ejercicios principales${rehab.length ? `, ${rehab.length} para tu lesión` : ''}${cardio ? ' y cardio al final' : ''}.`;
+  explicacion.push(lineaPlantilla(elegidos.length));
   if (d0 && ex(elegidos[0].id).t === 'reps') explicacion.push(`Dosis para ${lista(objs)} y nivel ${['', 'principiante', 'intermedio', 'avanzado'][ctx.nivel]}: el primer básico va a ${d0.series} × ${d0.reps} con ${d0.descanso} s de descanso; los accesorios, más repeticiones y menos descanso.`);
   if (rehab.length) explicacion.push(`Ejercicios para ${lista([...new Set(rehab.map(r => nombreZona(r.zona)))])} al principio, con la dosis que suele recomendarse; lo que carga esa zona no aparece.`);
   if (cardio) explicacion.push(`Cardio de ${cardio.reps}: toda sesión lleva cardio, y los minutos salen de tu objetivo principal (${objs[0]}).`);
   const evitados = Object.values(an).filter(a => a.estado === 'molesta' || a.gusto === 'nogusta').map(a => ex(a.id).n.toLowerCase());
   if (evitados.length) explicacion.push(`Dejo fuera o al final ${lista(evitados.slice(0, 3))}: no te gusta o te ha molestado.`);
-  const estancados = elegidos.length ? Object.values(an).filter(a => a.estado === 'estancado' && !elegidos.some(e => e.id === a.id)) : [];
+  const estancados = elegidos.length ? Object.values(an).filter(a => a.estado === 'estancado' && ex(a.id) && ex(a.id).t === 'reps' && !elegidos.some(e => e.id === a.id)) : [];
   if (estancados.length) explicacion.push(`Cambio ${lista(estancados.slice(0, 2).map(a => ex(a.id).n.toLowerCase()))} por variantes: llevabas 4 sesiones sin mejorar.`);
   explicacion.unshift(resumenDia(S, { plantilla, lugar, elegidos, rehab, cardio, an, carga, extraCardio: op.extraCardio || 0, dolorHoy: ctx.dolorHoy }));
   const dia = { fuente: 'reglas', lugar, minutos, nombre: plantilla.nombre, foco: [...new Set(elegidos.map(e => MUSCULOS[e.m[0]]))].slice(0, 4).join(', '), tipo, explicacion, calentamiento, ejercicios, vuelta };
   // Validador único también al montar los días (C-PRIN-3).
+  const [exp0, exp1] = explicacion, focoAntes = dia.foco; // como estaban: el validador puede cambiarlos en su sitio
   const v = validarSesion(S, dia, { lugar, minutos, dolorHoy: ctx.dolorHoy, energia: ctx.energia, futuro: ctx.futuro, origen: 'reglas', k, tipo, usados }); // usados: C-TIEMPO-5 rota en el plan
+  // Si el validador ha quitado principales (tiempo, energía, techo semanal), el porqué y el foco hablan de lo que
+  // queda: no se nombran músculos que ya no están en la sesión.
+  const fin = v.sesion.ejercicios.filter(x => x.rol === 'principal' && ex(x.id)).map(x => ex(x.id));
+  if (fin.length && (fin.length !== elegidos.length || fin.some((e, i) => e.id !== elegidos[i].id))) {
+    const ex0 = v.sesion.explicacion;
+    if (ex0[0] === exp0) ex0[0] = resumenDia(S, { plantilla, lugar, elegidos: fin, rehab, cardio, an, carga, extraCardio: op.extraCardio || 0, dolorHoy: ctx.dolorHoy });
+    if (ex0[1] === exp1) ex0[1] = lineaPlantilla(fin.length);
+    if (fin.length && v.sesion.foco === focoAntes) v.sesion.foco = [...new Set(fin.map(e => MUSCULOS[e.m[0]]))].slice(0, 4).join(', ');
+  }
   v.sesion.explicacion = [...v.sesion.explicacion, ...v.cambios.map(c => 'Ajustado por la app: ' + c)];
   return v.sesion;
 }

@@ -7,7 +7,7 @@
 import { acciones, ir, pintar } from '../../nucleo/router.js';
 import { estado, cambiar, escuchar, hoyISO } from '../../nucleo/estado.js';
 import { h, ICONOS, abrirHoja, cerrarHoja, aviso, confirmar, $, $$, es, mmss, plural } from '../../nucleo/ui.js';
-import { enLinea, esTopeIA } from '../../nucleo/api.js';
+import { enLinea, esTopeIA, hayCodigo } from '../../nucleo/api.js';
 import { diaSemana, sesionDeHoy, sesionTocada } from '../../nucleo/modelo.js';
 import { info as cronometro } from '../sesion/temporizador.js';
 import { LUGARES, DIAS, DIAS_CORTOS, MUSCULOS, NIVELES } from '../../datos/constantes.js';
@@ -163,7 +163,7 @@ function selectorDolor(z, quitable) {
 // «Pedírsela igualmente al entrenador IA» solo cuando de verdad se puede pedir: no con dolor de 7 o más, con
 // datos de salud que piden la sesión suave, con una de «Mis sesiones», sin red ni con la casilla de alarma
 // (C-DOLOR-4, C-SALUD-1, C-ALAR-1; E12). Con la casilla ya marcada sigue a la vista para poder quitarla.
-const puedeForzarIA = pv => !esLibre() && enLinea() && !ci.mia && !ci.alarma && !['dolor', 'salud', 'mia', 'red'].includes(pv.ia.por) && (!pv.ia.usar || ci.forzarIA);
+const puedeForzarIA = pv => !esLibre() && enLinea() && !ci.mia && !ci.alarma && !['dolor', 'salud', 'mia', 'red'].includes(pv.ia.por) && hayCodigo() && (!pv.ia.usar || ci.forzarIA);
 function htmlPrevia(pv) {
   return `<section class="previa" aria-live="polite" aria-labelledby="ci-t-previa">
       <h3 id="ci-t-previa">Con lo que me dices</h3>
@@ -346,7 +346,7 @@ export function notaFallo(s) {
   const crono = cronometro();
   const tocada = sesionTocada(s) || !!(crono && crono.meta && crono.meta.sesion === s.id);
   // Tras el tope diario de la IA no se ofrece reintentar: volvería a dar el mismo 429 (S1).
-  const puede = s.estado === 'pendiente' && !tocada && f.reintentable !== false && !esTopeIA(f.motivo);
+  const puede = s.estado === 'pendiente' && !tocada && f.reintentable !== false && !esTopeIA(f.motivo) && hayCodigo();
   const acciones = [puede && enLinea() ? `<button type="button" class="boton boton--secundario" data-act="entrenador.reintentarIA" data-v="${h(s.id)}">${ICONOS.ia}Reintentar con IA</button>` : '', enlaceCodigo(f.motivo)].join('');
   return `<div class="aviso aviso--aviso nota-fallo" role="note">${ICONOS.alerta}<div class="aviso-texto">
     <p><b>La ha hecho la app</b> porque ${h(f.motivo)}.</p>
@@ -360,7 +360,7 @@ export function notaFallo(s) {
 function notaFalloPlan(p) {
   const f = p && p.iaFallo;
   if (!f || esLibre()) return '';
-  const acciones = [enLinea() && !esTopeIA(f.motivo) ? `<button type="button" class="boton boton--secundario" data-act="entrenador.reintentarPlan">${ICONOS.ia}Reintentar con IA</button>` : '', enlaceCodigo(f.motivo)].join('');
+  const acciones = [enLinea() && !esTopeIA(f.motivo) && hayCodigo() ? `<button type="button" class="boton boton--secundario" data-act="entrenador.reintentarPlan">${ICONOS.ia}Reintentar con IA</button>` : '', enlaceCodigo(f.motivo)].join('');
   return `<div class="aviso aviso--aviso nota-fallo" role="note">${ICONOS.alerta}<div class="aviso-texto">
     <p><b>La semana la ha hecho la app</b> porque ${h(f.motivo)}.</p>
     ${enLinea() ? '' : '<p>Cuando tengas conexión podrás reintentarlo con la IA.</p>'}
@@ -381,6 +381,8 @@ function hojaPlan() {
     <div class="grupo"><p class="grupo-et" id="ps-g-lugar">Dónde</p><div class="chips" role="group" aria-labelledby="ps-g-lugar">${lugaresPosibles(S, S.perfil.lugares).map(l => chip(ps.lugares.includes(l), LUGARES[l], `data-act="entrenador.psLugar" data-v="${h(l)}"`)).join('')}</div>${avisoSinPiscina(S)}</div>
     ${libres.length && esLibre() ? `<div class="hoja-botones"><button type="button" class="boton boton--ancho" data-act="entrenador.crearPlan" data-ia="0">Montar mi semana</button></div>
       <p class="ayuda">${plural(libres.length, 'día', 'días')} por planificar${hechos.length ? '; lo que ya has hecho se queda' : ''}.</p>`
+    : libres.length && !hayCodigo() ? `<div class="hoja-botones"><button type="button" class="boton boton--ancho" data-act="entrenador.crearPlan" data-ia="0">Montar mi semana</button></div>
+      <p class="ayuda">${plural(libres.length, 'día', 'días')} por planificar${hechos.length ? '; lo que ya has hecho se queda' : ''}. La monta la app: para que lo haga el entrenador IA, pon el código de acceso en Perfil › Ajustes.</p>`
     : libres.length ? `<div class="hoja-botones"><button type="button" class="boton boton--ancho" data-act="entrenador.crearPlan" data-ia="1" ${red ? '' : 'disabled aria-disabled="true" aria-describedby="ps-sin-red"'}>${ICONOS.ia}Que me la monte el entrenador IA</button>
       ${red ? '' : '<p class="boton-motivo" id="ps-sin-red">Necesita conexión. Mientras tanto, hazla con la app.</p>'}
       <button type="button" class="boton boton--secundario boton--ancho" data-act="entrenador.crearPlan" data-ia="0">Hacerla con la app (sin gastar IA)</button></div>
