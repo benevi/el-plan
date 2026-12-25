@@ -11,7 +11,7 @@ import { analizarEjercicios, leerComentario } from '../../reglas/contexto.js';
 import { sugerir, cargaMuscular, hechasConSueltos, ajusteCargado, semanaDescarga, seriesDescarga, topeSeries } from '../../reglas/progresion.js';
 import { nivelesZona, ex, ZONAS } from '../../reglas/catalogo.js';
 import { LUGARES, MUSCULOS } from '../../datos/constantes.js';
-import { riesgoHoy, montarDia, tiempoSesion, lista, minus, frase, dosis, tipoParaLugar, bandasHoy, maxDolorHoy, nombreZona, contextoDia, valePrincipal, permitidoBase, minutosSesion, calentamientoDe, vueltaDe } from './dia.js';
+import { riesgoHoy, montarDia, tiempoSesion, lista, minus, frase, dosis, tipoParaLugar, bandasHoy, maxDolorHoy, nombreZona, contextoDia, valePrincipal, permitidoBase, minutosSesion, calentamientoDe, vueltaDe, cardioDeHoy } from './dia.js';
 import { diaDolorAlto } from './dolor-alto.js';
 import { validarSesion, esUltimoRecurso, topeMinutos, LUGAR_TXT } from './validar.js';
 import { avisosConsulta, T8 } from './alarma.js';
@@ -170,12 +170,14 @@ export function ajustarAlCheckin(S, dia, ci) {
     const prin = ej.filter(x => x.rol === 'principal');
     if (prin.length > tope) { const quitar = prin.slice(tope).map(x => x.id); ej = ej.filter(x => !quitar.includes(x.id)); }
     const c = ej.find(x => x.rol === 'cardio');
-    if (c) c.nota = `${c.reps} suaves (esfuerzo 3 de 10): hoy tienes poca energía (${energia}/5). Ritmo en el que puedas hablar, sin intervalos.`;
+    if (c) { Object.assign(c, cardioDeHoy(S, c, { lugar: ci.lugar, minutos, energia, dolorHoy })); c.nota = `${c.reps} suaves (esfuerzo 3 de 10): hoy tienes poca energía (${energia}/5). Ritmo en el que puedas hablar, sin intervalos.`; }
     cambios.push(`Energía ${energia === 1 ? 'muy baja' : 'baja'}: una serie menos${antes > tope ? `, ${antes - tope} ejercicio${antes - tope > 1 ? 's' : ''} menos` : ''}, cardio suave y sin subir peso.`);
   } else if (energia === 5) {
     const p = ej.find(x => x.rol === 'principal' && ex(x.id).t === 'reps');
     if (p && p.series < topeSeries(S.perfil.nivel)) { p.series++; cambios.push(`Energía a tope: una serie más de ${ex(p.id).n.toLowerCase()}.`); } // D-B (S14)
   }
+  // Intervalos del plan que hoy ya no tocan (dolor de pierna o lumbar en B2…): ritmo cómodo (C-CARDIO-4).
+  if (energia > 2) ej = ej.map(x => (x.rol === 'cardio' ? cardioDeHoy(S, x, { lugar: ci.lugar, minutos, energia, dolorHoy }) : x));
 
   // Tiempo disponible: si sobra mucho, más principales (si falta, lo cuadra el validador con C-TIEMPO-2).
   let t = tiempoSesion({ ...base, ejercicios: ej });

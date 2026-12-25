@@ -10,7 +10,7 @@ import { ex, ZONAS, disponibles, nivelesZona, riesgo } from '../../reglas/catalo
 import { MUSCULOS, OBJETIVOS, DIAS, LUGARES } from '../../datos/constantes.js';
 import { validarSesion, topeMinutos } from './validar.js';
 import { lugaresPosibles, piscinaVetada, lugarSinPiscina, conPareja, paraDia } from '../../reglas/ayudante.js';
-import { montarDia, objetivosDe, tiene, lista, minus, minusNombre, sincronizarDosis, contextoDia, valePrincipal, dosis, porQueEjercicio, tiempoEj, tiempoSesionExacto, riesgoHoy } from './dia.js';
+import { montarDia, objetivosDe, tiene, lista, minus, minusNombre, sincronizarDosis, contextoDia, valePrincipal, dosis, porQueEjercicio, tiempoEj, tiempoSesionExacto, riesgoHoy, programarIntervalos } from './dia.js';
 
 const GRANDES = ['pecho', 'espalda', 'cuadriceps', 'gluteo', 'isquios', 'hombro'];
 const PEQUEÑOS = ['biceps', 'triceps', 'gemelo', 'core'];
@@ -481,6 +481,8 @@ export function planReglas(S, semana, { hechas = [], previos = [] } = {}) {
   sinChoques(out, prev);
   completarPrincipales(S, out, obj, prev);
   out.forEach(sincronizarDosis);
+  // C-CARDIO-4 · Intervalos en 1-2 días fijos y no seguidos, si se permiten (nunca en descarga, C-DESCARGA-1).
+  const conIntervalos = desc.toca ? [] : programarIntervalos(S, out, prev);
   const vol = volumenSemana(semanaT());
   const hechasTxt = hechas.length ? ` Ya llevas ${hechas.length} sesión${hechas.length > 1 ? 'es' : ''} esta semana y lo que queda lo tiene en cuenta.` : '';
   const zonas = S.perfil.lesiones.filter(l => l.activa).map(l => (ZONAS[l.zona] || {}).corta).filter(Boolean);
@@ -496,6 +498,7 @@ export function planReglas(S, semana, { hechas = [], previos = [] } = {}) {
       out.some(d => d.lugar !== 'piscina') && `Volumen semanal (series): ${GRANDES.map(m => `${minus(MUSCULOS[m])} ${Math.round(vol[m] || 0)}`).join(', ')}. Para tu nivel: ${lo}-${hi}, sin pasar de ${obj.musculos.pecho.techo}.`,
       zonas.length ? `Lesiones (${lista(zonas.map(minus))}): fuera lo que las carga y rehabilitación en cada sesión.` : '',
       (() => { const np = out.filter(d => d.lugar === 'piscina').length; return np ? `Piscina ${np} día${np > 1 ? 's' : ''}: ${tiene(S, 'natacion') ? 'técnica y resistencia en el agua' : 'cardio y trabajo sin impacto'}.` : ''; })(),
+      conIntervalos.length && `Intervalos el ${lista(conIntervalos.map(d => minus(DIAS[d])))}: como mucho 2 días por semana y no seguidos; los demás días, cardio a ritmo cómodo.`,
       conFijos && textoJuntos(out),
       ...t.notas,
     ].filter(Boolean).join(' '),

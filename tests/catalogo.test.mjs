@@ -14,9 +14,11 @@ const existeOPendiente = id => !!ex(id);
 
 // 159 + 19 nuevos del PR 9 + 4 de cardio del PR 8 (docs/criterio.md, sección 18) + 4 de la espalda alta (sección 12.9)
 // + 1 de cardio sentado para pierna y brazo a la vez (S7) + 6 de pie o con apoyo para la calle (S16 y revisión del PR #48), decisiones de Víctor
-// del 23-11-2026 (C-CARDIO-6, C-EST-4).
-test('el catálogo tiene 193 ejercicios', () => {
-  assert.equal(EJERCICIOS.length, 193);
+// del 23-11-2026 (C-CARDIO-6, C-EST-4). + 11 de la tanda 2b de la revisión del entrenador: 7 para entrenar pierna y pecho con
+// la rodilla o el hombro tocados (C-VOL-4), peso muerto con barra y hexagonal, braza y mariposa, y un curl femoral
+// deslizante de principiante para casa.
+test('el catálogo tiene 204 ejercicios', () => {
+  assert.equal(EJERCICIOS.length, 204);
 });
 
 test('ids y nombres únicos; ids en minúsculas con guiones', () => {

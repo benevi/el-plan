@@ -88,6 +88,17 @@ export function disponibles(perfil, lugar, { dolorHoy = {}, nivelMax, permitido 
 export const puntosTipo = (e, orig) => (e.tipo === orig.tipo ? 4 : 0) - (e.tipo === 'propia' && orig.tipo !== 'propia' ? 8 : 0);
 // nivel: tope de nivel para un principal (C-DOSIS-10: niv ≤ nivel; si no hay ninguno, los de menor nivel).
 // Sin él (una de «Mis sesiones», C-MIA-2), hasta un nivel más, como hasta ahora.
+// Variantes pensadas para entrenar el músculo con una zona tocada (C-VOL-4: −50 %, no 0). Sin lesión activa ni dolor
+// de hoy en esa zona quedan por detrás de los de siempre (al elegir y al cambiar uno por otro).
+export const PARA_ZONA = { 'extension-cuadriceps-corta': 'rodilla', 'extension-terminal-rodilla-banda': 'rodilla', 'sentadilla-pared-carga': 'rodilla',
+  'sentadilla-espanola': 'rodilla', 'press-suelo-mancuernas': 'hombro', 'press-neutro-mancuernas': 'hombro' };
+export const fueraDeZona = (id, zonasActivas) => !!PARA_ZONA[id] && !zonasActivas[PARA_ZONA[id]];
+const zonasDe = (perfil, dolorHoy) => {
+  const z = {};
+  (perfil.lesiones || []).forEach(l => { if (l && l.activa !== false) z[l.zona] = true; });
+  Object.keys(dolorHoy || {}).forEach(k => { if (+dolorHoy[k] > 0) z[k] = true; });
+  return z;
+};
 export function alternativas(orig, lugar, perfil, { excluir = [], dolorHoy = {}, nivel = null, permitido } = {}) {
   const mat = new Set(orig.mat);
   let cand = disponibles(perfil, lugar, { dolorHoy, permitido }).filter(e => e.id !== orig.id && !excluir.includes(e.id) && (e.m[0] === orig.m[0] || orig.m.includes(e.m[0])));
@@ -95,7 +106,8 @@ export function alternativas(orig, lugar, perfil, { excluir = [], dolorHoy = {},
     const ok = cand.filter(e => e.niv <= nivel);
     cand = ok.length ? ok : cand.filter(e => e.niv === Math.min(...cand.map(x => x.niv)));
   }
+  const activas = zonasDe(perfil, dolorHoy);
   return cand
-    .map(e => ({ e, p: (e.m[0] === orig.m[0] ? 10 : 0) + e.mat.filter(m => mat.has(m)).length * 3 + (e.t === orig.t ? 2 : 0) + puntosTipo(e, orig) - Math.abs(e.niv - orig.niv) + ((perfil.gustos || {})[e.id] === 'gusta' ? 3 : 0) - ((perfil.gustos || {})[e.id] === 'nogusta' ? 4 : 0) }))
+    .map(e => ({ e, p: (e.m[0] === orig.m[0] ? 10 : 0) + e.mat.filter(m => mat.has(m)).length * 3 + (e.t === orig.t ? 2 : 0) + puntosTipo(e, orig) - Math.abs(e.niv - orig.niv) + ((perfil.gustos || {})[e.id] === 'gusta' ? 3 : 0) - ((perfil.gustos || {})[e.id] === 'nogusta' ? 4 : 0) - (fueraDeZona(e.id, activas) ? 4 : 0) }))
     .sort((a, b) => b.p - a.p).map(x => x.e);
 }

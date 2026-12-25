@@ -5,7 +5,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { fijarFecha, modulo } from './ayuda/comun.mjs';
-import { nuevoS, ent, cat, lesiones } from './ayuda/node.mjs';
+import { nuevoS, ent, cat, lesiones, datos } from './ayuda/node.mjs';
 
 fijarFecha('2026-11-18T10:00');
 const dia = await import(modulo('js/areas/entrenador/dia.js'));
@@ -193,8 +193,10 @@ test('C-TIEMPO-5, C-EST-1, C-CAL-2 (revisión del PR #54): calentamiento y vuelt
     const esperado = dia.vueltaDe(nuevoS({ objetivos: ['perder'], nivel: 2, lesiones: [L(z, 3)] }), dia.contextoDia(nuevoS({ objetivos: ['perder'], nivel: 2, lesiones: [L(z, 3)] }), { lugar: 'gym', minutos: 30, dolorHoy: { [z]: 5 } }), [e], { total: 3 });
     assert.deepEqual(s.vuelta.map(t => t.nombre), esperado.map(t => t.nombre), `${z}: ${p.id}`);
     const sup = SUP.includes(e.m[0]);
+    // «Siempre que la zona los permita» (C-EST-1): con la rodilla a 5, los estiramientos de cuádriceps la cargan (r=2).
+    const sinEstiramiento = !datos.EJERCICIOS.some(t => t.m[0] === 'movilidad' && /^estiramiento/.test(t.id) && (t.s || []).includes(e.m[0]) && !(t.r || {})[z]);
     assert.ok(s.calentamiento.length >= 2 && s.vuelta.length >= 2, z);
-    assert.ok(sup || !s.vuelta.every(t => !t.id || /pectoral|hombro/.test(t.id) || !cat.ex(t.id)), `${z}: la vuelta no estira lo trabajado (${e.m[0]})`);
+    assert.ok(sup || sinEstiramiento || !s.vuelta.every(t => !t.id || /pectoral|hombro/.test(t.id) || !cat.ex(t.id)), `${z}: la vuelta no estira lo trabajado (${e.m[0]})`);
     assert.ok(dia.tiempoSesionExacto(s) <= 30);
   }
   assert.ok(n > 0);
