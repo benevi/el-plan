@@ -11,7 +11,7 @@ import { esSuelta } from '../../nucleo/modelo.js';
 import { ex } from '../../reglas/catalogo.js';
 import { LUGARES, NIVELES } from '../../datos/constantes.js';
 import { medidorNivel } from '../../reglas/contexto.js';
-import { estadoDias } from '../entrenador/plan.js';
+import { resumenSemana } from '../entrenador/plan.js';
 import { constancia, fuerza, salud, lecturaPeso, dolor, constanciaSemanas, rachaSemanas, sesionesPorMes, puntosFecha, dolorPorMes } from './analisis.js';
 import { linea, barras, vasos, activar, cifraSola } from './graficos.js';
 import { rangosSalud, textoFalta, limiteCintura } from './rangos.js';
@@ -24,11 +24,11 @@ const signo = v => (v > 0 ? '+' : v < 0 ? '−' : '') + es(Math.abs(v));
 const minus = t => String(t || '').toLowerCase();
 
 // Tarjeta para Hoy. opciones: { planificados, hechosPlan } si hay plan de la semana.
-export function tarjetaConstancia(S, { planificados, hechosPlan } = {}) {
+export function tarjetaConstancia(S, { planificados, hechosPlan, fuera = 0 } = {}) {
   const c = constancia(S, 4);
   if (!c.total) return '';
-  const conPlan = planificados > 0;
-  const hechas = conPlan ? hechosPlan || 0 : c.estaSemana, meta = conPlan ? planificados : c.objetivo;
+  const conPlan = planificados > 0 && !fuera; // con sesiones fuera del plan, se cuentan como sesiones
+  const hechas = planificados > 0 ? hechosPlan || 0 : c.estaSemana, meta = planificados > 0 ? planificados : c.objetivo;
   return `<section class="tarjeta constancia-hoy">
     <div class="fila-dato"><div class="grow"><h2>Constancia</h2>
       <p>${hechas >= meta ? `<b>Semana cumplida</b> · ${hechas} de ${meta}` : `<b>${hechas} de ${meta}</b> ${conPlan ? (meta === 1 ? 'día del plan' : 'días del plan') : meta === 1 ? 'sesión' : 'sesiones'} esta semana`}</p></div>
@@ -38,10 +38,7 @@ export function tarjetaConstancia(S, { planificados, hechosPlan } = {}) {
 }
 
 // Días del plan de esta semana (como en Hoy): { planificados, hechosPlan }.
-function delPlan(S) {
-  const dias = estadoDias(S);
-  return dias.length ? { planificados: dias.length, hechosPlan: dias.filter(d => d.estado === 'hecho').length } : {};
-}
+const delPlan = S => resumenSemana(S);
 
 function bloqueNivel(S) {
   const m = medidorNivel(S), p = S.perfil;
@@ -61,7 +58,7 @@ function seccionConstancia(S) {
     </ul>`;
   if (c.semanasActivo <= 1) {
     return `<section class="tarjeta bloque prog-sec" aria-labelledby="t-c"><h2 class="bloque-titulo" id="t-c">Constancia</h2>
-      <p><b>${+actual.n} de ${+actual.meta}</b> ${plan.planificados ? 'días del plan' : 'sesiones'} esta semana. Es tu primera semana: aquí verás cada semana cómo vas.</p>
+      <p><b>${+actual.n} de ${+actual.meta}</b> ${plan.planificados && !plan.fuera ? 'días del plan' : 'sesiones'} esta semana. Es tu primera semana: aquí verás cada semana cómo vas.</p>
       ${datos}${bloqueNivel(S)}</section>`;
   }
   const racha = rachaSemanas(constanciaSemanas(S, 104, plan));
@@ -69,7 +66,7 @@ function seccionConstancia(S) {
   const conMeses = meses.filter(m => m.n).length >= 2;
   const total12 = meses.reduce((a, m) => a + m.n, 0);
   const frase = racha > 1 ? `${racha} semanas seguidas cumpliendo lo previsto.`
-    : actual.n >= actual.meta ? `Esta semana, cumplida: ${+actual.n} de ${+actual.meta}.` : `Esta semana llevas ${+actual.n} de ${+actual.meta} ${plan.planificados ? 'días del plan' : 'sesiones'}.`;
+    : actual.n >= actual.meta ? `Esta semana, cumplida: ${+actual.n} de ${+actual.meta}.` : `Esta semana llevas ${+actual.n} de ${+actual.meta} ${plan.planificados && !plan.fuera ? 'días del plan' : 'sesiones'}.`;
   return `<section class="tarjeta bloque prog-sec" aria-labelledby="t-c"><h2 class="bloque-titulo" id="t-c">Constancia</h2>
     <p class="prog-frase">${h(frase)}</p>
     ${vasos({ titulo: 'Últimas 8 semanas', semanas: sem })}
@@ -88,7 +85,7 @@ function seccionFuerza(S) {
     ${f.mediana != null ? `<p class="dato-grande"><b class="cifra">${signo(f.mediana)} %</b><span>de fuerza en ${plural(+f.semanas, 'semana', 'semanas')}, mediana de ${cuenta(+f.comparados, 'ejercicio', 'ejercicios')}${f.records ? `, ${cuenta(+f.records, 'récord', 'récords')} en la última vez` : ''}</span></p>` : '<p class="texto-2">Repite un ejercicio con kilos para ver la comparación.</p>'}
     ${pts.length >= 2 ? linea({ titulo: `${top.n}: 1RM estimado de cada sesión`, unidad: 'kg', valores: pts.map(p => p.v), etiquetas: pts.map(p => p.etiqueta), cab: 'Fecha', paso: 2.5, recorrido: 'las sesiones' }) : ''}
     <ul class="lista">${f.filas.slice(0, 12).map(x => `<li><button type="button" class="fila" data-act="progreso.ejercicio" data-id="${h(x.id)}">
-      <span class="crece"><b>${h(x.n)}</b><span>${cuenta(+x.veces, 'vez', 'veces')}, último ${es(x.ultimoKg)} kg${x.record ? ', récord' : ''}</span></span>
+      <span class="crece"><b>${h(x.n)}</b><span>${cuenta(+x.veces, 'vez', 'veces')}, último ${es(x.ultimoKg, 2)} kg${x.record ? ', récord' : ''}</span></span>
       ${x.cambio != null ? `<span class="insignia cifra${x.cambio > 0 ? ' insignia--bien' : x.cambio < -5 ? ' insignia--aviso' : ''}">${signo(x.cambio)} %</span>` : ''}${ICONOS.sig}</button></li>`).join('')}</ul>
     <p class="meta">Se compara el 1RM estimado (fórmula de Epley con tus kilos y repeticiones) de la primera y la última vez dentro de las ${+f.semanas} semanas.</p></section>`;
 }

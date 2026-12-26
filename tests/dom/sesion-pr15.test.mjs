@@ -87,6 +87,11 @@ test('«Cambiar por otro» con series hechas: confirmando, lo hecho se queda y e
   assert.deepEqual(viejo.sets.map(z => z.hecha), [true]);
   assert.equal(n.id, nuevo);
   assert.equal(n.sets.length, 2);
+  // Revisión del PR #84 (M3): lo que se pidió se guarda, y sobrevive a recargar (normalizador), para que 1 hecha
+  // de 3 no cuente como «todas al tope» (C-PROG-2).
+  assert.equal(viejo.previstas, 3);
+  const { normalizarEstado } = await import(modulo('js/nucleo/normalizar.js'));
+  assert.equal(normalizarEstado(JSON.parse(JSON.stringify(a.estado.estado()))).estado.sesiones.s1.ejercicios[0].previstas, 3);
 });
 
 test('el dolor del cierre parte del último apuntado si no hay check-in ni lesión que lo diga', async () => {

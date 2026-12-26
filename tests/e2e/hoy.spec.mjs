@@ -70,6 +70,7 @@ async function escenario(page, persona, e = {}) {
       S.perfil.lugares = V ? ['gym', 'casa'] : ['gym', 'piscina'];
       S.perfil.disponibilidad = { dias: 4, minutos: 60, diasSemana: [1, 3, 5, 6] };
       S.perfil.usoIA = 'auto';
+      S.ajustes.codigo = 'secreto'; // con código: sin él no se ofrece la IA (auditoría del 25-12)
       if (!V) S.perfil.lesiones = [{ id: 'l1', tipo: 'recurrente', zona: 'lumbar', dolor: 3, desde: '2025-01-01', nota: '', activa: true }];
       S.misSesiones = [{ id: 'm1', nombre: V ? 'Abdominales y flexiones' : 'Core de los martes', lugar: 'gym', minutos: 30, creada: '2026-11-01T10:00:00.000Z',
         ejercicios: [{ id: 'crunch', rol: 'principal', series: 3, reps: '15', descanso: 45 }, { id: 'flexiones', rol: 'principal', series: 3, reps: '10', descanso: 60 }] }];

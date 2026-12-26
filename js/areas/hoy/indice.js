@@ -17,6 +17,7 @@ import { sesionDeHoy, diaSemana, trabajoHecho, esSuelta } from '../../nucleo/mod
 import { enLinea } from '../../nucleo/api.js';
 import { LUGARES, DIAS, DIAS_CORTOS } from '../../datos/constantes.js';
 import { tarjetaPlan, planDeHoy, planDeLaSemana, estadoDias, notaFallo, minutosDe, plural, focoTexto, lugarDia } from '../entrenador/indice.js';
+import { resumenSemana } from '../entrenador/plan.js';
 import { siguientePendiente, sinEntrenarHoy, T2, misSesiones, MAX_MIAS } from '../entrenador/entrenador.js';
 import { miaVetada, motivoMiaVetada } from '../../reglas/ayudante.js';
 import { info as cronometro, parar as pararCronometro } from '../sesion/temporizador.js';
@@ -197,9 +198,8 @@ function vista() {
   const S = estado(), nombre = nombreDe(S);
   const sinPerfil = !S.perfil.objetivos.length;
   const plan = planDeLaSemana(S);
-  const dias = estadoDias(S);
   const constancia = typeof progreso.tarjetaConstancia === 'function'
-    ? progreso.tarjetaConstancia(S, plan ? { planificados: dias.length, hechosPlan: dias.filter(d => d.estado === 'hecho').length } : {}) : '';
+    ? progreso.tarjetaConstancia(S, plan ? resumenSemana(S) : {}) : '';
   let cuerpo, accion;
   if (sinPerfil) {
     cuerpo = tarjeta('Primero', 'Cuéntale a tu entrenador quién eres', '<p class="datos">Objetivos, nivel, lesiones, dónde entrenas y cuántos días puedes. Sin eso va a ciegas.</p>', 'primera');

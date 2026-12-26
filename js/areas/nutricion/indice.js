@@ -45,7 +45,7 @@ import { menuSemana, iaMenuPosible, huellaMenu, revalidar } from './ia.js';
 import { firmaDia } from './propuesta.js';
 import { cumpleComun, platosPrincipales, esComun } from './comun.js';
 import { comunDeseado, desajusteJuntos, menuComunPara, proponer, otraVuelta, lineaJuntos, menuJuntosPosible, menuJuntosApagado, apagarMenuJuntos, escucharMenuJuntos, varianteDePareja, racionesDeLaPareja } from './juntos.js';
-import { enLinea, esTopeIA } from '../../nucleo/api.js';
+import { enLinea, esTopeIA, hayCodigo } from '../../nucleo/api.js';
 
 const svg = d => `<svg class="icono" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">${d}</svg>`;
 export const ICONOS_COMIDA = {
@@ -329,7 +329,7 @@ function notaFuente(m, cifras = true) {
   if (esLibre()) return '';
   const f = m.iaFallo;
   if (f) {
-    const acciones = [enLinea() && !esTopeIA(f.motivo) ? `<button type="button" class="boton boton--secundario" data-act="comida.reintentarIA">${ICONOS.ia}Reintentar con IA</button>` : '', enlaceCodigo(f.motivo)].join('');
+    const acciones = [enLinea() && !esTopeIA(f.motivo) && hayCodigo() ? `<button type="button" class="boton boton--secundario" data-act="comida.reintentarIA">${ICONOS.ia}Reintentar con IA</button>` : '', enlaceCodigo(f.motivo)].join('');
     return `<div class="aviso aviso-linea aviso--aviso nota-fallo" role="note">${ICONOS.alerta}<div class="aviso-texto">
       <p><b>Menú hecho por la app</b> porque ${h(f.motivo)}.</p>
       ${enLinea() ? '' : '<p>Cuando tengas conexión podrás pedírselo a la IA.</p>'}
@@ -1010,6 +1010,7 @@ acciones({
   // «Reintentar con IA» de la nota «Menú hecho por la app porque…»: la misma semana y semilla, ahora con la IA.
   'comida.reintentarIA': async () => {
     if (espera || !iaMenuPosible()) return;
+    if (!hayCodigo()) return; // sin código no se ofrece (notaFuente): no rehace el menú con reglas fingiendo IA
     if (!await confirmar('¿Pedir el menú de esta semana a la IA? Se cambian todos los platos (también los que ya hayas cambiado a mano).', { si: 'Pedírselo a la IA' })) return;
     prepararConIA({ listo: 'Menú nuevo listo' });
   },

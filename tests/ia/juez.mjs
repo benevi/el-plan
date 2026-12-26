@@ -186,7 +186,10 @@ function problemasReparto(dias, porDia, ref) {
   const suaves = porDia.filter(d => d.suave).length, fuerza = dias.filter(deFuerza).length;
   if (suaves > suavesRef) out.push(`${suaves} días suaves y el reparto pone ${suavesRef} (C-REP-2)`);
   if (fuerza < fuerzaRef) out.push(`${fuerza} días de fuerza y el reparto pone ${fuerzaRef} (C-REP-2)`);
-  const posibles = new Set(ref.dias.filter(d => /^full/.test(d.tipo || '')).flatMap(patrones));
+  // Lo que el reparto de las reglas lleva en TODOS sus cuerpos completos: con una zona en B2 y poco tiempo, la rodilla
+  // (o la cadera) puede caber solo algún día (C-VOL-4 a −50 %, no a 0), y eso no se le exige a cada día de la IA.
+  const fulls = ref.dias.filter(d => /^full/.test(d.tipo || '')).map(patrones);
+  const posibles = new Set(Object.keys(PATRONES).filter(p => fulls.length && fulls.every(ps => ps.includes(p))));
   dias.filter(deFuerza).forEach(d => {
     const r = ref.dias.find(x => x.diaSemana === d.diaSemana);
     if (!r || !/^full/.test(r.tipo || '')) return;

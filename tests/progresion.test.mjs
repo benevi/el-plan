@@ -281,9 +281,11 @@ test(`fuzz con semilla de ${N_FUZZ} historiales: sin NaN, negativos, saltos de m
       const asist = prog.esAsistida(e);
       const ref = kgs.length ? (asist ? Math.min(...kgs) : Math.max(...kgs)) : null;
       if (sg.tipo === 'sube' && ref != null) {
-        const top = ult.sets.filter(z => z.kg === ref).map(z => valor(z.txt, r.u));
-        if (ult.sets.length < base.series) malos.push(`${tag}: sube con ${ult.sets.length}/${base.series} series`);
-        if (top.some(v => v == null || v < r.hi)) malos.push(`${tag}: sube tras fallar (${prog.resumen(ult)})`);
+        // C-PROG-2: se compara con lo que se pidió ESE día (rango y series de la sesión), no con lo de hoy.
+        const rd = rango(ult.reps), hiDia = rd && rd.u === r.u && !(r.lo > rd.hi) ? Math.min(rd.hi, r.hi) : r.hi;
+        const top = ult.sets.filter(z => z.kg === ref).map(z => (!r.u && /:/.test(z.txt) ? null : valor(z.txt, r.u)));
+        if (top.length < Math.max(2, ult.previstas || 0)) malos.push(`${tag}: sube con ${top.length}/${ult.previstas} series`);
+        if (top.some(v => v == null || v < hiDia)) malos.push(`${tag}: sube tras fallar (${prog.resumen(ult)})`);
         if (!asist && sg.kg - ref > paso(e, ref) + 1e-9) malos.push(`${tag}: sube más de un paso (${ref} → ${sg.kg})`);
       }
       if (sg.tipo === 'baja' && ref != null && sg.kg != null && (asist ? sg.kg <= ref : sg.kg >= ref)) malos.push(`${tag}: «baja» que no baja (${ref} → ${sg.kg})`);

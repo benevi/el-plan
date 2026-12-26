@@ -4,10 +4,11 @@
 // dolor, cardio, rehabilitación, calentamiento y vuelta a la calma. Reglas: docs/criterio.md (ids C-…).
 
 import { analizarEjercicios, preferencia } from '../../reglas/contexto.js';
-import { cargaMuscular, rango, hechasConSueltos } from '../../reglas/progresion.js';
-import { ex, riesgo, hayMaterial, EJERCICIOS, ZONAS, fasesDe, dosisRehab, notaRehab, riesgoDetalle, techoDolor as techoZona, bandasZonas, nivelesDe, riesgoHoy, faseLesion, alternativas, detalleDe } from '../../reglas/catalogo.js';
+import { cargaMuscular, rango, hechasConSueltos, rangoDelBloque, semanasConstantes, semanaDescarga } from '../../reglas/progresion.js';
+import { ex, riesgo, hayMaterial, EJERCICIOS, ZONAS, fasesDe, dosisRehab, notaRehab, riesgoDetalle, techoDolor as techoZona, bandasZonas, nivelesDe, riesgoHoy, faseLesion, alternativas, detalleDe, fueraDeZona } from '../../reglas/catalogo.js';
 import { LUGARES, MUSCULOS, OBJETIVOS } from '../../datos/constantes.js';
 import { semanaISO } from '../../nucleo/modelo.js';
+import { GRANDES, volumenObjetivo, nPrincipalesTxt } from './volumen.js';
 import { restriccionesSalud } from './salud.js';
 import { acompañado, pideAyudante, esPesada, conNotaAyudante, BARRA_CON_AYUDANTE } from '../../reglas/ayudante.js';
 import { validarSesion, problemasSesion } from './validar.js';
@@ -138,13 +139,24 @@ export function dosis(S, e, i, _lugar) {
     else if (sec('perder')) d[1] = '10-15';
   } else if (tipo === 'corporal') {
     d = [3, nivel === 1 ? '6-12' : '8-15', 0]; // C-DOSIS-5
-  } else if (i < 2) {
-    d = COMPUESTO[prin][nivel - 1].slice();
-    if (i === 0 && sec('fuerza')) d = nivel === 1 ? [3, '6-8', 150] : [4, '5-6', 150]; // C-OBJ-2
   } else {
-    d = ACCESORIO[nivel - 1].slice();
-    if (sec('perder')) d[1] = '10-15';
-    if (sec('musculo')) d = [3, '10-15', d[2]];
+    const deHueco = j => {
+      if (j < 2) {
+        const c = COMPUESTO[prin][nivel - 1].slice();
+        return j === 0 && sec('fuerza') ? (nivel === 1 ? [3, '6-8', 150] : [4, '5-6', 150]) : c; // C-OBJ-2
+      }
+      let a = ACCESORIO[nivel - 1].slice();
+      if (sec('perder')) a[1] = '10-15';
+      if (sec('musculo')) a = [3, '10-15', a[2]];
+      return a;
+    };
+    d = deHueco(i);
+    // Un compuesto mantiene en el bloque el rango con el que lo hizo la última vez si es uno de los de su objetivo
+    // y nivel de hoy (C-PROG-2): así no salta de 10-15 a 5-6 según el hueco que ocupe ese día. Si cambian el
+    // objetivo o el nivel, o tras una descarga, vuelve a mandar el hueco.
+    const antes = rangoDelBloque(S, e.id);
+    const fijo = antes && [0, 1, 2].map(deHueco).find(c => c[1] + uni === antes);
+    if (fijo) d = fijo.slice();
   }
   let reps = d[1];
   if (tipo === 'aislamiento' && AISLA_HOMBRO.includes(e.id) && rango(reps).lo < 12) reps = '12-15';
@@ -242,10 +254,16 @@ export function reglaCardio(S, lugar, { minutos = 60, energia = 3, dolorAlto = f
   let [min, max] = CARDIO_MIN[prin];
   if (objs.slice(1).some(o => o === 'perder' || o === 'resistencia')) min = Math.max(min, +minutos >= 60 ? 15 : max); // C-OBJ-2, C-OBJ-4
   if (lugar === 'piscina') { min = prin === 'perder' || prin === 'resistencia' ? 15 : 10; max = 20; } // C-PISC-1, decisión 5
+  max = Math.max(max, min); // el secundario sube el mínimo: el máximo nunca queda por debajo (15-10 no es un rango)
   const salud = restriccionesSalud(S);
   let rpe = energia <= 2 || dolorAlto ? '3' : { perder: '4-5', resistencia: '4-6', salud: '3-5', natacion: '3-5' }[prin] || '3-4';
   if (salud.rpeMax && +rpe.slice(-1) > salud.rpeMax) rpe = String(salud.rpeMax);
-  return { objetivo: prin, minutos: min, max, rpe, intervalos: !dolorAlto && energia > 2 && intervalosPermitidos(S, salud, bandas || bandasHoy(S, {})), obligatorio: true };
+  // C-CARDIO-4 · Zona 2 que sube con la constancia: +2 min por cada semana constante seguida (≥ 75 % de los días
+  // previstos; una semana sin entrenar vuelve a empezar), dentro del rango del objetivo y sin comerse la sesión (como
+  // mucho un 40 % de los minutos, salvo el mínimo). Con energía ≤ 2 o dolor alto, el mínimo (C-CARDIO-3).
+  const semanas = semanasConstantes(S);
+  const progreso = energia <= 2 || dolorAlto ? min : Math.max(min, Math.min(max, min + 2 * semanas, Math.floor(+minutos * 0.4)));
+  return { objetivo: prin, minutos: min, max, progreso, semanas, rpe, intervalos: !dolorAlto && energia > 2 && intervalosPermitidos(S, salud, bandas || bandasHoy(S, {})), obligatorio: true };
 }
 // Intervalos solo si se cumple todo (C-CARDIO-4); la frecuencia semanal se recuerda en la nota.
 export function intervalosPermitidos(S, salud, bandas) {
@@ -301,15 +319,69 @@ export function cardioDelDia(S, ctx, k = 0, extra = 0, excluir = []) {
   const pref = Object.keys(ctx.bandas).flatMap(z => (((ZONAS[z] || {}).cardio || {}).preferente || {})[ctx.lugar] || []);
   const fijo = ctx.lugar === 'piscina' || opciones.some(e => pref.includes(e.id));
   const e = fijo ? opciones[0] : orden[k % Math.min(orden.length, ctx.lugar === 'gym' ? 3 : 2)];
-  const min = regla.minutos + (ctx.energia <= 2 ? 0 : extra);
+  const min = ctx.energia <= 2 ? regla.minutos : regla.progreso + extra;
   return { id: e.id, rol: 'cardio', series: 1, reps: `${min} min`, descanso: 0, nota: notaCardio(S, ctx, e, min, regla, extra, orden) };
+}
+
+// ── Intervalos programados (C-CARDIO-4): 1 o 2 días fijos de la semana, no seguidos ──
+// Formato: 3 min suaves + 6-8 × (1 min a 7 de 10 + 1-2 min suaves), en bici, elíptica, remo o piscina; el resto de los
+// minutos, suave. Nunca carrera ni comba a intervalos (ni con una lesión de pierna, ni sin ella: no están en la lista).
+export const CARDIO_INTERVALOS = ['bici-estatica', 'eliptica', 'remo-ergometro', 'nado-continuo'];
+export const RE_INTERVALOS = /^Intervalos: /;
+export function notaIntervalos(min) {
+  let mejor = null;
+  for (let n = 8; n >= 6; n--) for (const rec of [2, 1.5, 1]) { const t = 3 + n * (1 + rec); if (t <= min && (!mejor || t > mejor.t)) mejor = { n, rec, t }; }
+  if (!mejor) return '';
+  const resto = Math.round((min - mejor.t) * 10) / 10;
+  return `Intervalos: 3 min suaves y ${mejor.n} veces 1 min fuerte (7 de 10) con ${String(mejor.rec).replace('.', ',')} min suaves entre medias${resto > 0 ? `; los ${String(resto).replace('.', ',')} min que quedan, suaves` : ''}. Hoy es uno de tus días de intervalos de la semana; los demás, ritmo cómodo.`;
+}
+// Elige los días de intervalos del plan: como mucho 2 y nunca seguidos (también domingo → lunes, con lo ya hecho de
+// la semana), solo en días de fuerza o de piscina (el día suave es suave, C-REP-2), con un cardio que valga para
+// intervalos y si hoy se permiten (C-CARDIO-4; en descarga no, C-DESCARGA-1). Cambia el cardio de ese día por uno de
+// la lista si hace falta y le pone la nota con el formato. Devuelve los días elegidos.
+export function programarIntervalos(S, dias, previos = []) {
+  const seguidos = (a, b) => b === (a % 7) + 1 || a === (b % 7) + 1;
+  const elegidos = previos.filter(d => (d.ejercicios || []).some(x => x.rol === 'cardio' && RE_INTERVALOS.test(String(x.nota || '')))).map(d => d.diaSemana);
+  const out = [];
+  const tope = Math.min(2, Math.max(1, Math.floor((dias.length + previos.length) / 2)));
+  for (const d of dias.slice().sort((a, b) => a.diaSemana - b.diaSemana)) {
+    if (elegidos.length >= tope) break;
+    if (d.tipo === 'suave' || elegidos.some(o => seguidos(o, d.diaSemana))) continue;
+    const c = (d.ejercicios || []).find(x => x.rol === 'cardio');
+    if (!c) continue;
+    const ctx = contextoDia(S, { lugar: d.lugar, minutos: d.minutos, futuro: true });
+    const regla = reglaCardio(S, d.lugar, { minutos: ctx.minutos, bandas: ctx.bandas });
+    if (!regla.intervalos) continue;
+    const vale = opcionesCardio(S, ctx).filter(e => CARDIO_INTERVALOS.includes(e.id));
+    const e = vale.find(x => x.id === c.id) || vale[0];
+    const min = minDe(c.reps);
+    const txt = e && notaIntervalos(min);
+    if (!txt) continue;
+    c.id = e.id;
+    c.nota = `${txt} ${notaCardio(S, ctx, e, min, regla, 0, vale)}`.slice(0, 600);
+    elegidos.push(d.diaSemana); out.push(d.diaSemana);
+  }
+  return out;
+}
+// El cardio del día con el check-in de hoy: con energía ≤ 2, al mínimo de D3 a esfuerzo 3 y sin intervalos
+// (C-CARDIO-3); si hoy los intervalos ya no se permiten (dolor de pierna o lumbar en B2…), ritmo cómodo.
+export function cardioDeHoy(S, c, { lugar, minutos, energia = 3, dolorHoy = {} } = {}) {
+  if (!c || c.rol !== 'cardio' || !ex(c.id)) return c;
+  const ctx = contextoDia(S, { lugar, minutos, energia, dolorHoy });
+  const regla = reglaCardio(S, ctx.lugar, { minutos: ctx.minutos, energia: ctx.energia, bandas: ctx.bandas });
+  const out = { ...c };
+  if (ctx.energia <= 2) { const m = minDe(c.reps); if (m > regla.minutos) out.reps = `${regla.minutos} min`; }
+  // C-DESCARGA-1 · En la semana de descarga, cardio en zona 2 sin intervalos, aunque ya estuvieran programados (la
+  // descarga puede empezar con la semana ya planificada).
+  if (RE_INTERVALOS.test(String(c.nota || '')) && (!regla.intervalos || semanaDescarga(S).toca)) out.nota = notaCardio(S, ctx, ex(c.id), minDe(out.reps), regla, 0, opcionesCardio(S, ctx));
+  return out;
 }
 const EN_LUGAR = { calle: /^en la calle\b/i, casa: /^en casa\b/i, gym: /^en el gimnasio\b/i, piscina: /^en la piscina\b/i };
 export function notaCardio(S, ctx, e, min, regla, extra = 0, opciones = []) {
   const por = { perder: 'buscas perder grasa', resistencia: 'buscas resistencia', salud: 'es bueno para tu corazón', natacion: 'te da fondo para nadar mejor' }[regla.objetivo] || 'toda sesión lleva cardio';
   const habla = +regla.rpe.slice(-1) <= 4 ? 'puedes hablar con frases completas' : 'puedes decir frases cortas';
-  const partes = [`${min} min${extra && ctx.energia > 2 ? ` (+${extra} porque tu peso no ha bajado en 4 semanas)` : ''} porque ${por}: esfuerzo ${regla.rpe} de 10 (${habla})`];
-  if (regla.intervalos) partes.push('Si te ves bien: 3 min suaves y 6-8 veces 1 min fuerte (7 de 10) con 1-2 min suaves; como mucho 2 días por semana y no seguidos');
+  const sube = regla.semanas > 0 && min > regla.minutos && min - extra > regla.minutos ? ` (${regla.minutos} de base y 2 más por cada semana constante, hasta ${regla.max})` : '';
+  const partes = [`${min} min${sube}${extra && ctx.energia > 2 ? ` (+${extra} porque tu peso no ha bajado en 4 semanas)` : ''} porque ${por}: esfuerzo ${regla.rpe} de 10 (${habla})`];
   if (ENCADENADO.includes(e.id) && ctx.lugar !== 'gym') {
     const otros = opciones.filter(o => ENCADENADO.includes(o.id) && o.id !== e.id && !CARDIO_ULTIMO.includes(o.id)).slice(0, 2).map(o => minus(o.n));
     // Sin otro con el que alternar, no se habla de «cada uno» (revisión del PR #48).
@@ -676,7 +748,7 @@ export function valePrincipal(S, e, ctx, m = e.m[0]) {
 export function elegirPrincipales(S, ctx, op) {
   const huecos = op.huecos, k = op.k || 0, usados = op.usados || {};
   const an = ctx.an || {}, carga = ctx.futuro ? {} : cargaMuscular(S);
-  const excluir = op.excluir || [];
+  const excluir = [...(op.excluir || [])];
   const elegidos = [];
   let gastado = 0;
   const conRiesgo = z => elegidos.filter(e => (e.r || {})[z]).length;
@@ -699,19 +771,23 @@ export function elegirPrincipales(S, ctx, op) {
       && a.niv <= Math.max(ctx.nivel, e.niv) && valePrincipal(S, a, ctx) && Object.keys(ctx.bandas).every(z => !(a.r || {})[z] || conRiesgo(z) < 2)) || null;
   };
   const maximo = op.maximo || 9;
+  const series = Object.fromEntries(GRANDES.map(m => [m, 0]));
   for (let i = 0; i < huecos.length * 2 && elegidos.length < maximo; i++) {
     const m = huecos[i % huecos.length];
     const c = candidatosDe(m);
     if (!c.length) continue;
     const nota = e => preferencia(an, e.id) + extraBase(m, e.id) - (usados[e.id] || 0) * 6 + (elegidos.length < 2 ? (e.s || []).length * 1.5 : 0)
       + (riesgoHoy(e, ctx.niveles, ctx.bandas) === 'precaucion' ? -3 : 0) + (e.t === 'reps' || ctx.lugar === 'piscina' ? 1 : 0)
-      - (carga[e.m[0]] && carga[e.m[0]].estado === 'cargado' ? 4 : 0) + ((e.id.length * 7 + k * 13) % 5) / 10;
+      - (carga[e.m[0]] && carga[e.m[0]].estado === 'cargado' ? 4 : 0) - (fueraDeZona(e.id, ctx.bandas || {}) ? 5 : 0) + ((e.id.length * 7 + k * 13) % 5) / 10;
     const e0 = c.sort((a, b) => nota(b) - nota(a) || a.id.localeCompare(b.id))[0];
     const e = altSinAyuda(e0) || e0;
     const d = dosis(S, e, elegidos.length, ctx.lugar);
+    // Como mucho op.maxSesion series directas de cada músculo grande en la sesión (C-VOL-1): el siguiente hueco.
+    if (op.maxSesion && e.m.some(mm => GRANDES.includes(mm) && series[mm] + d.series > op.maxSesion)) { excluir.push(e.id); continue; }
     const t = tiempoEj({ ...d, id: e.id });
     if (elegidos.length >= 3 && gastado + t > op.presupuesto) break;
     elegidos.push(e); gastado += t;
+    e.m.forEach(mm => { series[mm] += d.series; });
     if (i >= huecos.length && elegidos.length >= huecos.length) break;
   }
   // Orden: multiarticulares primero, core al final; nunca el primero con riesgo en una zona activa (C-DOSIS-4).
@@ -742,7 +818,7 @@ export function montarDia(S, op) {
   const tCal = minutosCalentamiento(S, ctx), tVue = minutosVuelta(S, ctx);
   const presupuesto = minutos - tCal - tVue - (cardio ? minDe(cardio.reps) : 0) - ejercicios.reduce((t, x) => t + tiempoEj(x), 0);
   const maximo = ctx.energia === 1 ? 3 : ctx.energia === 2 ? 4 : 9; // C-ENERGIA-1
-  const elegidos = elegirPrincipales(S, ctx, { huecos, presupuesto, k, usados, excluir: rehab.map(r => r.id), maximo });
+  const elegidos = elegirPrincipales(S, ctx, { huecos, presupuesto, k, usados, excluir: rehab.map(r => r.id), maximo, maxSesion: volumenObjetivo(S).sesion });
   // Lo que dejo fuera por el análisis (estancado, molesta, no lo quiere): cada uno lo sustituye un elegido del mismo músculo.
   const fuera = Object.values(an).filter(a => motivoFuera(a) && ex(a.id) && !elegidos.some(e => e.id === a.id));
   elegidos.forEach((e, i) => {
@@ -761,18 +837,29 @@ export function montarDia(S, op) {
   const explicacion = [];
   const objs = objetivosDe(S).map(o => minus(OBJETIVOS[o] ? OBJETIVOS[o].nombre : o));
   const d0 = elegidos[0] ? dosis(S, elegidos[0], 0, lugar) : null;
-  explicacion.push(`${plantilla.nombre} en ${minus(LUGARES[lugar])} para unos ${minutos} minutos: ${elegidos.length} ejercicios principales${rehab.length ? `, ${rehab.length} para tu lesión` : ''}${cardio ? ' y cardio al final' : ''}.`);
+  const lineaPlantilla = n => `${plantilla.nombre} en ${minus(LUGARES[lugar])} para unos ${minutos} minutos: ${nPrincipalesTxt(n)}${rehab.length ? `, ${rehab.length} para tu lesión` : ''}${cardio ? ' y cardio al final' : ''}.`;
+  explicacion.push(lineaPlantilla(elegidos.length));
   if (d0 && ex(elegidos[0].id).t === 'reps') explicacion.push(`Dosis para ${lista(objs)} y nivel ${['', 'principiante', 'intermedio', 'avanzado'][ctx.nivel]}: el primer básico va a ${d0.series} × ${d0.reps} con ${d0.descanso} s de descanso; los accesorios, más repeticiones y menos descanso.`);
   if (rehab.length) explicacion.push(`Ejercicios para ${lista([...new Set(rehab.map(r => nombreZona(r.zona)))])} al principio, con la dosis que suele recomendarse; lo que carga esa zona no aparece.`);
   if (cardio) explicacion.push(`Cardio de ${cardio.reps}: toda sesión lleva cardio, y los minutos salen de tu objetivo principal (${objs[0]}).`);
   const evitados = Object.values(an).filter(a => a.estado === 'molesta' || a.gusto === 'nogusta').map(a => ex(a.id).n.toLowerCase());
   if (evitados.length) explicacion.push(`Dejo fuera o al final ${lista(evitados.slice(0, 3))}: no te gusta o te ha molestado.`);
-  const estancados = elegidos.length ? Object.values(an).filter(a => a.estado === 'estancado' && !elegidos.some(e => e.id === a.id)) : [];
+  const estancados = elegidos.length ? Object.values(an).filter(a => a.estado === 'estancado' && ex(a.id) && !ex(a.id).m.includes('cardio') && !elegidos.some(e => e.id === a.id)) : [];
   if (estancados.length) explicacion.push(`Cambio ${lista(estancados.slice(0, 2).map(a => ex(a.id).n.toLowerCase()))} por variantes: llevabas 4 sesiones sin mejorar.`);
   explicacion.unshift(resumenDia(S, { plantilla, lugar, elegidos, rehab, cardio, an, carga, extraCardio: op.extraCardio || 0, dolorHoy: ctx.dolorHoy }));
   const dia = { fuente: 'reglas', lugar, minutos, nombre: plantilla.nombre, foco: [...new Set(elegidos.map(e => MUSCULOS[e.m[0]]))].slice(0, 4).join(', '), tipo, explicacion, calentamiento, ejercicios, vuelta };
   // Validador único también al montar los días (C-PRIN-3).
+  const [exp0, exp1] = explicacion, focoAntes = dia.foco; // como estaban: el validador puede cambiarlos en su sitio
   const v = validarSesion(S, dia, { lugar, minutos, dolorHoy: ctx.dolorHoy, energia: ctx.energia, futuro: ctx.futuro, origen: 'reglas', k, tipo, usados }); // usados: C-TIEMPO-5 rota en el plan
+  // Si el validador ha quitado principales (tiempo, energía, techo semanal), el porqué y el foco hablan de lo que
+  // queda: no se nombran músculos que ya no están en la sesión.
+  const fin = v.sesion.ejercicios.filter(x => x.rol === 'principal' && ex(x.id)).map(x => ex(x.id));
+  if (fin.length && (fin.length !== elegidos.length || fin.some((e, i) => e.id !== elegidos[i].id))) {
+    const ex0 = v.sesion.explicacion;
+    if (ex0[0] === exp0) ex0[0] = resumenDia(S, { plantilla, lugar, elegidos: fin, rehab, cardio, an, carga, extraCardio: op.extraCardio || 0, dolorHoy: ctx.dolorHoy });
+    if (ex0[1] === exp1) ex0[1] = lineaPlantilla(fin.length);
+    if (fin.length && v.sesion.foco === focoAntes) v.sesion.foco = [...new Set(fin.map(e => MUSCULOS[e.m[0]]))].slice(0, 4).join(', ');
+  }
   v.sesion.explicacion = [...v.sesion.explicacion, ...v.cambios.map(c => 'Ajustado por la app: ' + c)];
   return v.sesion;
 }
