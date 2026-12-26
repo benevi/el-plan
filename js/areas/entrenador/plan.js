@@ -6,12 +6,12 @@ import { es } from '../../nucleo/ui.js';
 import { semanaISO, diaSemana } from '../../nucleo/modelo.js';
 import { tendencias } from '../../reglas/contexto.js';
 import { sesionesHechas, semanaDescarga, seriesDescarga, topeSeries } from '../../reglas/progresion.js';
-import { ex, ZONAS, disponibles, nivelesZona, riesgo } from '../../reglas/catalogo.js';
+import { ex, ZONAS, disponibles, nivelesZona, riesgo, fueraDeZona } from '../../reglas/catalogo.js';
 import { MUSCULOS, OBJETIVOS, DIAS, LUGARES } from '../../datos/constantes.js';
 import { validarSesion, topeMinutos, esUltimoRecurso } from './validar.js';
 import { GRANDES, PEQUEÑOS, volumenObjetivo, volumenSemana, directas, patron, empujeTiron, MUSCULOS_PATRON, PATRONES, nPrincipalesTxt } from './volumen.js';
 import { lugaresPosibles, piscinaVetada, lugarSinPiscina, conPareja, paraDia } from '../../reglas/ayudante.js';
-import { PLANTILLAS, montarDia, objetivosDe, tiene, lista, minus, minusNombre, sincronizarDosis, contextoDia, valePrincipal, dosis, porQueEjercicio, tiempoEj, tiempoSesionExacto, riesgoHoy } from './dia.js';
+import { PLANTILLAS, montarDia, objetivosDe, tiene, lista, minus, minusNombre, sincronizarDosis, contextoDia, valePrincipal, dosis, porQueEjercicio, tiempoEj, tiempoSesionExacto, riesgoHoy, programarIntervalos } from './dia.js';
 
 // Zonas en las que la piscina descarga (cardio sin impacto).
 const ZONAS_CARGA = ['cadera_lateral', 'rodilla', 'lumbar', 'tobillo_pie'];
@@ -234,10 +234,12 @@ function añadirEjercicio(S, out, d, m, obj, vol, { fueraDelTipo = false, hastaT
   if (d.lugar === 'piscina' || d.tipo === 'suave' || (!fueraDelTipo && !cabeEnTipo(d.tipo, m))) return false;
   const ctx = contextoDia(S, { lugar: d.lugar, minutos: d.minutos, futuro: true });
   const enSemana = new Set(out.flatMap(o => o.ejercicios.map(x => x.id)));
+  const fuera = e => +fueraDeZona(e.id, ctx.bandas || {});
   const cand = ctx.pool.filter(e => valePrincipal(S, e, ctx, m) && e.niv <= ctx.nivel && !d.ejercicios.some(x => x.id === e.id) && riesgoHoy(e, ctx.niveles, ctx.bandas) === 'ok')
-    .sort((a, b) => enSemana.has(a.id) - enSemana.has(b.id) || (b.s || []).length - (a.s || []).length || a.id.localeCompare(b.id));
+    // Las variantes para una rodilla o un hombro tocados, solo si esa zona lo está (C-VOL-4); si no, al final.
+    .sort((a, b) => fuera(a) - fuera(b) || enSemana.has(a.id) - enSemana.has(b.id) || (b.s || []).length - (a.s || []).length || a.id.localeCompare(b.id));
   // Cuando no cabe tal cual, el más corto primero: es el que mejor cuadra el validador con pocos minutos.
-  if (hastaTres) cand.sort((a, b) => tiempoEj({ id: a.id, ...dosis(S, a, 2, d.lugar) }) - tiempoEj({ id: b.id, ...dosis(S, b, 2, d.lugar) }));
+  if (hastaTres) cand.sort((a, b) => fuera(a) - fuera(b) || tiempoEj({ id: a.id, ...dosis(S, a, 2, d.lugar) }) - tiempoEj({ id: b.id, ...dosis(S, b, 2, d.lugar) }));
   const iPrin = d.ejercicios.filter(x => x.rol === 'principal').length;
   for (const e of cand) {
     const dz = dosis(S, e, Math.max(2, iPrin), d.lugar);
@@ -779,6 +781,9 @@ export function planReglas(S, semana, { hechas = [], previos = [] } = {}) {
     const t = 'Ajustado por la app: ' + c; if (!out[i].explicacion.includes(t)) out[i].explicacion.push(t);
   }));
   out.forEach(sincronizarDosis);
+  // C-CARDIO-4 · Intervalos en 1-2 días fijos y no seguidos, si se permiten (nunca en descarga, C-DESCARGA-1).
+  const conIntervalos = desc.toca ? [] : programarIntervalos(S, out, prev);
+  // Después de los intervalos (solo cambian el cardio y su nota, no los minutos): textos al día.
   out.forEach(textosAlDia);
   const vol = volumenSemana(semanaT());
   const hechasTxt = hechas.length ? ` Ya llevas ${hechas.length} sesión${hechas.length > 1 ? 'es' : ''} esta semana y lo que queda lo tiene en cuenta.` : '';
@@ -795,6 +800,7 @@ export function planReglas(S, semana, { hechas = [], previos = [] } = {}) {
       out.some(d => d.lugar !== 'piscina') && `Volumen semanal (series): ${GRANDES.map(m => `${minus(MUSCULOS[m])} ${Math.round(vol[m] || 0)}`).join(', ')}. Para tu nivel: ${lo}-${hi}, sin pasar de ${obj.musculos.pecho.techo}.`,
       zonas.length ? `Lesiones (${lista(zonas.map(minus))}): fuera lo que las carga y rehabilitación en cada sesión.` : '',
       (() => { const np = out.filter(d => d.lugar === 'piscina').length; return np ? `Piscina ${np} día${np > 1 ? 's' : ''}: ${tiene(S, 'natacion') ? 'técnica y resistencia en el agua' : 'cardio y trabajo sin impacto'}.` : ''; })(),
+      conIntervalos.length && `Intervalos el ${lista(conIntervalos.map(d => minus(DIAS[d])))}: como mucho 2 días por semana y no seguidos; los demás días, cardio a ritmo cómodo.`,
       conFijos && textoJuntos(out),
       ...t.notas,
     ].filter(Boolean).join(' '),

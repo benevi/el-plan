@@ -11,7 +11,7 @@ import { estado, cambiar, hoyISO } from '../../nucleo/estado.js';
 import { h, ICONOS, abrirHoja, cerrarHoja, aviso, confirmar, $, $$, num, es, mmss, movimientoReducido, plural } from '../../nucleo/ui.js';
 import { crearEjercicio, trabajoHecho, esSuelta } from '../../nucleo/modelo.js';
 import { ex, ZONAS } from '../../reglas/catalogo.js';
-import { rango, registros, paso as pasoKg, valor as valorApuntado, e1rm } from '../../reglas/progresion.js';
+import { rango, registros, paso as pasoKg, valor as valorApuntado, e1rm, objetivoReps } from '../../reglas/progresion.js';
 import { LUGARES, MUSCULOS, GUSTOS, LARGO_TEXTO } from '../../datos/constantes.js';
 import { abrirFicha, botonesGusto, miniatura } from '../ejercicios/indice.js';
 import { notaFallo } from '../entrenador/indice.js';
@@ -57,6 +57,12 @@ const objetivoCorto = o => o.u === 'min' ? (o.lo === o.hi ? `${textoSeg(o.hi, 'm
 const CON_PESO = ['mancuernas', 'barra', 'maquina', 'polea', 'botellas'];
 const conKg = x => { const e = ex(x.id); return !!e && e.t === 'reps' && e.mat.some(m => CON_PESO.includes(m)); };
 const kgDe = (x, z) => (z.kg != null ? +z.kg : x.kg != null ? +x.kg : 0);
+// Repeticiones que se dan por hechas si la serie se marca sin tocar el selector: el objetivo de hoy de la progresión
+// (C-PROG-2), que es también lo que muestra el selector. Antes era el mínimo del rango, y quien marcaba sin apuntar
+// repetía siempre el mínimo y no subía nunca de peso.
+// Con el check-in de la sesión: con poca energía o dolor en la zona, el mínimo del rango (frenos de C-REC-3).
+const ctxSesion = s => ({ energia: s && s.checkin && s.checkin.energia, dolorHoy: (s && s.checkin && s.checkin.dolor) || {} });
+const repsPorDefecto = (S, x, z, s) => { const r = rango(x.reps); if (!r) return null; const o = objetivoReps(S, x.id, x.reps, conKg(x) ? kgDe(x, z) : null, ctxSesion(s)); return o != null ? o : r.lo; };
 // Lo apuntado en una serie, como se lee: «22,5 kg × 10», «45 s», «8 min», «12 reps».
 function textoSerie(x, z) {
   const u = unidad(x), v = String(z.valor || '').trim();
@@ -163,7 +169,7 @@ function filaSerie(s, x, i, j, actualJ) {
     const reps = u === 'm'
       ? { et: 'Metros', nombre: 'metros', u: 'm', min: 0, max: 5000, paso: 25 }
       : { et: 'Repeticiones', nombre: 'repeticiones', u: 'reps', min: 0, max: 100, paso: 1 };
-    const repVal = num(z.valor) != null ? num(z.valor) : r ? r.lo : 10;
+    const repVal = num(z.valor) != null ? num(z.valor) : r ? repsPorDefecto(estado(), x, z, s) : 10;
     return `<li class="serie serie--actual" aria-current="step" data-actual>${cab}
       <div class="selectores${kg ? '' : ' selectores--uno'}">
         ${kg ? selector({ id: `kg-${i}-${j}`, et: 'Kilos', valor: kgVal, min: 0, max: 400, paso: pasoKg(e, kgVal), unidad: 'kg', nombre: 'kilos', ej: x.id, entrada: `data-cambio="sesion.dato" data-e="${i}" data-s="${j}" data-k="kg"` }) : ''}
@@ -493,8 +499,8 @@ function marcarSerie(i, j, valorPorDefecto, idSesion = idActual()) {
     empezarSiHaceFalta(S, s);
     z.hecha = !z.hecha;
     if (!z.hecha) { desmarcada = true; return; }
-    if (!String(z.valor).trim()) { const r = rango(x.reps); z.valor = valorPorDefecto != null ? String(valorPorDefecto) : r ? String(r.lo) : ''; }
     if (z.kg == null && x.kg != null && conKg(x)) z.kg = x.kg;
+    if (!String(z.valor).trim()) { const o = repsPorDefecto(S, x, z, s); z.valor = valorPorDefecto != null ? String(valorPorDefecto) : o != null ? String(o) : ''; }
     // Los kilos y las repeticiones pasan a las series siguientes que siguen vacías (R05): las que no se han
     // hecho, con el peso previsto y sin repeticiones apuntadas.
     // También se pisa lo que vino propagado de la serie anterior (coincide con ella): si bajas la serie 2, la 3
@@ -768,6 +774,8 @@ acciones({
       else if (viejo.dolorDurante) s.ejercicios.splice(i + 1, 0, nuevo);
       else if (yaHechas) {
         // Lo hecho se queda como estaba; el nuevo, detrás, con las series que faltan.
+        // Lo que se pidió se conserva en «previstas» (opcional): sin ello, 2 hechas de 3 contaban como «todas» (C-PROG-2).
+        viejo.previstas = Math.max(+viejo.previstas || 0, viejo.series, viejo.sets.length);
         viejo.sets = viejo.sets.filter(z => z.hecha); viejo.series = viejo.sets.length;
         s.ejercicios.splice(i + 1, 0, nuevo);
       } else s.ejercicios[i] = nuevo;

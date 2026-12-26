@@ -14,6 +14,7 @@
 //     sets: [{ kg|null, valor: '12'|'40'|'1:30', hecha }],
 //     gusto: 'rechazo'|'nogusta'|'gusta'|null, comentario,
 //     superserie?: true,                        // va en pareja con el siguiente (último recurso de tiempo)
+//     previstas?: n,                            // series que se pidieron si se cambió a medias y se quedó con las hechas
 //     dolorDurante?: { zona, dolor, antes, techo }  // se paró: el dolor pasó del límite (C-DOLOR-6, «Algo va mal»)
 //   }],
 //   estado: 'pendiente' | 'en_curso' | 'hecha', empezada, terminada,

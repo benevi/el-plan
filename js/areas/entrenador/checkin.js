@@ -9,9 +9,9 @@ import { es } from '../../nucleo/ui.js';
 import { diaSemana, esSuelta } from '../../nucleo/modelo.js';
 import { analizarEjercicios, leerComentario } from '../../reglas/contexto.js';
 import { sugerir, cargaMuscular, hechasConSueltos, ajusteCargado, semanaDescarga, seriesDescarga, topeSeries } from '../../reglas/progresion.js';
-import { nivelesZona, ex, ZONAS } from '../../reglas/catalogo.js';
+import { nivelesZona, ex, ZONAS, fueraDeZona } from '../../reglas/catalogo.js';
 import { LUGARES, MUSCULOS } from '../../datos/constantes.js';
-import { riesgoHoy, montarDia, tiempoSesion, lista, minus, frase, dosis, tipoParaLugar, bandasHoy, maxDolorHoy, nombreZona, contextoDia, valePrincipal, permitidoBase, minutosSesion, calentamientoDe, vueltaDe } from './dia.js';
+import { riesgoHoy, montarDia, tiempoSesion, lista, minus, frase, dosis, tipoParaLugar, bandasHoy, maxDolorHoy, nombreZona, contextoDia, valePrincipal, permitidoBase, minutosSesion, calentamientoDe, vueltaDe, cardioDeHoy } from './dia.js';
 import { diaDolorAlto } from './dolor-alto.js';
 import { validarSesion, esUltimoRecurso, topeMinutos, LUGAR_TXT } from './validar.js';
 import { avisosConsulta, T8 } from './alarma.js';
@@ -137,7 +137,7 @@ export function ajustarAlCheckin(S, dia, ci) {
     if (!peligro && !molesta) return x;
     const excluir = ej.map(y => y.id);
     const alt = ctx.pool.filter(a => !excluir.includes(a.id) && valePrincipal(S, a, ctx) && permitidoBase(S, a, ctx) && (a.m[0] === e.m[0] || e.m.includes(a.m[0])) && (!an[a.id] || an[a.id].estado !== 'molesta'))
-      .sort((a, b) => (b.m[0] === e.m[0]) - (a.m[0] === e.m[0]) || (a.niv <= ctx.nivel ? 0 : 1) - (b.niv <= ctx.nivel ? 0 : 1) || (riesgoHoy(a, ctx.niveles, ctx.bandas) === 'ok' ? 0 : 1) - (riesgoHoy(b, ctx.niveles, ctx.bandas) === 'ok' ? 0 : 1) || a.id.localeCompare(b.id))[0];
+      .sort((a, b) => (b.m[0] === e.m[0]) - (a.m[0] === e.m[0]) || fueraDeZona(a.id, ctx.bandas || {}) - fueraDeZona(b.id, ctx.bandas || {}) || (a.niv <= ctx.nivel ? 0 : 1) - (b.niv <= ctx.nivel ? 0 : 1) || (riesgoHoy(a, ctx.niveles, ctx.bandas) === 'ok' ? 0 : 1) - (riesgoHoy(b, ctx.niveles, ctx.bandas) === 'ok' ? 0 : 1) || a.id.localeCompare(b.id))[0];
     const por = peligro ? 'carga la zona que hoy te duele' : an[x.id].gusto === 'rechazo' ? 'no lo quieres' : `te ha molestado («${(an[x.id].comentarios.slice(-1)[0] || {}).texto || 'dolor después'}»)`;
     if (!alt) { cambios.push(`Quito ${e.n.toLowerCase()}: ${por}.`); return null; }
     cambios.push(`Cambio ${e.n.toLowerCase()} por ${alt.n.toLowerCase()}: ${por}.`);
@@ -178,13 +178,15 @@ export function ajustarAlCheckin(S, dia, ci) {
     const prin = ej.filter(x => x.rol === 'principal');
     if (prin.length > tope) { const quitar = prin.slice(tope).map(x => x.id); ej = ej.filter(x => !quitar.includes(x.id)); }
     const c = ej.find(x => x.rol === 'cardio');
-    if (c) c.nota = `${c.reps} suaves (esfuerzo 3 de 10): hoy tienes poca energía (${energia}/5). Ritmo en el que puedas hablar, sin intervalos.`;
+    if (c) { Object.assign(c, cardioDeHoy(S, c, { lugar: ci.lugar, minutos, energia, dolorHoy })); c.nota = `${c.reps} suaves (esfuerzo 3 de 10): hoy tienes poca energía (${energia}/5). Ritmo en el que puedas hablar, sin intervalos.`; }
     cambios.push(`Energía ${energia === 1 ? 'muy baja' : 'baja'}: una serie menos${antes > tope ? `, ${antes - tope} ejercicio${antes - tope > 1 ? 's' : ''} menos` : ''}, cardio suave y sin subir peso.`);
   } else if (energia === 5 && !descarga) {
     // Sin pasar el máximo por sesión ni el techo semanal (C-ENERGIA-1, C-VOL-1); en descarga, no (C-DESCARGA-1).
     const p = ej.find(x => x.rol === 'principal' && ex(x.id).t === 'reps');
     if (p && p.series < topeSeries(S.perfil.nivel) && (!vol || cabeVolumen(vol.obj, ej, ex(p.id), 1, vol.semana))) { p.series++; cambios.push(`Energía a tope: una serie más de ${ex(p.id).n.toLowerCase()}.`); } // D-B (S14)
   }
+  // Intervalos del plan que hoy ya no tocan (dolor de pierna o lumbar en B2…): ritmo cómodo (C-CARDIO-4).
+  if (energia > 2) ej = ej.map(x => (x.rol === 'cardio' ? cardioDeHoy(S, x, { lugar: ci.lugar, minutos, energia, dolorHoy }) : x));
 
   // Tiempo disponible: si sobra mucho, más principales (si falta, lo cuadra el validador con C-TIEMPO-2).
   let t = tiempoSesion({ ...base, ejercicios: ej });

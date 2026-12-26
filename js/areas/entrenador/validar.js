@@ -28,13 +28,13 @@
 //  8. Tiempo ≤ pedido (C-TIEMPO-1, decisión de Víctor del 23-11-2026) con el orden de C-TIEMPO-2, incluido el último recurso (decisión 8).
 //     Tras quitar la fuerza, 1 principal que no cargue la zona si quedan 4 min o más (C-TIEMPO-5, decisión A del 24-11-2026).
 
-import { ex, hayMaterial, puntosTipo } from '../../reglas/catalogo.js';
+import { ex, hayMaterial, puntosTipo, fueraDeZona } from '../../reglas/catalogo.js';
 import { rango, acotarKg, hechasConSueltos, cargaMuscular, semanaDescarga, seriesDescarga, topeSeries } from '../../reglas/progresion.js';
 import { GRANDES, PEQUEÑOS, volumenObjetivo, volumenSemana, hechasEstaSemana, cabeVolumen, patron, nPrincipalesTxt } from './volumen.js';
 import {
   contextoDia, riesgoHoy, maxDolorHoy, esCardioValido, reglaCardio, cardioDelDia, opcionesCardio, valePrincipal, elegirPrincipales, permitidoBase,
   rehabValida, candidatosRehab, fasesRehab, ejercicioRehab, faseDeBanda, zonasRehab, dosis, tipoEj, pausaMinima, AISLA_HOMBRO, esEstiramiento, tareaOk,
-  calentamientoDe, vueltaDe, tiempoSesionExacto, tareaSinIdOk, porNombre, tareaLibreDeApp, tareasDelDia, respiracionDe, RE_APROXIMACION, aproximacionDe, tiempoEj, notaCardio, tiempoEjercicios, minutosTareas, minutosCalentamiento, minutosVuelta, minDe, minus, lista, nombreZona, PLANTILLAS, tipoParaLugar, porQueEjercicio, minutosSesion,
+  calentamientoDe, vueltaDe, tiempoSesionExacto, tareaSinIdOk, porNombre, tareaLibreDeApp, tareasDelDia, respiracionDe, RE_APROXIMACION, aproximacionDe, tiempoEj, notaCardio, notaIntervalos, tiempoEjercicios, minutosTareas, minutosCalentamiento, minutosVuelta, minDe, minus, lista, nombreZona, PLANTILLAS, tipoParaLugar, porQueEjercicio, minutosSesion,
   sincronizarDosis, techoDolor, noSabeNadar, CARDIO_ULTIMO, minCardioBloque, cardioEnTareas, conMinimosSalud,
 } from './dia.js';
 import { diaDolorAlto, tablaDolorAlto } from './dolor-alto.js';
@@ -120,7 +120,7 @@ function alternativa(S, ctx, e, excluir, actuales = []) {
   // Uno de nivel superior solo si no hay ninguno de su nivel para ese músculo (C-DOSIS-10, S19).
   if (!nivelOk.length && hayDeSuNivel(S, ctx, e.m[0], e.id)) return null;
   return (nivelOk.length ? nivelOk : libres)
-    .map(a => ({ a, p: (a.m[0] === e.m[0] ? 10 : 0) + a.mat.filter(m => mat.has(m)).length * 3 + (a.t === e.t ? 2 : 0) + puntosTipo(a, e) - Math.abs(a.niv - e.niv) + (riesgoHoy(a, ctx.niveles, ctx.bandas) === 'ok' ? 3 : 0) + ((S.perfil.gustos || {})[a.id] === 'gusta' ? 3 : 0) - ((S.perfil.gustos || {})[a.id] === 'nogusta' ? 4 : 0) }))
+    .map(a => ({ a, p: (a.m[0] === e.m[0] ? 10 : 0) + a.mat.filter(m => mat.has(m)).length * 3 + (a.t === e.t ? 2 : 0) + puntosTipo(a, e) - Math.abs(a.niv - e.niv) + (riesgoHoy(a, ctx.niveles, ctx.bandas) === 'ok' ? 3 : 0) + ((S.perfil.gustos || {})[a.id] === 'gusta' ? 3 : 0) - ((S.perfil.gustos || {})[a.id] === 'nogusta' ? 4 : 0) - (fueraDeZona(a.id, ctx.bandas || {}) ? 4 : 0) }))
     .sort((x, y) => y.p - x.p || x.a.id.localeCompare(y.a.id)).map(x => x.a)[0] || null;
 }
 
@@ -424,7 +424,13 @@ export function validarSesion(S, sesion, ctxIn = {}) {
     const notaN = String(cardio.nota || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
     const maximo = [...notaN.matchAll(/a tope|sprint|al maximo|a muerte|todo lo que puedas|(?:9|10) de 10|rpe ?(?:9|10)\b/g)]
       .some(m => !NEGADO_JUSTO_ANTES.test(notaN.slice(0, m.index)));
-    if (!cardio.nota || sinIntensidad || maximo || !regla.intervalos || ctx.salud.rpeMax || ctx.energia <= 2) cardio.nota = notaCardio(S, ctx, ex(cardio.id), minDe(cardio.reps), regla, 0, opcionesCardio(S, ctx));
+    // C-DESCARGA-1 · En la semana de descarga (la de hoy, no la de un plan futuro), cardio sin intervalos.
+    const intervalosHoy = regla.intervalos && !(!ctx.futuro && semanaDescarga(S).toca && /interval/.test(notaN));
+    if (!cardio.nota || sinIntensidad || maximo || !intervalosHoy || ctx.salud.rpeMax || ctx.energia <= 2) {
+      // Intervalos pedidos «a tope» cuando hoy sí tocan: se quedan, con el formato de la app (7 de 10, C-CARDIO-4).
+      const ivs = maximo && intervalosHoy && !ctx.salud.rpeMax && ctx.energia > 2 && /interval/.test(notaN) ? notaIntervalos(minDe(cardio.reps)) : '';
+      cardio.nota = [ivs, notaCardio(S, ctx, ex(cardio.id), minDe(cardio.reps), regla, 0, opcionesCardio(S, ctx))].filter(Boolean).join(' ');
+    }
     if (combinado) {
       const encadenado = lugar === 'casa' || lugar === 'calle';
       const frase = encadenado
