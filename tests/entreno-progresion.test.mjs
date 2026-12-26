@@ -71,24 +71,83 @@ test('C-PROG-2: el rango de un ejercicio se mantiene en el bloque (6 semanas) y 
 
 // ── Serie marcada sin número ──
 
-test('serie marcada sin número: cuenta lo que tocaba hoy (lo de la última vez + 1, hasta el tope), no el mínimo', () => {
+test('serie marcada sin número: lo mismo que la última vez con ese peso (hasta el tope), nunca una más', () => {
   const S = nuevoS({ nivel: 2 });
   assert.equal(objetivoReps(S, 'press-pecho-maquina', '8-12', 30), 8, 'la primera vez, el mínimo');
   hecha(S, 3, [{ id: 'press-pecho-maquina', reps: '8-12', sets: [[30, 10], [30, 10], [30, 9]] }]);
-  assert.equal(objetivoReps(S, 'press-pecho-maquina', '8-12', 30), 11);
+  assert.equal(objetivoReps(S, 'press-pecho-maquina', '8-12', 30), 9, 'su serie más baja de la última vez');
   assert.equal(objetivoReps(S, 'press-pecho-maquina', '8-12', 32.5), 8, 'con otro peso, el mínimo');
-  hecha(S, 1, [{ id: 'press-pecho-maquina', reps: '8-12', sets: tres(30, 12) }]);
+  hecha(S, 1, [{ id: 'press-pecho-maquina', reps: '8-12', sets: tres(30, 14) }]);
   assert.equal(objetivoReps(S, 'press-pecho-maquina', '8-12', 30), 12, 'nunca por encima del tope');
-  // Marcar siempre sin tocar nada acaba llegando al tope y subiendo (antes se quedaba en 8 para siempre).
-  const T = nuevoS({ nivel: 2 });
-  let kg = 30, subidas = 0;
-  for (let i = 0; i < 8; i++) {
-    const s = sugerir(T, 'press-pecho-maquina', { series: 3, reps: '8-12' }, {});
-    if (s.tipo === 'sube') { subidas++; kg = s.kg; }
-    const v = objetivoReps(T, 'press-pecho-maquina', '8-12', kg);
-    hecha(T, 20 - i * 2, [{ id: 'press-pecho-maquina', reps: '8-12', sets: tres(kg, v) }]);
+});
+
+test('revisión del PR #84 (M1): marcar sin tocar el selector no sube los kilos solo', () => {
+  // Escenario del revisor: 30 sesiones cada 3 días marcando todas las series sin apuntar nada.
+  for (const [id, kg0] of [['press-pecho-maquina', 30], ['curl-mancuernas', 10], ['dominadas-asistidas-maquina', 30]]) {
+    const reps = cat.ex(id).d[1];
+    const S = nuevoS({ nivel: 2 });
+    let kg = kg0;
+    const vistos = new Set();
+    for (let k = 0; k < 30; k++) {
+      const dias = 90 - k * 3;
+      const v = objetivoReps(S, id, reps, kg);
+      hecha(S, dias, [{ id, reps, sets: tres(kg, v) }]);
+      // La propuesta que vería al día siguiente: la fecha de hoy es la de la sesión + 1 día.
+      const reloj = fijarFecha(new Date(Date.now() - (dias - 1) * 864e5).toISOString());
+      const s = sugerir(S, id, { series: 3, reps }, {});
+      reloj.restaurar();
+      if (s.kg) kg = s.kg;
+      vistos.add(kg);
+    }
+    assert.deepEqual([...vistos], [kg0], `${id}: sin datos reales los kilos no cambian`);
   }
-  assert.ok(subidas >= 1, 'marcando sin número también se progresa');
+});
+
+test('revisión del PR #84 (M2, C-PARON-1, C-REC-3): tras un parón o con un freno, el mínimo del rango', () => {
+  const S = nuevoS({ nivel: 2 });
+  hecha(S, 64, [{ id: 'flexiones', reps: '8-15', sets: [[null, 14], [null, 14], [null, 13]] }]);
+  assert.equal(objetivoReps(S, 'flexiones', '8-15', null), 8, 'hace 9 semanas: parte baja del rango');
+  const T = nuevoS({ nivel: 2 });
+  hecha(T, 3, [{ id: 'press-pecho-maquina', reps: '8-12', sets: tres(30, 11) }]);
+  assert.equal(objetivoReps(T, 'press-pecho-maquina', '8-12', 30), 11);
+  assert.equal(objetivoReps(T, 'press-pecho-maquina', '8-12', 30, { energia: 2 }), 8, 'con poca energía, el mínimo');
+  const U = nuevoS({ nivel: 2 });
+  hecha(U, 3, [{ id: 'press-pecho-maquina', reps: '8-12', sets: tres(30, 11) }], { cierre: { esfuerzo: 5, dolor: {} } });
+  assert.equal(objetivoReps(U, 'press-pecho-maquina', '8-12', 30), 8, 'la última fue al límite');
+});
+
+test('revisión del PR #84 (B1): «1:30» no cuenta como repeticiones para el valor por defecto', () => {
+  const S = nuevoS({ nivel: 2 });
+  hecha(S, 3, [{ id: 'press-pecho-maquina', reps: '8-12', sets: [[30, '1:30'], [30, '1:30'], [30, '1:30']] }]);
+  assert.equal(objetivoReps(S, 'press-pecho-maquina', '8-12', 30), 8);
+  hecha(S, 1, [{ id: 'press-pecho-maquina', reps: '8-12', sets: [[30, '1:30'], [30, 10], [30, 10]] }]);
+  assert.equal(objetivoReps(S, 'press-pecho-maquina', '8-12', 30), 10);
+});
+
+test('revisión del PR #84 (M3, C-PROG-2): cambiado a mitad, cuenta con las series que se pidieron', () => {
+  const S = nuevoS({ nivel: 2 });
+  const sid = hecha(S, 3, [{ id: 'press-pecho-maquina', reps: '8-12', sets: tres(30, 12) }]);
+  // Lo que deja sesion.cambiarPor: solo las 2 hechas, con las previstas guardadas.
+  const x = S.sesiones[sid].ejercicios[0];
+  x.previstas = 3; x.sets = x.sets.slice(0, 2); x.series = 2;
+  const s = sugerir(S, 'press-pecho-maquina', { series: 3, reps: '8-12' }, {});
+  assert.notEqual(s.tipo, 'sube', s.motivo);
+  // Datos de antes (sin «previstas»): como siempre.
+  delete x.previstas;
+  assert.equal(sugerir(S, 'press-pecho-maquina', { series: 3, reps: '8-12' }, {}).tipo, 'sube');
+});
+
+test('revisión del PR #84 (B2): las cachés de la constancia y del rango no se quedan viejas', () => {
+  const reloj = fijarFecha('2026-11-19T10:00');
+  const S = nuevoS({ nivel: 2, disponibilidad: { dias: 3 } });
+  for (const d of [8, 9, 10]) hecha(S, d, [{ id: 'press-pecho-maquina', reps: '8-12', sets: tres(30, 10) }]);
+  const antes = semanasConstantes(S);
+  assert.equal(rangoDelBloque(S, 'press-pecho-maquina'), '8-12');
+  for (const d of [15, 16, 17]) hecha(S, d, [{ id: 'press-pecho-maquina', reps: '8-12', sets: tres(30, 10) }]);
+  assert.equal(semanasConstantes(S), antes + 1, 'una sesión nueva cuenta al momento');
+  hecha(S, 2, [{ id: 'press-pecho-maquina', reps: '6-8', sets: tres(35, 8) }]);
+  assert.equal(rangoDelBloque(S, 'press-pecho-maquina'), '6-8');
+  reloj.restaurar();
 });
 
 // ── Cardio: zona 2 que crece e intervalos fijos (C-CARDIO-3, C-CARDIO-4) ──
@@ -133,6 +192,54 @@ test('C-CARDIO-4: un día de intervalos con la rodilla en B2 hoy vuelve a ritmo 
   S.perfil.lesiones = [lesion('rodilla', 5)];
   const x = dia.cardioDeHoy(S, c, { lugar: 'gym', minutos: 60, energia: 3, dolorHoy: { rodilla: 5 } });
   assert.doesNotMatch(x.nota, dia.RE_INTERVALOS);
+});
+
+test('revisión del PR #84 (B3, C-DESCARGA-1): si la descarga empieza con los intervalos ya programados, hoy sin intervalos', () => {
+  const reloj = fijarFecha('2026-11-18T10:00'); // miércoles
+  try {
+    const S = nuevoS({ nivel: 2, objetivos: ['perder'], disponibilidad: { dias: 3 } });
+    // 5 semanas constantes antes de esta (lunes 16-11-2026): esta toca descarga.
+    for (let w = 5; w >= 1; w--) for (const d of [0, 2, 4]) hecha(S, 0, [{ id: 'remo-sentado-polea', sets: [[40, 10], [40, 10]] }], { cuando: new Date(new Date('2026-11-16T18:00').getTime() - w * 7 * 864e5 + d * 864e5) });
+    assert.equal(prog.semanaDescarga(S).toca, true);
+    const c = { id: 'bici-estatica', rol: 'cardio', series: 1, reps: '20 min', nota: dia.notaIntervalos(20) };
+    assert.doesNotMatch(dia.cardioDeHoy(S, c, { lugar: 'gym', minutos: 60, energia: 3 }).nota, dia.RE_INTERVALOS);
+    const sesion = { nombre: 'x', foco: 'x', explicacion: [], calentamiento: [], vuelta: [], ejercicios: [{ id: 'press-pecho-maquina', rol: 'principal', series: 2, reps: '8-12', descanso: 60, kg: 0, nota: '' }, { ...c }] };
+    const v = ent.validarSesion(S, sesion, { lugar: 'gym', minutos: 60, energia: 3, origen: 'ia' });
+    const cv = v.sesion.ejercicios.find(x => x.rol === 'cardio');
+    assert.doesNotMatch(cv.nota, /interval/i, cv.nota);
+  } finally { reloj.restaurar(); }
+});
+
+// ── Revisión del PR #84 (A1): las variantes «para la zona» frenan con el dolor de esa zona (C-DOLOR-1/2/7, C-PROG-7) ──
+
+for (const [id, zona] of [['press-suelo-mancuernas', 'hombro'], ['press-neutro-mancuernas', 'hombro'], ['extension-terminal-rodilla-banda', 'rodilla'],
+  ['extension-cuadriceps-corta', 'rodilla'], ['sentadilla-pared-carga', 'rodilla'], ['sentadilla-espanola', 'rodilla']]) {
+  test(`A1: ${id} no sube si el dolor de ${zona} subió en la última sesión ni con ${zona} a 5 hoy`, () => {
+    const e = cat.ex(id);
+    const reps = e.d[1];
+    const r = prog.rango(reps);
+    const S = nuevoS({ nivel: 2, lesiones: [lesion(zona, 5)] });
+    // 30 kg al tope (el paso no es grande) o la banda sin kilos: sin dolor tocaría subir.
+    const kg = e.mat.includes('banda') ? null : 30;
+    hecha(S, 3, [{ id, reps, sets: tres(kg, r.hi) }], { checkin: { energia: 3, dolor: { [zona]: 5 } }, cierre: { esfuerzo: 3, dolor: { [zona]: 7 } } });
+    const s = sugerir(S, id, { series: 3, reps }, { dolorHoy: { [zona]: 5 }, niveles: cat.nivelesZona(S.perfil, { [zona]: 5 }) });
+    assert.notEqual(s.tipo, 'sube', s.motivo);
+    // Con la zona a 2 hoy, pero con la subida de dolor de la última vez: tampoco (C-DOLOR-7).
+    const s2 = sugerir(S, id, { series: 3, reps }, { dolorHoy: { [zona]: 2 }, niveles: cat.nivelesZona(S.perfil, { [zona]: 2 }) });
+    assert.notEqual(s2.tipo, 'sube', s2.motivo);
+    assert.ok(cat.zonasImplicadas(e).includes(zona));
+    // Y sin la zona tocada, sí sube (la prueba mira el freno, no otra cosa).
+    const T = nuevoS({ nivel: 2 });
+    hecha(T, 3, [{ id, reps, sets: tres(kg, r.hi) }]);
+    assert.equal(sugerir(T, id, { series: 3, reps }, {}).tipo, 'sube');
+  });
+}
+
+test('A1: implicar la zona no cambia la selección: el riesgo (r) sigue siendo el mismo', () => {
+  assert.deepEqual(cat.ex('extension-terminal-rodilla-banda').r, {});
+  assert.deepEqual(cat.ex('press-suelo-mancuernas').r, { muñeca: 1 });
+  assert.deepEqual(cat.zonasImplicadas(cat.ex('press-suelo-mancuernas')).sort(), ['hombro', 'muñeca']);
+  assert.deepEqual(cat.zonasImplicadas(cat.ex('press-pecho-maquina')), Object.keys(cat.ex('press-pecho-maquina').r));
 });
 
 // ── C-VOL-4: con la zona en B2 el volumen de sus músculos baja a la mitad, no a 0 ──

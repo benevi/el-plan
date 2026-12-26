@@ -4,7 +4,7 @@
 // dolor, cardio, rehabilitación, calentamiento y vuelta a la calma. Reglas: docs/criterio.md (ids C-…).
 
 import { analizarEjercicios, preferencia } from '../../reglas/contexto.js';
-import { cargaMuscular, rango, hechasConSueltos, rangoDelBloque, semanasConstantes } from '../../reglas/progresion.js';
+import { cargaMuscular, rango, hechasConSueltos, rangoDelBloque, semanasConstantes, semanaDescarga } from '../../reglas/progresion.js';
 import { ex, riesgo, hayMaterial, EJERCICIOS, ZONAS, fasesDe, dosisRehab, notaRehab, riesgoDetalle, techoDolor as techoZona, bandasZonas, nivelesDe, riesgoHoy, faseLesion, alternativas, detalleDe, fueraDeZona } from '../../reglas/catalogo.js';
 import { LUGARES, MUSCULOS, OBJETIVOS } from '../../datos/constantes.js';
 import { semanaISO } from '../../nucleo/modelo.js';
@@ -371,7 +371,9 @@ export function cardioDeHoy(S, c, { lugar, minutos, energia = 3, dolorHoy = {} }
   const regla = reglaCardio(S, ctx.lugar, { minutos: ctx.minutos, energia: ctx.energia, bandas: ctx.bandas });
   const out = { ...c };
   if (ctx.energia <= 2) { const m = minDe(c.reps); if (m > regla.minutos) out.reps = `${regla.minutos} min`; }
-  if (RE_INTERVALOS.test(String(c.nota || '')) && !regla.intervalos) out.nota = notaCardio(S, ctx, ex(c.id), minDe(out.reps), regla, 0, opcionesCardio(S, ctx));
+  // C-DESCARGA-1 · En la semana de descarga, cardio en zona 2 sin intervalos, aunque ya estuvieran programados (la
+  // descarga puede empezar con la semana ya planificada).
+  if (RE_INTERVALOS.test(String(c.nota || '')) && (!regla.intervalos || semanaDescarga(S).toca)) out.nota = notaCardio(S, ctx, ex(c.id), minDe(out.reps), regla, 0, opcionesCardio(S, ctx));
   return out;
 }
 const EN_LUGAR = { calle: /^en la calle\b/i, casa: /^en casa\b/i, gym: /^en el gimnasio\b/i, piscina: /^en la piscina\b/i };

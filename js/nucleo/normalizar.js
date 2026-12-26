@@ -210,6 +210,8 @@ function ejercicioSesion(x) {
   };
   const nombre = texto(x.nombre, 120); if (nombre) out.nombre = nombre;
   if (x.superserie === true) out.superserie = true;
+  // Series que se pidieron, si el ejercicio se cambió a medias y se quedó con las hechas (C-PROG-2; opcional).
+  const previstas = numero(x.previstas, 1, 30, null, { entero: true }); if (previstas != null) out.previstas = previstas;
   // «Dolor durante» (C-DOLOR-6, E9): opcional; el ejercicio se paró porque el dolor pasó del límite.
   if (esObjeto(x.dolorDurante) && zona(x.dolorDurante.zona)) {
     const d = x.dolorDurante, n = k => numero(d[k], 0, 10, null, { entero: true });

@@ -6,12 +6,13 @@
 // Cada regla cita su identificador del criterio (C-PROG-*, C-REC-*, C-PARON-1, C-DESCARGA-1, C-DOLOR-7).
 // Todo es puro: depende del estado S y del reloj (Date.now()).
 
-import { ex } from './catalogo.js';
+import { ex, zonasImplicadas } from './catalogo.js';
 import { MUSCULOS } from '../datos/constantes.js';
 import { num, es } from '../nucleo/ui.js';
 import { semanaISO, esSuelta } from '../nucleo/modelo.js';
 
 const DIA = 864e5;
+const hoyISO = d => { const x = new Date(d); return `${x.getFullYear()}-${x.getMonth() + 1}-${x.getDate()}`; };
 
 // «8-12», «12 c/pierna», «30-45s», «10-20 min», «25 m» → { lo, hi, u, resto }
 // Tope de series por ejercicio en el plan y en las reglas (C-DOSIS-2, decisión D-B de Víctor del 21-11-2026):
@@ -95,22 +96,47 @@ function registrosCrudos(S, id) {
       .map(z => ({ kg: +z.kg > 0 && Number.isFinite(+z.kg) ? +z.kg : null, txt: String(z.valor || '').trim() }));
     if (!sets.length) return null;
     // reps y previstas: el rango y las series que se pidieron ese día (C-PROG-2 decide con ellos, no con los de hoy).
-    return { fecha: s.terminada || s.fecha, sets, reps: x.reps || '', previstas: (x.sets || []).length || +x.series || 0, esfuerzo: s.cierre && +s.cierre.esfuerzo || null, energia: s.checkin && +s.checkin.energia || null,
+    return { fecha: s.terminada || s.fecha, sets, reps: x.reps || '', previstas: Math.max((x.sets || []).length, +x.previstas || +x.series || 0), esfuerzo: s.cierre && +s.cierre.esfuerzo || null, energia: s.checkin && +s.checkin.energia || null,
       antes: (s.checkin && s.checkin.dolor) || {}, despues: (s.cierre && s.cierre.dolor) || {}, gusto: x.gusto || null,
       comentario: x.comentario || '', durante: dolorDurante(x), descarga: false };
   }).filter(Boolean);
 }
 
+// Huella barata de lo hecho, sin ordenar (como la clave de cacheDescarga): cuántas sesiones hechas, la última, y
+// cuántos ejercicios y series hechas llevan. Lo cacheado abajo solo depende de fechas, rangos y qué se hizo.
+function huellaHechas(S) {
+  let n = 0, ult = '', suma = 0;
+  for (const s of Object.values(S.sesiones || {})) {
+    if (!s || s.estado !== 'hecha') continue;
+    n++; const t = s.terminada || s.fecha || ''; if (t > ult) ult = t;
+    const ejs = s.ejercicios || [];
+    for (let i = 0; i < ejs.length; i++) { const x = ejs[i], sets = x.sets || []; suma += 31 * (i + 1) + (x.reps ? x.reps.length : 0) + (x.id ? x.id.length : 0); for (let j = 0; j < sets.length; j++) if (sets[j].hecha) suma += j + 1; }
+  }
+  return `${n}|${ult}|${suma}`;
+}
+// Cachés por S.sesiones (como cacheDescarga), con la huella, el día y el perfil que cuentan (revisión del PR #84:
+// con cientos de sesiones, planReglas las recalculaba en cada dosis).
+const cacheProg = new WeakMap();
+function enCache(S, clave, f) {
+  if (!S.sesiones) return f();
+  let c = cacheProg.get(S.sesiones);
+  const h = huellaHechas(S) + '|' + (S.perfil.nivel || 1) + '|' + ((S.perfil.disponibilidad || {}).dias || 3) + '|' + (S.dolor || []).length;
+  if (!c || c.h !== h) { c = { h, m: new Map() }; cacheProg.set(S.sesiones, c); }
+  if (!c.m.has(clave)) c.m.set(clave, f());
+  return c.m.get(clave);
+}
 // Rango de repeticiones que se le pidió a un ejercicio la última vez, si fue dentro del bloque actual: en las 6
 // últimas semanas y sin una semana de descarga ya pasada entre medias (la descarga cierra el bloque, C-DESCARGA-1).
 // Con él la dosis no salta de 12-15 a 5-6 según el hueco del día y la doble progresión (C-PROG-2) compara con el
 // mismo rango. null si no hay.
 export function rangoDelBloque(S, id, ahora = new Date()) {
-  const ult = registrosCrudos(S, id).filter(r => r.reps).pop();
-  if (!ult || ahora - new Date(ult.fecha) > 42 * DIA) return null;
-  const desde = semanaISO(new Date(ult.fecha)), hoy = semanaISO(ahora);
-  if ([...semanasDescarga(S, ahora).semanas].some(w => w >= desde && w < hoy)) return null;
-  return ult.reps;
+  return enCache(S, `rango|${id}|${hoyISO(ahora)}`, () => {
+    const ult = registrosCrudos(S, id).filter(r => r.reps).pop();
+    if (!ult || ahora - new Date(ult.fecha) > 42 * DIA) return null;
+    const desde = semanaISO(new Date(ult.fecha)), hoy = semanaISO(ahora);
+    if ([...semanasDescarga(S, ahora).semanas].some(w => w >= desde && w < hoy)) return null;
+    return ult.reps;
+  });
 }
 
 export function resumen(reg) {
@@ -119,13 +145,13 @@ export function resumen(reg) {
   return reg.sets.map(s => conKg ? `${s.kg ? es(s.kg) : '—'} kg × ${s.txt || '?'}` : (s.txt || '?')).join(' · ');
 }
 // Zonas con riesgo en el ejercicio cuyo dolor subió ≥ 2 de antes a después de la sesión.
-export const dolorSubio = (reg, e) => Object.keys(e.r || {}).filter(z => reg.despues[z] != null && +reg.despues[z] >= +(reg.antes[z] || 0) + 2);
+export const dolorSubio = (reg, e) => zonasImplicadas(e).filter(z => reg.despues[z] != null && +reg.despues[z] >= +(reg.antes[z] || 0) + 2);
 // C-DOLOR-7 · Subidas de dolor de cada sesión: de antes a después, o hasta el check-in de la siguiente sesión
 // con ese ejercicio (≥ 2 puntos por encima del de antes). Devuelve, por sesión, las zonas que subieron.
 export function subidasDolor(regs, e) {
   return regs.map((r, i) => {
     const z = new Set(dolorSubio(r, e)), sig = regs[i + 1];
-    if (sig) Object.keys(e.r || {}).forEach(k => { if (sig.antes[k] != null && r.antes[k] != null && +sig.antes[k] >= +r.antes[k] + 2) z.add(k); });
+    if (sig) zonasImplicadas(e).forEach(k => { if (sig.antes[k] != null && r.antes[k] != null && +sig.antes[k] >= +r.antes[k] + 2) z.add(k); });
     return [...z];
   });
 }
@@ -312,6 +338,9 @@ export function semanasDescarga(S, ahora = new Date()) {
 // una semana con menos no suma y una semana sin entrenar vuelve a empezar la cuenta. La semana en curso no cuenta: el
 // cardio no cambia a mitad de semana.
 export function semanasConstantes(S, ahora = new Date()) {
+  return enCache(S, `constantes|${hoyISO(ahora)}`, () => contarConstantes(S, ahora));
+}
+function contarConstantes(S, ahora) {
   const hechas = sesionesHechas(S);
   if (!hechas.length) return 0;
   const objetivo = Math.max(1, +(S.perfil.disponibilidad && S.perfil.disponibilidad.dias) || 3);
@@ -414,7 +443,7 @@ export function frenosDe(S, e, regs, ctx = {}) {
   if ((+ctx.energia || 3) <= 2) frenos.push('hoy tienes poca energía');
   const cargado = musculosCargados(S, e, ctx.carga);
   if (cargado.length) frenos.push(`el ${(MUSCULOS[cargado[0].m] || '').toLowerCase()} aún se recupera (${hace(cargado[0].horas)})`);
-  const zonas = Object.keys(e.r || {});
+  const zonas = zonasImplicadas(e);
   const dolorHoy = ctx.dolorHoy || {};
   // Dolor de hoy ≥ 4 en una zona implicada. Sin el dolor de hoy, el nivel de cuidado ≥ 2 (4-6) hace sus veces.
   if (zonas.some(z => dolorHoy[z] != null ? +dolorHoy[z] >= 4 : (ctx.niveles || {})[z] >= 2)) frenos.push('hoy te duele una zona que trabaja este ejercicio');
@@ -478,7 +507,7 @@ function sugerirBase(S, id, base, ctx) {
   const conKg = e.t === 'reps' && ult.sets.some(s => s.kg);
   const dolorHoy = ctx.dolorHoy || {};
   // C-DOLOR-7 · Regla de las 24 horas: hoy ≥ 2 puntos por encima del dolor de antes de la última sesión.
-  const peor24 = Object.keys(e.r || {}).filter(z => dolorHoy[z] != null && ult.antes[z] != null && +dolorHoy[z] >= +ult.antes[z] + 2);
+  const peor24 = zonasImplicadas(e).filter(z => dolorHoy[z] != null && ult.antes[z] != null && +dolorHoy[z] >= +ult.antes[z] + 2);
 
   // C-PARON-1 · Más de 84 días: como sin historial, con dosis de principiante y margen 3-4.
   if (paron && paron.pct == null) {
@@ -540,7 +569,7 @@ function sugerirBase(S, id, base, ctx) {
     else { const obj = Math.min(hi, Math.floor(Math.max(...top, 0)) + 1); out.motivo = freno ? `Mantén ${es(kgUlt, 2)} kg: ${freno}.` : `Mismo peso, ${es(kgUlt, 2)} kg: intenta ${es(obj)} repeticiones por serie. Al llegar a ${es(hi)} en todas, subes.`; }
     if (reentrada) out.series = reentrada.series(base.series);
     // C-PROG-7 · Con lesión en B0-B1 estable se sube un paso cada vez, nunca dos semanas seguidas.
-    if (out.tipo === 'sube' && Object.keys(e.r || {}).some(z => (S.perfil.lesiones || []).some(l => l.activa && l.zona === z)) && subioHace(regs, asist) < 14) {
+    if (out.tipo === 'sube' && zonasImplicadas(e).some(z => (S.perfil.lesiones || []).some(l => l.activa && l.zona === z)) && subioHace(regs, asist) < 14) {
       kg = kgUlt; out.tipo = 'igual'; out.motivo = `Con tu lesión se sube una semana sí y otra no: repite ${es(kgUlt, 2)} kg.`;
     }
     out.kg = kg;
@@ -620,18 +649,20 @@ function sugerirBase(S, id, base, ctx) {
   out.motivo = `Llegaste a ${es(min)} en todas: hoy ${out.reps}.`;
   return out;
 }
-// El objetivo de repeticiones de hoy para una serie que se marca hecha sin apuntar nada (y el valor que muestra el
-// selector): lo que la progresión pide hoy, no el mínimo del rango. Con el mínimo, quien marca sin tocar el selector
-// apuntaba siempre lo mismo y no llegaba nunca al tope (C-PROG-2). Con el mismo peso que la última vez (fuera de la
-// descarga), una más de lo mejor que hizo, sin pasar del tope; con un peso nuevo (sube o baja, C-PROG-4), en descarga
-// o la primera vez, el mínimo del rango. reps: el rango de hoy; kg: el peso de esa serie (null si no lleva).
-export function objetivoReps(S, id, reps, kg) {
+// Repeticiones por defecto de una serie que se marca hecha sin apuntar nada (y el valor que muestra el selector).
+// Con el mismo peso que la última vez, lo mismo que hizo entonces (su serie más baja, sin pasar del tope): así marcar
+// sin tocar no se queda en el mínimo para siempre, pero tampoco crea un «al tope» que no ha pasado (revisión del PR
+// #84: con «+1» los kilos subían solos). Con otro peso, la primera vez, en descarga, tras un parón o en la reentrada
+// (C-PARON-1) o con cualquier freno de hoy (C-REC-3, C-DOLOR-7), el mínimo del rango. reps: el rango de hoy; kg: el
+// peso de esa serie (null si no lleva); ctx: el mismo que sugerir() (energía, dolor de hoy…), opcional.
+export function objetivoReps(S, id, reps, kg, ctx = {}) {
   const r = rango(reps), e = ex(id);
   if (!r) return null;
   if (r.u || !e || e.t !== 'reps') return r.lo;
   if (semanaDescarga(S).toca) return r.lo;
-  const regs = registros(S, id), ult = regs.filter(x => !x.descarga).pop() || regs[regs.length - 1];
-  if (!ult) return r.lo;
+  const regs = registros(S, id), ult = regs[regs.length - 1];
+  if (!ult || ult.descarga) return r.lo;
+  if (tramoParon(Math.floor((Date.now() - new Date(ult.fecha)) / DIA)) || enReentrada(regs) || frenosDe(S, e, regs, ctx).length) return r.lo;
   const conKg = ult.sets.filter(s => s.kg);
   let sets = ult.sets;
   if (conKg.length) {
@@ -639,8 +670,9 @@ export function objetivoReps(S, id, reps, kg) {
     if (!(+kg > 0) || Math.abs(+kg - ref) > 1e-9) return r.lo;
     sets = conKg.filter(s => s.kg === ref);
   }
-  const v = sets.map(s => valor(s.txt, '')).filter(x => x != null);
-  return v.length ? Math.max(r.lo, Math.min(r.hi, Math.floor(Math.max(...v)) + 1)) : r.lo;
+  // «1:30» en un ejercicio de repeticiones no es un número de repeticiones (como en sugerirBase).
+  const v = sets.filter(s => !/:/.test(s.txt)).map(s => valor(s.txt, '')).filter(x => x != null);
+  return v.length ? Math.max(r.lo, Math.min(r.hi, Math.floor(Math.min(...v)))) : r.lo;
 }
 
 // Días desde la última vez que subió de peso (o quitó ayuda) en este ejercicio.

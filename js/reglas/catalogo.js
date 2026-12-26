@@ -93,6 +93,14 @@ export const puntosTipo = (e, orig) => (e.tipo === orig.tipo ? 4 : 0) - (e.tipo 
 export const PARA_ZONA = { 'extension-cuadriceps-corta': 'rodilla', 'extension-terminal-rodilla-banda': 'rodilla', 'sentadilla-pared-carga': 'rodilla',
   'sentadilla-espanola': 'rodilla', 'press-suelo-mancuernas': 'hombro', 'press-neutro-mancuernas': 'hombro' };
 export const fueraDeZona = (id, zonasActivas) => !!PARA_ZONA[id] && !zonasActivas[PARA_ZONA[id]];
+// Zonas que un ejercicio implica: las de su riesgo (r) y, en estas variantes, la zona para la que están pensadas
+// aunque no la veten (el TKE trabaja la rodilla; el press en el suelo, el hombro). Los frenos por zona (dolor de hoy,
+// subida de dolor, lesión reciente o a más, C-DOLOR-1/2/7, C-PROG-7) miran todas; la selección sigue con r.
+export const zonasImplicadas = e => {
+  const z = Object.keys((e && e.r) || {});
+  const extra = e && PARA_ZONA[e.id];
+  return extra && !z.includes(extra) ? [...z, extra] : z;
+};
 const zonasDe = (perfil, dolorHoy) => {
   const z = {};
   (perfil.lesiones || []).forEach(l => { if (l && l.activa !== false) z[l.zona] = true; });

@@ -424,9 +424,11 @@ export function validarSesion(S, sesion, ctxIn = {}) {
     const notaN = String(cardio.nota || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
     const maximo = [...notaN.matchAll(/a tope|sprint|al maximo|a muerte|todo lo que puedas|(?:9|10) de 10|rpe ?(?:9|10)\b/g)]
       .some(m => !NEGADO_JUSTO_ANTES.test(notaN.slice(0, m.index)));
-    if (!cardio.nota || sinIntensidad || maximo || !regla.intervalos || ctx.salud.rpeMax || ctx.energia <= 2) {
+    // C-DESCARGA-1 · En la semana de descarga (la de hoy, no la de un plan futuro), cardio sin intervalos.
+    const intervalosHoy = regla.intervalos && !(!ctx.futuro && semanaDescarga(S).toca && /interval/.test(notaN));
+    if (!cardio.nota || sinIntensidad || maximo || !intervalosHoy || ctx.salud.rpeMax || ctx.energia <= 2) {
       // Intervalos pedidos «a tope» cuando hoy sí tocan: se quedan, con el formato de la app (7 de 10, C-CARDIO-4).
-      const ivs = maximo && regla.intervalos && !ctx.salud.rpeMax && ctx.energia > 2 && /interval/.test(notaN) ? notaIntervalos(minDe(cardio.reps)) : '';
+      const ivs = maximo && intervalosHoy && !ctx.salud.rpeMax && ctx.energia > 2 && /interval/.test(notaN) ? notaIntervalos(minDe(cardio.reps)) : '';
       cardio.nota = [ivs, notaCardio(S, ctx, ex(cardio.id), minDe(cardio.reps), regla, 0, opcionesCardio(S, ctx))].filter(Boolean).join(' ');
     }
     if (combinado) {
