@@ -9,7 +9,7 @@ import { sesionesHechas, semanaDescarga, seriesDescarga, topeSeries } from '../.
 import { ex, ZONAS, disponibles, nivelesZona, riesgo } from '../../reglas/catalogo.js';
 import { MUSCULOS, OBJETIVOS, DIAS, LUGARES } from '../../datos/constantes.js';
 import { validarSesion, topeMinutos, esUltimoRecurso } from './validar.js';
-import { GRANDES, PEQUEÑOS, volumenObjetivo, volumenSemana, directas, patron, empujeTiron, MUSCULOS_PATRON, PATRONES } from './volumen.js';
+import { GRANDES, PEQUEÑOS, volumenObjetivo, volumenSemana, directas, patron, empujeTiron, MUSCULOS_PATRON, PATRONES, nPrincipalesTxt } from './volumen.js';
 import { lugaresPosibles, piscinaVetada, lugarSinPiscina, conPareja, paraDia } from '../../reglas/ayudante.js';
 import { PLANTILLAS, montarDia, objetivosDe, tiene, lista, minus, minusNombre, sincronizarDosis, contextoDia, valePrincipal, dosis, porQueEjercicio, tiempoEj, tiempoSesionExacto, riesgoHoy } from './dia.js';
 
@@ -230,12 +230,14 @@ const unicoDeSuPatron = (d, x) => {
   const p = ex(x.id) && patron(ex(x.id));
   return !!p && d.ejercicios.filter(y => y.rol === 'principal' && ex(y.id) && patron(ex(y.id)) === p).length <= 1;
 };
-function añadirEjercicio(S, out, d, m, obj, vol) {
-  if (d.lugar === 'piscina' || d.tipo === 'suave' || !cabeEnTipo(d.tipo, m)) return false;
+function añadirEjercicio(S, out, d, m, obj, vol, { fueraDelTipo = false, hastaTres = false } = {}) {
+  if (d.lugar === 'piscina' || d.tipo === 'suave' || (!fueraDelTipo && !cabeEnTipo(d.tipo, m))) return false;
   const ctx = contextoDia(S, { lugar: d.lugar, minutos: d.minutos, futuro: true });
   const enSemana = new Set(out.flatMap(o => o.ejercicios.map(x => x.id)));
   const cand = ctx.pool.filter(e => valePrincipal(S, e, ctx, m) && e.niv <= ctx.nivel && !d.ejercicios.some(x => x.id === e.id) && riesgoHoy(e, ctx.niveles, ctx.bandas) === 'ok')
     .sort((a, b) => enSemana.has(a.id) - enSemana.has(b.id) || (b.s || []).length - (a.s || []).length || a.id.localeCompare(b.id));
+  // Cuando no cabe tal cual, el más corto primero: es el que mejor cuadra el validador con pocos minutos.
+  if (hastaTres) cand.sort((a, b) => tiempoEj({ id: a.id, ...dosis(S, a, 2, d.lugar) }) - tiempoEj({ id: b.id, ...dosis(S, b, 2, d.lugar) }));
   const iPrin = d.ejercicios.filter(x => x.rol === 'principal').length;
   for (const e of cand) {
     const dz = dosis(S, e, Math.max(2, iPrin), d.lugar);
@@ -247,8 +249,13 @@ function añadirEjercicio(S, out, d, m, obj, vol) {
     const x = { id: e.id, rol: 'principal', ...dz, series };
     // Si no cabe en los minutos del día, con menos series (mínimo 2); si ni así, el siguiente (un aislamiento, más corto).
     const tope = topeMinutos(+d.minutos || 60);
-    while (tiempoSesionExacto(d) + tiempoEj(x) > tope && x.series > 2) x.series--;
-    if (tiempoSesionExacto(d) + tiempoEj(x) > tope) continue;
+    // Medido con el ejercicio ya en su sitio (C-TIEMPO-1): así cuenta el descanso tras la última serie del que iba último.
+    const pos0 = d.ejercicios.map(y => y.rol).lastIndexOf('principal') + 1;
+    const largo = () => { d.ejercicios.splice(pos0, 0, x); const t = tiempoSesionExacto(d); d.ejercicios.splice(pos0, 1); return t > tope + 0.01; };
+    while (largo() && x.series > 2) x.series--;
+    // Para llegar a 3 principales sí entra: el día pasa luego por el validador, que con pocos minutos lo cuadra con la
+    // superserie (C-TIEMPO-3) o, si ni así, deja 2 con su aviso de último recurso (C-TIEMPO-2).
+    if (largo() && !(hastaTres && nPrin(d) < 3)) continue;
     x.nota = porQueEjercicio(S, e, { i: iPrin, d: x, an: {}, carga: {}, niveles: ctx.niveles, dolorHoy: {} });
     const pos = d.ejercicios.map(y => y.rol).lastIndexOf('principal') + 1;
     d.ejercicios.splice(pos, 0, x);
@@ -453,7 +460,7 @@ function equilibrarConSeries(S, out, obj, previos) {
         && !e.m.some(mm => GRANDES.includes(mm) && directas(d, mm) + 1 > obj.sesion)
         && !musc.some(mm => obj.musculos[mm] && (vol[mm] || 0) + aporta(e, mm) > obj.musculos[mm].techo)
         && !e.m.some(mm => GRANDES.includes(mm) && directas(d, mm) + 1 >= 4 && vecinos(semana, d).some(o => directas(o, mm) >= 4))
-        && tiempoSesionExacto(d) + 0.7 + (+x.descanso || 0) / 60 <= topeMinutos(+d.minutos || 60)) subir.push(x);
+        && (() => { x.series++; const ok = tiempoSesionExacto(d) <= topeMinutos(+d.minutos || 60) + 0.01; x.series--; return ok; })()) subir.push(x);
       if (patron(e) === largo && x.series > minSeries(e) && !musc.some(mm => obj.musculos[mm] && obj.musculos[mm].min > 0 && (vol[mm] || 0) - aporta(e, mm) < obj.musculos[mm].min)) bajar.push(x);
     }));
     const x = subir.sort((a, b) => a.series - b.series)[0];
@@ -484,8 +491,66 @@ function completarPrincipales(S, out, obj, previos = []) {
         const faltan = PATRONES.filter(p => !hay.has(p)).flatMap(p => MUSCULOS_PATRON[p]).filter(m => obj.musculos[m]);
         conSitio = [...faltan, ...conSitio.filter(m => !faltan.includes(m))];
       }
-      if (!conSitio.some(m => añadirEjercicio(S, semana, d, m, obj, vol))) break;
+      // Primero lo que cabe en los minutos; si nada cabe, el que falta para los 3 igualmente (lo cuadra el validador).
+      if (!conSitio.some(m => añadirEjercicio(S, semana, d, m, obj, vol)) && !añadirSiCuadra(S, semana, d, conSitio, obj, vol)) break;
     }
+    // C-PRIN-3 · Un día partido al que su plantilla ya no le deja nada (un empuje con el hombro a 5 en casa sin
+    // material) no se queda en 1 principal: entra lo que quepa de otros músculos y el día pasa a llamarse cuerpo
+    // completo, que es lo que es (revisión del PR #83: «Empuje» con crunch y nada más).
+    if (!PARTIDOS.includes(d.tipo) || nPrin(d) >= 3) return;
+    let fuera = false;
+    for (let g = 0; g < 3 && nPrin(d) < 3; g++) {
+      const vol = volumenSemana(semana);
+      const conSitio = [...GRANDES, ...PEQUEÑOS].filter(m => obj.musculos[m] && !cabeEnTipo(d.tipo, m))
+        .sort((a, b) => GRANDES.includes(b) - GRANDES.includes(a) || (vol[a] || 0) / obj.musculos[a].techo - (vol[b] || 0) / obj.musculos[b].techo);
+      if (!conSitio.some(m => añadirEjercicio(S, semana, d, m, obj, vol, { fueraDelTipo: true })) && !añadirSiCuadra(S, semana, d, conSitio, obj, vol, { fueraDelTipo: true })) break;
+      fuera = true;
+    }
+    if (fuera) renombrarDia(d, 'Cuerpo completo');
+  });
+}
+// Para llegar a 3 principales cuando nada cabe tal cual en los minutos: se prueba con el validador, que con pocos minutos
+// lo cuadra con la superserie (C-TIEMPO-3); si ni así se queda con 3, no se añade (el día sigue con su aviso de último
+// recurso, C-TIEMPO-2).
+function añadirSiCuadra(S, semana, d, musculos, obj, vol, op = {}) {
+  // Un candidato (el más corto) de cada músculo, sin validar; luego se validan los 3 más cortos de todos.
+  const pruebas = musculos.map(m => {
+    const prueba = JSON.parse(JSON.stringify(d));
+    if (!añadirEjercicio(S, semana.map(o => (o === d ? prueba : o)), prueba, m, obj, vol, { ...op, hastaTres: true })) return null;
+    const x = prueba.ejercicios.find(y => y.rol === 'principal' && !d.ejercicios.some(z => z.id === y.id));
+    return x ? { prueba, t: tiempoEj(x) } : null;
+  }).filter(Boolean).sort((a, b) => a.t - b.t).slice(0, 3);
+  for (const { prueba } of pruebas) {
+    const v = validarSesion(paraDia(S, prueba), JSON.parse(JSON.stringify(prueba)), { lugar: d.lugar, minutos: d.minutos, futuro: true, origen: 'plan', k: Math.max(0, semana.indexOf(d)), tipo: d.tipo, vistaPrevia: true });
+    if (v.sesion.ejercicios.filter(x => x.rol === 'principal').length >= Math.min(3, nPrin(prueba))) { d.ejercicios = prueba.ejercicios; return true; }
+  }
+  return false;
+}
+// El nombre del día en su sitio y en las dos primeras líneas del porqué (que empiezan por él).
+function renombrarDia(d, nombre) {
+  const antes = d.nombre;
+  d.nombre = nombre;
+  if (antes) d.explicacion = (d.explicacion || []).map((t, k) => (k < 3 && String(t).startsWith(antes + ' ') ? nombre + String(t).slice(antes.length) : t));
+}
+
+// Principales y series de un día, para saber si algo lo ha cambiado después de validarlo.
+const firmaDia = d => d.ejercicios.filter(x => x.rol === 'principal').map(x => `${x.id}:${x.series}`).join();
+// Un día al que se le han añadido principales o cambiado series después de validarlo pasa otra vez por el validador
+// (C-PRIN-3): los minutos (C-TIEMPO-1; con 30, la superserie de C-TIEMPO-3 con el tercero), la nota del ayudante de una
+// barra añadida (C-AYUDA-2) y el aviso de último recurso si quedan 2. El porqué y el foco dicen lo que lleva. Validar
+// no sube volumen: solo recorta o repone hasta lo que el día ya traía. Devuelve los cambios de cada día (por índice).
+function revalidarCambiados(S, out, firmas) {
+  return out.map((d, i) => {
+    if (firmaDia(d) === firmas[i]) return [];
+    const v = validarSesion(paraDia(S, d), d, { lugar: d.lugar, minutos: d.minutos, futuro: true, origen: 'plan', k: i, tipo: d.tipo, vistaPrevia: true });
+    Object.assign(d, { calentamiento: v.sesion.calentamiento, ejercicios: v.sesion.ejercicios, vuelta: v.sesion.vuelta, explicacion: v.sesion.explicacion });
+    const prin = d.ejercicios.filter(x => x.rol === 'principal' && ex(x.id)).map(x => ex(x.id));
+    const musc = [...new Set(prin.map(e => MUSCULOS[e.m[0]]))];
+    if (musc.length) {
+      d.explicacion = d.explicacion.map((t, k) => (k === 0 ? String(t).replace(/^([^(]+) \([^)]*\) porque/, `$1 (${lista(musc.slice(0, 3).map(minus))}) porque`) : t));
+      d.foco = musc.slice(0, 4).join(', ');
+    }
+    return v.cambios;
   });
 }
 
@@ -494,7 +559,7 @@ function completarPrincipales(S, out, obj, previos = []) {
 export function textosAlDia(d) {
   const n = d.ejercicios.filter(x => x.rol === 'principal').length;
   d.explicacion = (d.explicacion || []).filter(t => n < 3 || !esUltimoRecurso(t))
-    .map(t => String(t).replace(/(para unos \d+ minutos: )\d+ ejercicios principales/, `$1${n} ejercicios principales`));
+    .map(t => String(t).replace(/(para unos \d+ minutos: )\d+ ejercicios? principal(es)?/, `$1${nPrincipalesTxt(n)}`));
 }
 
 // C-REP-4 · Un día de cuerpo completo lleva empuje, tirón, rodilla y cadera. Lo que falta se añade (añadirEjercicio:
@@ -533,6 +598,7 @@ export function repasarSemanaIA(S, out, previos = [], { completos = [], descarga
   const prev = previos.map(copiaPrevio);
   const semana = [...prev, ...out];
   const cambios = {};
+  const firmas = out.map(firmaDia);
   const nombreEj = id => ex(id).n.toLowerCase();
   const foto = () => new Map(out.map(d => [d, d.ejercicios.filter(x => x.rol === 'principal' && ex(x.id)).map(x => ({ id: x.id, series: x.series }))]));
   const anotar = (antes, motivo) => out.forEach(d => {
@@ -578,6 +644,8 @@ export function repasarSemanaIA(S, out, previos = [], { completos = [], descarga
   equilibrarEmpujeTiron(S, out, objDesc, prev, { series: !descarga });
   conDescarga(f);
   anotar(f, 'para equilibrar empuje y tirón en la semana');
+  // Lo cambiado vuelve a pasar por el validador (minutos, ayudante, último recurso), y lo que haga se dice.
+  revalidarCambiados(S, out, firmas).forEach((cs, i) => { if (cs.length) (cambios[out[i].diaSemana] = cambios[out[i].diaSemana] || []).push(...cs); });
   out.forEach(sincronizarDosis);
   out.forEach(textosAlDia);
   return cambios;
@@ -694,7 +762,7 @@ export function planReglas(S, semana, { hechas = [], previos = [] } = {}) {
     const v = validarSesion(paraDia(S, d), d, { lugar: d.lugar, minutos: d.minutos, futuro: true, origen: 'plan', k: i, tipo: d.tipo, vistaPrevia: true });
     Object.assign(d, { calentamiento: v.sesion.calentamiento, ejercicios: v.sesion.ejercicios, vuelta: v.sesion.vuelta, explicacion: v.sesion.explicacion });
   });
-  const validados = out.map(d => d.ejercicios.filter(x => x.rol === 'principal').map(x => x.id).join());
+  const validados = out.map(firmaDia);
   // El repaso puede cambiar algún ejercicio: el techo semanal y C-REP-1 vuelven a mandar (C-VOL-2: nunca se pasa).
   ajustarVolumen(S, out, obj, { rellenar: false, previos: prev });
   sinChoques(out, prev);
@@ -706,23 +774,10 @@ export function planReglas(S, semana, { hechas = [], previos = [] } = {}) {
     x.series = Math.min(x.series, seriesDescarga(e, topeSeries(obj.nivel)));
     if (!/4 repeticiones de margen/.test(x.nota || '')) x.nota = [x.nota, 'Semana de descarga: deja 4 repeticiones de margen.'].filter(Boolean).join(' ');
   }));
-  // Un día al que lo anterior le ha añadido algún principal pasa otra vez por el validador: los minutos (con 30, la
-  // superserie de C-TIEMPO-3 con el tercero), y el porqué y el foco dicen lo que lleva (antes quedaba «2 ejercicios
-  // principales en superserie (último recurso)» con 3 principales). Validar no sube volumen: solo recorta o repone
-  // hasta lo que el día ya traía.
-  out.forEach((d, i) => {
-    const ids = d.ejercicios.filter(x => x.rol === 'principal').map(x => x.id);
-    if (ids.join() === validados[i] || ids.every(id => validados[i].split(',').includes(id))) return;
-    const v = validarSesion(paraDia(S, d), d, { lugar: d.lugar, minutos: d.minutos, futuro: true, origen: 'plan', k: i, tipo: d.tipo, vistaPrevia: true });
-    Object.assign(d, { calentamiento: v.sesion.calentamiento, ejercicios: v.sesion.ejercicios, vuelta: v.sesion.vuelta, explicacion: v.sesion.explicacion });
-    const prin = d.ejercicios.filter(x => x.rol === 'principal' && ex(x.id)).map(x => ex(x.id));
-    const musc = [...new Set(prin.map(e => MUSCULOS[e.m[0]]))];
-    if (musc.length) {
-      d.explicacion = d.explicacion.map((t, k) => (k === 0 ? String(t).replace(/^([^(]+) \([^)]*\) porque/, `$1 (${lista(musc.slice(0, 3).map(minus))}) porque`) : t));
-      d.foco = musc.slice(0, 4).join(', ');
-    }
-    v.cambios.forEach(c => { const t = 'Ajustado por la app: ' + c; if (!d.explicacion.includes(t)) d.explicacion.push(t); });
-  });
+  // Un día que lo anterior ha cambiado (principales o series) pasa otra vez por el validador (revalidarCambiados).
+  revalidarCambiados(S, out, validados).forEach((cs, i) => cs.forEach(c => {
+    const t = 'Ajustado por la app: ' + c; if (!out[i].explicacion.includes(t)) out[i].explicacion.push(t);
+  }));
   out.forEach(sincronizarDosis);
   out.forEach(textosAlDia);
   const vol = volumenSemana(semanaT());

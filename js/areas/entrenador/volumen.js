@@ -104,3 +104,6 @@ export function cabeVolumen(obj, ejs, e, series, semana = null) {
   const v = volumenSemana([...semana, { ejercicios: ejs }]);
   return ![...e.m, ...(e.s || [])].some(m => obj.musculos[m] && (v[m] || 0) + series * (e.m.includes(m) ? 1 : 0.5) > obj.musculos[m].techo + 1e-9);
 }
+
+// «1 ejercicio principal», «3 ejercicios principales» (concordancia en los textos del día).
+export const nPrincipalesTxt = n => (n === 1 ? '1 ejercicio principal' : `${n} ejercicios principales`);

@@ -8,7 +8,7 @@ import { cargaMuscular, rango, hechasConSueltos } from '../../reglas/progresion.
 import { ex, riesgo, hayMaterial, EJERCICIOS, ZONAS, fasesDe, dosisRehab, notaRehab, riesgoDetalle, techoDolor as techoZona, bandasZonas, nivelesDe, riesgoHoy, faseLesion, alternativas, detalleDe } from '../../reglas/catalogo.js';
 import { LUGARES, MUSCULOS, OBJETIVOS } from '../../datos/constantes.js';
 import { semanaISO } from '../../nucleo/modelo.js';
-import { GRANDES, volumenObjetivo } from './volumen.js';
+import { GRANDES, volumenObjetivo, nPrincipalesTxt } from './volumen.js';
 import { restriccionesSalud } from './salud.js';
 import { acompañado, pideAyudante, esPesada, conNotaAyudante, BARRA_CON_AYUDANTE } from '../../reglas/ayudante.js';
 import { validarSesion, problemasSesion } from './validar.js';
@@ -767,7 +767,7 @@ export function montarDia(S, op) {
   const explicacion = [];
   const objs = objetivosDe(S).map(o => minus(OBJETIVOS[o] ? OBJETIVOS[o].nombre : o));
   const d0 = elegidos[0] ? dosis(S, elegidos[0], 0, lugar) : null;
-  const lineaPlantilla = n => `${plantilla.nombre} en ${minus(LUGARES[lugar])} para unos ${minutos} minutos: ${n} ejercicios principales${rehab.length ? `, ${rehab.length} para tu lesión` : ''}${cardio ? ' y cardio al final' : ''}.`;
+  const lineaPlantilla = n => `${plantilla.nombre} en ${minus(LUGARES[lugar])} para unos ${minutos} minutos: ${nPrincipalesTxt(n)}${rehab.length ? `, ${rehab.length} para tu lesión` : ''}${cardio ? ' y cardio al final' : ''}.`;
   explicacion.push(lineaPlantilla(elegidos.length));
   if (d0 && ex(elegidos[0].id).t === 'reps') explicacion.push(`Dosis para ${lista(objs)} y nivel ${['', 'principiante', 'intermedio', 'avanzado'][ctx.nivel]}: el primer básico va a ${d0.series} × ${d0.reps} con ${d0.descanso} s de descanso; los accesorios, más repeticiones y menos descanso.`);
   if (rehab.length) explicacion.push(`Ejercicios para ${lista([...new Set(rehab.map(r => nombreZona(r.zona)))])} al principio, con la dosis que suele recomendarse; lo que carga esa zona no aparece.`);

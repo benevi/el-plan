@@ -30,7 +30,7 @@
 
 import { ex, hayMaterial, puntosTipo } from '../../reglas/catalogo.js';
 import { rango, acotarKg, hechasConSueltos, cargaMuscular, semanaDescarga, seriesDescarga, topeSeries } from '../../reglas/progresion.js';
-import { GRANDES, PEQUEÑOS, volumenObjetivo, volumenSemana, hechasEstaSemana, cabeVolumen, patron } from './volumen.js';
+import { GRANDES, PEQUEÑOS, volumenObjetivo, volumenSemana, hechasEstaSemana, cabeVolumen, patron, nPrincipalesTxt } from './volumen.js';
 import {
   contextoDia, riesgoHoy, maxDolorHoy, esCardioValido, reglaCardio, cardioDelDia, opcionesCardio, valePrincipal, elegirPrincipales, permitidoBase,
   rehabValida, candidatosRehab, fasesRehab, ejercicioRehab, faseDeBanda, zonasRehab, dosis, tipoEj, pausaMinima, AISLA_HOMBRO, esEstiramiento, tareaOk,
@@ -407,7 +407,7 @@ export function validarSesion(S, sesion, ctxIn = {}) {
     // Sin unidad son minutos (M4); con un tope: el máximo de la regla o la mitad de la sesión (B5).
     const txt = String(cardio.reps == null ? '' : cardio.reps).trim();
     const min = Math.round(/^\d+(?:[.,]\d+)?$/.test(txt) ? +txt.replace(',', '.') : minDe(normalizarReps(ex(cardio.id), txt) || ''));
-    const tope = (ctxIn.tipo || s.tipo) === 'suave' ? minutos : Math.max(regla.minutos, Math.min(regla.max, Math.floor(minutos / 2)));
+    const tope = ((ctxIn.tipo || s.tipo) === 'suave' || (s.tipo === 'suave' && !ejs.some(x => x.rol === 'principal'))) ? minutos : Math.max(regla.minutos, Math.min(regla.max, Math.floor(minutos / 2)));
     // Con calentamiento y vuelta largos por salud, su cardio suave cuenta (C-SALUD-0, 24-11-2026).
     const minimo = minCardioBloque(ctx, regla, s.calentamiento, s.vuelta);
     if (min < minimo) { cardio.reps = `${regla.minutos} min`; if (min > 0) cambios.push(`el cardio sube de ${min} a ${regla.minutos} min: es el mínimo para tu objetivo`); }
@@ -448,9 +448,10 @@ export function validarSesion(S, sesion, ctxIn = {}) {
   // semana y, en semana de descarga, la mitad de series. Antes de rellenar hasta 3 principales, para que el relleno
   // vaya a otros músculos (auditoría del 25-12-2026: la IA ponía 20 series de pecho en un día y pasaba).
   const vol = volumenDe(S, ctx, ctxIn);
+  const prinAntesVol = nPrin();
   limitarVolumen(S, ejs, ctx, cambios, vol);
   const ctxVol = { ...ctx, pool: poolConVolumen(S, ctx, ejs, vol) };
-  const suaveDelPlan = (ctxIn.tipo || s.tipo) === 'suave' && nPrin() === 0; // día suave del reparto (C-REP-2): sin fuerza
+  const suaveDelPlan = ((ctxIn.tipo || s.tipo) === 'suave' || s.tipo === 'suave') && nPrin() === 0; // día suave del reparto (C-REP-2): sin fuerza
   // La vista previa del plan ya trae sus principales ajustados al volumen semanal (C-VOL-2): no se rellenan aquí.
   let añadidos = null;
   const faltan = s.explicacion.some(esUltimoRecurso) || suaveDelPlan || ctxIn.mia || ctxIn.vistaPrevia ? 0 : Math.min(3, maximo) - nPrin(); // C-MIA-1
@@ -461,8 +462,14 @@ export function validarSesion(S, sesion, ctxIn = {}) {
       const i = nPrin(), d = dosis(S, e, i, lugar);
       ejs.push({ id: e.id, rol: 'principal', ...d, nota: porQueEjercicio(S, e, { i, d, an: ctx.an, carga: {}, niveles: ctx.niveles, dolorHoy }) });
     });
-    if (nuevos.length) { cambios.push(`añado ${lista(nuevos.map(nombre))}: toda sesión lleva al menos 3 ejercicios principales`); añadidos = { ids: nuevos.map(e => e.id), texto: cambios[cambios.length - 1] }; }
-    if (nuevos.length < faltan) s.explicacion.push(`Hoy, en este lugar, solo ${nPrin() === 1 ? 'hay 1 ejercicio principal' : `hay ${nPrin()} ejercicios principales`} que respeten tu dolor y tu material.`);
+    if (nuevos.length) { cambios.push(nPrin() >= 3 ? `añado ${lista(nuevos.map(nombre))}: toda sesión lleva al menos 3 ejercicios principales` : `añado ${lista(nuevos.map(nombre))} para acercarme a los 3 ejercicios principales que lleva toda sesión`); añadidos = { ids: nuevos.map(e => e.id), texto: cambios[cambios.length - 1] }; }
+    // Si lo que falta sí cabría sin el volumen de la semana, el motivo es ese y no el dolor ni el material (C-VOL-2;
+    // revisión del PR #83: decía «solo hay 0 ejercicios principales que respeten tu dolor y tu material»).
+    const porVolumen = nuevos.length < faltan && vol && vol.semana
+      && elegirPrincipales(S, ctx, { huecos: PLANTILLAS[tipo].huecos, presupuesto: Infinity, k: ctxIn.k || 0, excluir: ejs.map(x => x.id), maximo: faltan }).length > nuevos.length;
+    if (porVolumen && nPrin() === 0 && prinAntesVol > 0) diaSuavePorTecho(S, s, ejs, ctx, vol, regla);
+    else if (porVolumen) s.explicacion.push(`Hoy solo ${nPrin() === 1 ? 'va 1 ejercicio principal' : `van ${nPrin()} ejercicios principales`}: con lo que ya llevas esta semana, más fuerza pasaría de tu techo de series.`);
+    else if (nuevos.length < faltan) s.explicacion.push(`Hoy, en este lugar, solo ${nPrin() === 1 ? 'hay 1 ejercicio principal' : `hay ${nPrin()} ejercicios principales`} que respeten tu dolor y tu material.`);
   }
   // Orden: rehabilitación → principales (el primero sin riesgo en una zona activa) → cardio (C-REP-5, C-DOSIS-4).
   const orden = { rehab: 0, principal: 1, cardio: 2 };
@@ -648,8 +655,8 @@ export function validarSesion(S, sesion, ctxIn = {}) {
       const credito = cardioEnTareas(ctx, s.calentamiento, s.vuelta);
       const partes = [`cardio${c ? ` (${c.reps}${credito ? ' más el suave del calentamiento y la vuelta' : ''})` : ''}`, ...(zs.length ? [`ejercicios para ${lista(zs.map(z => `tu ${nombreZona(z)} (${ctx.bandas[z].dolor}/10)`))}`] : []), ...(p ? [`1 ejercicio de fuerza (${nombre(ex(p.id))})`] : [])];
       s.explicacion = [`Hoy ${lista(partes)}: con ${ctx.minutos} minutos no cabe ${p ? 'más' : 'también la'} fuerza.`,
-        ...s.explicacion.slice(1).filter(t => !/ejercicios principales|el primer básico va a|^Dosis para/.test(String(t)))];
-    } else s.explicacion = s.explicacion.map(t => String(t).replace(/\b\d+ ejercicios principales/, `${n} ejercicios principales`));
+        ...s.explicacion.slice(1).filter(t => !/ejercicios? principal|el primer básico va a|^Dosis para/.test(String(t)))];
+    } else s.explicacion = s.explicacion.map(t => String(t).replace(/\b\d+ ejercicios? principal(es)?\b(?! en superserie)/, nPrincipalesTxt(n)));
     // Un aviso de último recurso solo (validar otra vez no lo repite).
     s.explicacion = s.explicacion.filter(t => !esUltimoRecurso(t));
     s.explicacion.splice(1, 0, ultimo);
@@ -659,7 +666,7 @@ export function validarSesion(S, sesion, ctxIn = {}) {
     // verdad aunque esta vez ya quepa (validar otra vez no lo quita).
     const n = s.ejercicios.filter(x => x.rol === 'principal').length;
     s.explicacion = s.explicacion.filter(t => n < 3 || !esUltimoRecurso(t))
-      .map(t => String(t).replace(/(para unos \d+ minutos: )\d+ ejercicios principales/, `$1${n} ejercicios principales`));
+      .map(t => String(t).replace(/(para unos \d+ minutos: )\d+ ejercicios? principal(es)?/, `$1${nPrincipalesTxt(n)}`));
   }
   // Si el ajuste de tiempo ha bajado el bloque de cardio (C-SALUD-0, paso 5b), la explicación dice los minutos que quedan.
   const cardioDespues = s.ejercicios.find(x => x.rol === 'cardio');
@@ -736,6 +743,27 @@ function limitarVolumen(S, ejs, ctx, cambios, v) {
     }
     if (Object.keys(partes).length) cambios.push(`con lo que ya llevas esta semana, ${minus(MUSCULO_TXT[m] || m)} pasaría de ${techo} series: ${lista(Object.values(partes))}`);
   });
+}
+// C-VOL-2 y C-REP-2 · El techo semanal ha dejado el día sin fuerza (ya están hechas las series de la semana): en vez
+// de un «Cuerpo completo» con 0 ejercicios principales, un día suave de verdad, como el del reparto: cardio a ritmo
+// cómodo, movilidad y el porqué real. Nombre y foco salen de lo que queda (revisión del PR #83).
+function diaSuavePorTecho(S, s, ejs, ctx, vol, regla) {
+  const hecho = volumenSemana(vol.semana);
+  const llenos = GRANDES.filter(m => vol.obj.musculos[m] && (hecho[m] || 0) >= vol.obj.musculos[m].techo - 1);
+  const cardio = ejs.find(x => x.rol === 'cardio');
+  if (cardio && ex(cardio.id)) {
+    const min = Math.max(minDe(cardio.reps) || 0, Math.min(45, ctx.minutos - 25));
+    cardio.reps = `${min} min`;
+    cardio.nota = ctx.salud.rpeMax || ctx.energia <= 2 ? notaCardio(S, ctx, ex(cardio.id), min, regla, 0, opcionesCardio(S, ctx))
+      : `${min} min a ritmo cómodo: puedes hablar con frases completas.`;
+  }
+  const ya = new Set([...(s.calentamiento || []), ...(s.vuelta || [])].map(t => t && t.id).filter(Boolean));
+  const mov = ctx.pool.filter(e => e.m[0] === 'movilidad' && !ya.has(e.id) && permitidoBase(S, e, ctx)).sort((a, b) => a.niv - b.niv || a.id.localeCompare(b.id)).slice(0, 2);
+  s.vuelta = [...mov.map(e => ({ id: e.id, nombre: e.n, detalle: `${e.d[0]} × ${e.d[1]}, lento y sin dolor.`, duracion: '2 min' })), ...(s.vuelta || [])];
+  Object.assign(s, { nombre: 'Día suave', tipo: 'suave', foco: mov.length ? 'Cardio suave y movilidad' : 'Cardio suave' });
+  const c = cardio ? ` ${minDe(cardio.reps)} min de cardio a ritmo cómodo` : ' cardio a ritmo cómodo';
+  s.explicacion = [`Día suave: esta semana ya llevas las series de fuerza que te tocan${llenos.length ? ` (${lista(llenos.map(m => minus(MUSCULO_TXT[m] || m)))} en su techo)` : ''} y más hoy no suma, así que toca${c}${mov.length ? ' y movilidad' : ''} para recuperar.`,
+    ...s.explicacion.slice(1).filter(t => !/ejercicios? principal|el primer básico va a|^Dosis para|^Cardio de \d+ min/.test(String(t)))];
 }
 // Los principales que aún caben en el volumen de hoy (para rellenar hasta 3 sin pasar de nada): con la dosis que les
 // daría la app y, en descarga, la mitad.
