@@ -38,6 +38,16 @@ export function tarjetaJuntos() {
   return `<section class="tarjeta perfil-sec" aria-labelledby="p-juntos" data-juntos><h2 id="p-juntos">Entrenar juntos</h2>${cuerpo}</section>`;
 }
 
+// «Comprobar ahora» dice lo que ha pasado de verdad: «al día» solo si ha visto el móvil de la pareja.
+export function textoComprobar(r) {
+  const e = r && r.estado;
+  if (!e) return 'Ahora no he podido comprobarlo: lo vuelvo a intentar solo.';
+  if (e === 'error') return `No he podido hablar con el servidor: ${r.motivo}.`;
+  if (e === 'esperando') return 'Tu móvil está listo, pero el de tu pareja aún no se ha conectado con este código. En su móvil: Perfil › Entrenar juntos › pega el código o abre el enlace.';
+  if (e === 'salio') return 'Tu pareja ha dejado de entrenar juntos.';
+  if (e === 'viejo') return 'Tu pareja no abre la app desde hace más de tres semanas.';
+  return e === 'ok' ? 'Al día con el móvil de tu pareja.' : 'Ahora no he podido comprobarlo: lo vuelvo a intentar solo.';
+}
 const puedeCopiar = () => typeof navigator !== 'undefined' && !!(navigator.clipboard && navigator.clipboard.writeText);
 const puedeCompartir = () => typeof navigator !== 'undefined' && typeof navigator.share === 'function';
 async function empezar(codigo, { crear = false } = {}) {
@@ -60,7 +70,7 @@ acciones({
     const c = leerJuntos().codigo;
     try { await navigator.share({ title: 'Entrenar juntos', text: `Código para entrenar juntos: ${codigoBonito(c)}`, url: enlaceDe(c) }); } catch { /* cancelado: nada */ }
   },
-  'perfil.juntosSync': async () => { const r = await sincronizar(); pintar(); aviso(r && r.estado === 'error' ? `No he podido hablar con el móvil de tu pareja: ${r.motivo}.` : 'Al día.', r && r.estado === 'error' ? 'info' : ''); },
+  'perfil.juntosSync': async () => { const r = await sincronizar(); pintar(); aviso(textoComprobar(r), r && r.estado !== 'ok' ? 'info' : ''); },
   'perfil.juntosSalir': async () => {
     if (!await confirmar('¿Dejar de entrenar juntos? Tu plan sigue igual, pero los días dejan de cuadrarse con los de tu pareja.', { si: 'Dejarlo', peligro: true })) return;
     await desemparejar();
