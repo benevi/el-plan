@@ -217,6 +217,15 @@ const MOTIVO = e => {
   if (e.sinRed) return 'no hay conexión';
   return { 409: 'ese código ya lo usan dos móviles: crea un código nuevo y ponlo en los dos', 503: 'la nube aún no está activada', 401: hayCodigo() ? 'el código de acceso no es correcto (Perfil › Ajustes)' : 'falta el código de acceso (Perfil › Ajustes)', 429: 'demasiadas comprobaciones, prueba en un rato' }[e.status] || 'el servidor no responde';
 };
+// Sube el documento propio. Red de seguridad del tope del servidor (LIMITE_DOC): si aun así no cabe, va sin la sesión
+// juntos (esos días quedan en día y sitio) antes que dejar sin sincronizar lo demás.
+async function subir(mia, h, { pareja, quien, clave }) {
+  let d = await cifrar(clave, mia, aadDe(pareja, quien));
+  const sin = d.length > LIMITE_DOC && !!mia.sesion;
+  if (sin) { delete mia.sesion; d = await cifrar(clave, mia, aadDe(pareja, quien)); }
+  await llamar('juntos', { accion: 'escribir', pareja, quien, d }, { espera: 15000 });
+  tocar(x => { x.escrito = h; if (sin) x.sinSesion = h; else delete x.sinSesion; });
+}
 async function hacerSincronizar(v = { ajustar: true, leida: false }) {
   const J = leerJuntos(), S = estado();
   const semana = semanaISO();
@@ -227,15 +236,9 @@ async function hacerSincronizar(v = { ajustar: true, leida: false }) {
     const { pareja, quien, clave } = await credenciales(J);
     const mia = miDocumento(S, J, semana, quien);
     const hMia = huella(mia);
-    if (J.escrito !== hMia) {
-      let d = await cifrar(clave, mia, aadDe(pareja, quien));
-      // Red de seguridad del tope del servidor (LIMITE_DOC): si aun así no cabe, va sin la sesión juntos (esos días
-      // quedan en día y sitio) antes que dejar sin sincronizar lo demás.
-      const sin = d.length > LIMITE_DOC && !!mia.sesion;
-      if (sin) { delete mia.sesion; d = await cifrar(clave, mia, aadDe(pareja, quien)); }
-      await llamar('juntos', { accion: 'escribir', pareja, quien, d }, { espera: 15000 });
-      tocar(x => { x.escrito = hMia; if (sin) x.sinSesion = hMia; else delete x.sinSesion; });
-    } else if (J.sinSesion === hMia) delete mia.sesion; // lo subido iba sin ella: el esqueleto tampoco la usa
+    const mia0 = { ...mia };
+    if (J.escrito !== hMia) await subir(mia, hMia, { pareja, quien, clave });
+    else if (J.sinSesion === hMia) delete mia.sesion; // lo subido iba sin ella: el esqueleto tampoco la usa
     v.leida = true; // desde aquí, lo que la pareja escriba puede no verse en esta vuelta
     const r = await llamar('juntos', { accion: 'leer', pareja, quien }, { espera: 15000 });
     const docs = ((r && r.docs) || []).filter(Boolean);
@@ -270,7 +273,14 @@ async function hacerSincronizar(v = { ajustar: true, leida: false }) {
     tocar(x => { x.vistoPareja = true; x.salio = false; x.viejo = false; x.error = ''; x.ultima = { semana, comun, fecha: new Date().toISOString(), ...(Object.keys(esq).length ? { esq } : {}) }; });
     const cambio = v.ajustar ? ajustarPlanJuntos(comun) : '';
     darAnexos(crudo);
-    const otraVez = huella(miDocumento(estado(), leerJuntos(), semana, quien)) !== hMia && !cambio;
+    // Con la semana común nueva (o el plan ya ajustado) cambia lo que se publica de la sesión juntos (C-JUNTOS-11):
+    // si es lo único que cambia, se sube ya, en esta misma vuelta, sin otra lectura (antes, cada cambio de la semana
+    // común traía una vuelta entera de más). Lo propio que cambie durante la llamada sigue yendo en otra vuelta.
+    const ahora = miDocumento(estado(), leerJuntos(), semana, quien);
+    let hAhora = huella(ahora);
+    const sinSes = x => { const { sesion: _s, ...r } = x; return huella(r); };
+    if (hAhora !== hMia && sinSes(ahora) === sinSes(mia0)) { await subir(ahora, hAhora, { pareja, quien, clave }); hAhora = hMia; }
+    const otraVez = hAhora !== hMia && !cambio;
     return { estado: 'ok', comun, cambio, otraVez, reciente: Date.now() - (+doc.t || 0) < 60000 };
   } catch (e) {
     const motivo = MOTIVO(e);

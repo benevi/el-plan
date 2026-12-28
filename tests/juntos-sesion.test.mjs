@@ -23,8 +23,9 @@ const { LINEA_JUNTOS } = DIA;
 
 process.env.APP_CODE = 'secreto';
 const blob = new BlobSimulado(); ponerAlmacen(blob); reiniciar();
-let respuestaIA = null; const peticionesIA = [];
+let respuestaIA = null; const peticionesIA = []; const acciones = [];
 ponerRed(true, async (url, init) => {
+  try { acciones.push(JSON.parse(init.body).accion); } catch { /* nada */ }
   if (/\/api\/entrenador$/.test(String(url))) {
     peticionesIA.push(JSON.parse(init.body));
     return { ok: true, status: 200, json: async () => respuestaIA };
@@ -233,6 +234,19 @@ test('C-JUNTOS-11: emparejados, cada móvil monta su plan con el esqueleto comú
     assert.equal(cardio(v), cardio(g), `el ${n}: el mismo cardio`);
     // Calentamiento compartido: la misma máquina de cardio suave al empezar.
     assert.equal(v.calentamiento[0].nombre, g.calentamiento[0].nombre);
+  }
+});
+
+test('C-JUNTOS-11: ya cuadrada la semana, sincronizar otra vez no escribe ni pide otra vuelta (sin bucles)', async () => {
+  await sincronizarLosDos(1);
+  for (const m of [victor, virginia]) {
+    usar(m);
+    acciones.length = 0;
+    const r = await JM.sincronizar();
+    assert.equal(r.estado, 'ok');
+    assert.equal(r.otraVez, false);
+    assert.equal(r.cambio, '');
+    assert.deepEqual(acciones, ['leer'], 'solo una lectura');
   }
 });
 
