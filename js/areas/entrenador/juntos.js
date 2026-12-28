@@ -10,7 +10,7 @@
 // clave AES-GCM con la que se cifra lo compartido (C-JUNTOS-2). El servidor nunca ve el código ni los datos.
 // Solo en la versión completa: la libre no llama a nada (C-JUNTOS-9).
 import { estado, cambiar, escuchar, hoyISO } from '../../nucleo/estado.js';
-import { llamar, enLinea, ErrorApi } from '../../nucleo/api.js';
+import { llamar, enLinea, ErrorApi, hayCodigo } from '../../nucleo/api.js';
 import { semanaISO, diaSemana } from '../../nucleo/modelo.js';
 import { esLibre } from '../../modo.js';
 import { semanaComun, normalizarDisponibilidad, huella, fijosDe } from '../../reglas/juntos.js';
@@ -47,11 +47,20 @@ export function codigoNuevo() {
   return out.length === LARGO_CODIGO ? out : codigoNuevo();
 }
 // Lo que escribe o pega la persona (con guiones, espacios, minúsculas o el enlace entero) → el código o ''.
+// También el mensaje entero que llega al compartir («Código para entrenar juntos: XXXX-XXXX-XXXX», con o sin el
+// enlace): se busca el código en él, en grupos de 4 o seguido, y nunca dentro de una palabra del texto.
 export function leerCodigo(txt) {
   const t = String(txt || '');
   const m = /#juntos\/([A-Za-z0-9-]+)/.exec(t);
-  const c = (m ? m[1] : t).toUpperCase().replace(/[\s-]/g, '');
-  return codigoValido(c) ? c : '';
+  if (m) { const c = m[1].toUpperCase().replace(/-/g, ''); return codigoValido(c) ? c : ''; }
+  const solo = t.toUpperCase().replace(/[\s-]/g, '');
+  if (codigoValido(solo)) return solo;
+  // En mayúsculas (como lo escribe la app) y con el mismo separador entre los tres grupos: así «para entrenar» no
+  // pasa por un código.
+  const g = /(?:^|[^A-Za-z0-9])([A-Z0-9]{4})([ -]?)([A-Z0-9]{4})\2([A-Z0-9]{4})(?![A-Za-z0-9])/g;
+  let r, hallado = '';
+  while ((r = g.exec(t))) { const c = r[1] + r[3] + r[4]; if (codigoValido(c)) hallado = c; }
+  return hallado;
 }
 const codigoValido = c => typeof c === 'string' && c.length === LARGO_CODIGO && [...c].every(x => ALFABETO.includes(x));
 export const codigoBonito = c => (c || '').replace(/(.{4})(?=.)/g, '$1-');
@@ -178,7 +187,7 @@ const MOTIVO = e => {
   if (e instanceof Ilegible) return 'no puedo leer sus datos (¿el mismo código en los dos?)';
   if (!(e instanceof ErrorApi)) return 'algo ha fallado';
   if (e.sinRed) return 'no hay conexión';
-  return { 409: 'ese código ya lo usan dos móviles: crea un código nuevo y ponlo en los dos', 503: 'la nube aún no está activada', 401: 'el código de acceso no es correcto', 429: 'demasiadas comprobaciones, prueba en un rato' }[e.status] || 'el servidor no responde';
+  return { 409: 'ese código ya lo usan dos móviles: crea un código nuevo y ponlo en los dos', 503: 'la nube aún no está activada', 401: hayCodigo() ? 'el código de acceso no es correcto (Perfil › Ajustes)' : 'falta el código de acceso (Perfil › Ajustes)', 429: 'demasiadas comprobaciones, prueba en un rato' }[e.status] || 'el servidor no responde';
 };
 async function hacerSincronizar(v = { ajustar: true, leida: false }) {
   const J = leerJuntos(), S = estado();

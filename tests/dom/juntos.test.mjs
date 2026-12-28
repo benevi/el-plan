@@ -133,3 +133,12 @@ test('dejar de entrenar juntos: pide confirmación, borra lo suyo del servidor y
   await a.ir('hoy'); await a.tic();
   assert.doesNotMatch(a.vista().textContent, /Juntos ·/);
 });
+
+test('«Comprobar ahora» solo dice «al día» si ha visto el móvil de la pareja', async () => {
+  const { textoComprobar } = await import(modulo('js/areas/perfil/juntos.js'));
+  assert.match(textoComprobar({ estado: 'esperando' }), /aún no se ha conectado/);
+  assert.doesNotMatch(textoComprobar({ estado: 'esperando' }), /Al día/);
+  assert.doesNotMatch(textoComprobar(null), /Al día/);
+  assert.match(textoComprobar({ estado: 'ok' }), /^Al día/);
+  assert.match(textoComprobar({ estado: 'error', motivo: 'no hay conexión' }), /no hay conexión/);
+});
