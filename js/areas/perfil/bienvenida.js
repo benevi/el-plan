@@ -41,10 +41,18 @@ function empezarLibre() {
   }
   const color = colorValido(colorElegido) ? colorElegido : COLOR_INICIAL;
   cambiar(S => { S.dueño = DUEÑO_LIBRE; S.persona = { nombre, color }; }, 'dueño');
-  ir('hoy');
+  aDestino();
 }
 
-antesDeCadaRuta(() => (tieneDueño(estado()) ? null : 'bienvenida'));
+// Un enlace de «Entrenar juntos» abierto en un móvil que aún no tiene dueño (p. ej. el navegador del móvil de la
+// pareja, que en iPhone no comparte datos con la app instalada) no se pierde: tras la bienvenida se vuelve a él.
+let destinoPendiente = '';
+const aDestino = () => { const d = destinoPendiente || 'hoy'; destinoPendiente = ''; ir(d); };
+antesDeCadaRuta(r => {
+  if (tieneDueño(estado())) return null;
+  if (r && r.ruta === 'juntos' && r.params && r.params[0]) destinoPendiente = 'juntos/' + r.params[0];
+  return 'bienvenida';
+});
 
 rutas({
   bienvenida: {
@@ -88,6 +96,6 @@ acciones({
       aviso(partes.join('. '), r.descartadas.length ? 'info' : '');
     }
     // Siempre a Hoy (U5): sin perfil, su tarjeta «Cuéntale a tu entrenador quién eres» dice qué hacer y lleva a Perfil.
-    ir('hoy');
+    aDestino();
   },
 });
