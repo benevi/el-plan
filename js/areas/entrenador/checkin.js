@@ -11,7 +11,7 @@ import { analizarEjercicios, leerComentario } from '../../reglas/contexto.js';
 import { sugerir, cargaMuscular, hechasConSueltos, ajusteCargado, semanaDescarga, seriesDescarga, topeSeries } from '../../reglas/progresion.js';
 import { nivelesZona, ex, ZONAS, fueraDeZona } from '../../reglas/catalogo.js';
 import { LUGARES, MUSCULOS } from '../../datos/constantes.js';
-import { riesgoHoy, montarDia, tiempoSesion, lista, minus, frase, dosis, tipoParaLugar, bandasHoy, maxDolorHoy, nombreZona, contextoDia, valePrincipal, permitidoBase, minutosSesion, calentamientoDe, vueltaDe, cardioDeHoy } from './dia.js';
+import { riesgoHoy, montarDia, tiempoSesion, lista, minus, frase, dosis, tipoParaLugar, bandasHoy, maxDolorHoy, nombreZona, contextoDia, valePrincipal, permitidoBase, minutosSesion, calentamientoDe, vueltaDe, cardioDeHoy, conLineaJuntos, LINEA_JUNTOS } from './dia.js';
 import { diaDolorAlto } from './dolor-alto.js';
 import { validarSesion, esUltimoRecurso, topeMinutos, LUGAR_TXT } from './validar.js';
 import { avisosConsulta, T8 } from './alarma.js';
@@ -237,7 +237,10 @@ export function ajustarAlCheckin(S, dia, ci) {
   const datos = {
     ...v.sesion, fuente: mia ? 'reglas' : base.fuente === 'ia' ? 'ia' : dia ? 'plan' : 'reglas',
     lugar: ci.lugar, minutos,
-    explicacion: [...(v.sesion.explicacion || []).slice(0, 1), ...(v.sesion.explicacion || []).slice(1).filter(esUltimoRecurso), ...(todos.length ? [...cambios.map(c => 'Por tu check-in: ' + c), ...ajustes.map(c => 'Ajustado por la app: ' + c)] : mia ? ['Nada que ajustar: haces tu sesión tal como la guardaste.'] : appCambio ? [] : ['Tu check-in no cambia nada: haces el día tal como estaba planificado.']), ...(v.sesion.explicacion || []).slice(1).filter(t => !esUltimoRecurso(t))].slice(0, 8),
+    // La sesión juntos (C-JUNTOS-11) sigue siéndolo si el día del plan lo era y no se ha rehecho (otro lugar u otro
+    // tipo de día): su línea va la segunda. Sin «Hoy voy con mi pareja» sigue siendo la misma sesión, sin la dosis
+    // acompañada (C-JUNTOS-8).
+    explicacion: conLineaJuntos([...(v.sesion.explicacion || []).slice(0, 1), ...(v.sesion.explicacion || []).slice(1).filter(esUltimoRecurso), ...(todos.length ? [...cambios.map(c => 'Por tu check-in: ' + c), ...ajustes.map(c => 'Ajustado por la app: ' + c)] : mia ? ['Nada que ajustar: haces tu sesión tal como la guardaste.'] : appCambio ? [] : ['Tu check-in no cambia nada: haces el día tal como estaba planificado.']), ...(v.sesion.explicacion || []).slice(1).filter(t => !esUltimoRecurso(t))], !mia && (v.sesion.explicacion || []).includes(LINEA_JUNTOS), 8),
     checkin,
     ...(mia ? { origen: { tipo: 'mia', id: mia.id } } : {}),
   };

@@ -10,7 +10,8 @@ import { ponerGrupo } from './grupo.js';
 import { avisoCambioJuntos } from '../entrenador/indice.js';
 import { QUE_COMPARTE_MENU } from '../nutricion/juntos.js';
 
-const QUE = 'Con el mismo código en los dos móviles, los días que coincidís os tocan el mismo día y en el mismo sitio. Cada uno sigue con su sesión, su nivel y sus lesiones. Solo se comparten los días y los lugares' + QUE_COMPARTE_MENU + ', todo cifrado; ningún dato de salud, pesos ni sesiones.';
+// C-JUNTOS-2 y C-JUNTOS-11 (propuesta): lo que se comparte, dicho tal cual.
+const QUE = 'Con el mismo código en los dos móviles, los días que coincidís os tocan el mismo día, en el mismo sitio y con la misma sesión: mismos ejercicios y en el mismo orden, y si uno no le va bien a alguno de los dos, su variante en ese hueco. Cada uno con sus series, sus kilos y sus descansos, y su nivel y sus lesiones mandan siempre. Se comparten los días y los lugares, y esos días el tipo de día, los minutos y qué ejercicios le valen a cada uno (de ahí se podría deducir que alguno no le va bien, nunca por qué)' + QUE_COMPARTE_MENU + ', todo cifrado; ningún dato de salud, pesos ni sesiones hechas.';
 
 // Lo que ya sabe de la semana común, en una línea.
 function estadoTexto() {

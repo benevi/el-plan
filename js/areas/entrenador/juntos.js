@@ -4,7 +4,9 @@
 //
 // Lo que vive en este móvil (localStorage «pipos4-juntos», fuera de pipos4 y de las copias, como «pipos4-nube»):
 // { v: 1, codigo, k (clave derivada del código), id (aleatorio de este móvil), desde, vistoPareja, escrito (huella de
-//   lo último que se subió), pedida { semana, dias, lugares }, ultima { semana, comun, fecha }, error, salio, viejo,
+//   lo último que se subió), pedida { semana, dias, lugares, minutos }, ultima { semana, comun, fecha, esq (la parte
+//   propia de la sesión juntos, C-JUNTOS-11: esqueleto.js) }, intentoEsq { semana, h { diaSemana: huella } } (los
+//   esqueletos ya puestos al rehacer un día), error, salio, viejo,
 //   borrar { k, id } (un «dejarlo» que aún no llegó al servidor) }
 // El código es el secreto de la pareja: de él salen la ruta del servidor (SHA-256), la huella de cada móvil y la
 // clave AES-GCM con la que se cifra lo compartido (C-JUNTOS-2). El servidor nunca ve el código ni los datos.
@@ -17,7 +19,8 @@ import { semanaComun, normalizarDisponibilidad, huella, fijosDe } from '../../re
 import { lugaresPosibles, conPareja } from '../../reglas/ayudante.js';
 import { LUGARES, DIAS } from '../../datos/constantes.js';
 import { planDeLaSemana, estadoDias, diasPorDefecto, diasPiscina, planReglas, fijosValidos, diasPrevios, resumenDias } from './plan.js';
-import { lista, minus } from './dia.js';
+import { lista, minus, conLineaJuntos } from './dia.js';
+import { anexoSesion, esqueletoComun, miEsqueleto, normalizarMio } from './esqueleto.js';
 
 export const CLAVE_JUNTOS = `pipos4-juntos`; // (entre comillas invertidas: no es un id de ejercicio)
 // 31 símbolos sin los que se confunden (0/O, 1/I/L): 12 símbolos ≈ 59 bits, imposible de adivinar a mano y
@@ -137,9 +140,16 @@ export function miDisponibilidad(S, J = leerJuntos(), semana = semanaISO()) {
 // y lee las de la pareja. publicar(S, semana) → valor (o undefined: nada); recibir(valor | null) tras cada lectura.
 // La disponibilidad no cambia: una versión anterior de la app ignora las claves que no conoce.
 const anexos = new Map();
-export function anexoJuntos(clave, a) { if (clave && !['v', 'semana', 'quien'].includes(clave)) anexos.set(clave, a); }
+export function anexoJuntos(clave, a) { if (clave && !['v', 'semana', 'quien', 'sesion'].includes(clave)) anexos.set(clave, a); }
 export function miDocumento(S, J, semana, quien) {
   const doc = { ...miDisponibilidad(S, J, semana), quien };
+  // La sesión juntos (C-JUNTOS-11, propuesta): con la semana común ya sabida, lo que le tocaría y lo que le vale
+  // esos días (esqueleto.js). Va con su clave: una versión anterior la ignora y se queda en día y sitio.
+  try {
+    const pedida = J.pedida && J.pedida.semana === semana ? J.pedida : null;
+    const ses = anexoSesion(S, { semana, comun: comunActual(J, semana), dias: doc.dias, lugares: doc.base.lugares, minutos: pedida && pedida.minutos });
+    if (ses) doc.sesion = ses;
+  } catch { /* sin ella: día y sitio */ }
   for (const [k, a] of anexos) { try { const v = a.publicar(S, semana); if (v !== undefined && !(k in doc)) doc[k] = v; } catch { /* sin él */ } }
   return doc;
 }
@@ -227,10 +237,14 @@ async function hacerSincronizar(v = { ajustar: true, leida: false }) {
     // Que sea de verdad el otro móvil: su huella dentro del cifrado es la de su hueco, y no es la mía.
     if (!suya || suya.quien !== doc.q || doc.q === quien) throw new Ilegible();
     const comun = semanaComun(mia, suya, semana);
+    // La parte propia de la sesión juntos (C-JUNTOS-11): del esqueleto común con lo que publican los dos. Sin lo de
+    // la pareja (versión anterior), nada: día y sitio, como antes.
+    let esq = {};
+    try { esq = miEsqueleto(esqueletoComun({ quien, sesion: mia.sesion }, { quien: doc.q, sesion: crudo.sesion }, comun), quien); } catch { esq = {}; }
     // El móvil de la pareja ha cambiado (otro identificador en su hueco) después de haberlo visto: se avisa una
     // vez por cambio, hasta que se cierra (C-JUNTOS-9).
     tocar(x => { if (x.vistoPareja && x.qPareja && x.qPareja !== doc.q) x.cambioPareja = doc.q; x.qPareja = doc.q; });
-    tocar(x => { x.vistoPareja = true; x.salio = false; x.viejo = false; x.error = ''; x.ultima = { semana, comun, fecha: new Date().toISOString() }; });
+    tocar(x => { x.vistoPareja = true; x.salio = false; x.viejo = false; x.error = ''; x.ultima = { semana, comun, fecha: new Date().toISOString(), ...(Object.keys(esq).length ? { esq } : {}) }; });
     const cambio = v.ajustar ? ajustarPlanJuntos(comun) : '';
     darAnexos(crudo);
     const otraVez = huella(miDocumento(estado(), leerJuntos(), semana, quien)) !== hMia && !cambio;
@@ -248,6 +262,14 @@ export function comunActual(J = leerJuntos(), semana = semanaISO()) {
 }
 // Los días comunes para montar un plan con esos días (C-JUNTOS-4): { diaSemana: lugar }.
 export const fijosJuntos = (dias = null) => (emparejado() ? fijosDe(comunActual(), dias) : {});
+// La parte propia de la sesión juntos de esta semana (C-JUNTOS-11): { diaSemana: { lugar, tipo, minutos, huecos,
+// cardio, h } }, solo de días comunes. Lo guardado se normaliza otra vez (localStorage).
+export function esqueletoJuntos(J = leerJuntos(), semana = semanaISO()) {
+  if (!emparejado() || !comunActual(J, semana)) return {};
+  const esq = normalizarMio(J.ultima.esq);
+  const fijos = fijosDe(J.ultima.comun);
+  return Object.fromEntries(Object.entries(esq).filter(([d, x]) => fijos[d] === x.lugar));
+}
 
 // ¿Hoy cuenta como acompañado para la barra? (C-JUNTOS-8) Solo un día común de verdad: emparejados, sin un fallo
 // de sincronización pendiente, en el lugar común y con «Hoy voy con mi pareja» marcado en el check-in.
@@ -267,7 +289,7 @@ export const preguntarPareja = (dia, ci = {}) => !!(dia && dia.juntos && emparej
 // (C-VOL-2) y los días de fuerza del principiante (C-REP-2) se cumplen como en un plan nuevo. Sin IA. Lo hecho no se
 // toca, ni el día de hoy si su sesión ya está preparada o empezada. La marca «juntos» va solo en los días que quedan
 // y que están de verdad en el lugar común. Devuelve el texto del cambio ('' si nada cambia).
-export function ajustarPlanJuntos(comun) {
+export function ajustarPlanJuntos(comun, esq = comun ? esqueletoJuntos() : {}) {
   const S = estado(), p = planDeLaSemana(S);
   if (!p) return '';
   const hoy = diaSemana();
@@ -280,31 +302,51 @@ export function ajustarPlanJuntos(comun) {
   if (comun) Object.entries(fijosValidos(S, fijosDe(comun, abiertos), abiertos)).forEach(([d, l]) => { if (puede.has(l)) fijos[d] = l; });
   const porDia = Object.fromEntries(p.dias.map(d => [d.diaSemana, d]));
   const mover = rehacibles.filter(d => fijos[d] && porDia[d].lugar !== fijos[d]);
+  // Sesión juntos (C-JUNTOS-11): un día común que sigue en su sitio pero cuyo esqueleto ha cambiado (o ya no lo hay)
+  // se rehace él solo, con el resto de la semana como previo (reparto, C-REP-1 y techo semanal, C-VOL-2).
+  const esqDe = d => (fijos[d] && esq[d] && esq[d].lugar === fijos[d] ? esq[d] : null);
+  // Un esqueleto que ya se intentó y no se pudo poner (otro tipo de día por C-REP-2, p. ej.) no se reintenta en cada
+  // sincronización: solo cuando cambie.
+  const J0 = leerJuntos();
+  const intento = J0.intentoEsq && J0.intentoEsq.semana === semanaISO() ? J0.intentoEsq.h || {} : {};
+  const reesq = mover.length ? [] : rehacibles.filter(d => fijos[d] && porDia[d].lugar === fijos[d] && ((esqDe(d) || {}).h || '') !== (porDia[d].juntosH || '')
+    && !(esqDe(d) && intento[d] === esqDe(d).h));
   let dias = p.dias, nuevo = null;
-  if (mover.length) {
+  if (mover.length || reesq.length) {
     const J = leerJuntos();
     const pedida = J.pedida && J.pedida.semana === semanaISO() ? J.pedida : null;
     const lugares = [...new Set([...lugaresPosibles(S, pedida && pedida.lugares && pedida.lugares.length ? pedida.lugares : S.perfil.lugares), ...Object.values(fijos)])];
-    const minutos = +porDia[rehacibles[0]].minutos || S.perfil.disponibilidad.minutos;
-    const fr = Object.fromEntries(Object.entries(fijos).filter(([d]) => rehacibles.includes(+d)));
-    // Lo hecho y la sesión de hoy ya abierta cuentan para el reparto, C-REP-1 y el techo semanal (C-JUNTOS-6).
+    const cuales = mover.length ? rehacibles : reesq;
+    // Los minutos de la semana (no los de un día común, que pueden ser los de la pareja).
+    const minutos = (pedida && pedida.minutos) || +((p.dias.find(d => !d.juntos) || porDia[cuales[0]]).minutos) || S.perfil.disponibilidad.minutos;
+    const fr = Object.fromEntries(Object.entries(fijos).filter(([d]) => cuales.includes(+d)));
+    const juntos = Object.fromEntries(cuales.map(d => [d, esqDe(d)]).filter(([, x]) => x));
+    // Lo hecho y la sesión de hoy ya abierta cuentan para el reparto, C-REP-1 y el techo semanal (C-JUNTOS-6). Al
+    // rehacer solo días de la sesión juntos, también los demás días que quedan del plan.
     const abierta = rehacibles.includes(hoy) ? null : sesionHoyAbierta(S);
-    const previos = diasPrevios(S, est, abierta ? [{ diaSemana: hoy, lugar: abierta.lugar, ejercicios: abierta.ejercicios }] : []);
-    nuevo = planReglas(S, { dias: rehacibles, minutos, lugares, fijos: fr }, { hechas: est.filter(d => d.estado === 'hecho'), previos });
-    dias = [...p.dias.filter(d => !rehacibles.includes(d.diaSemana)), ...nuevo.dias].sort((a, b) => a.diaSemana - b.diaSemana);
+    const otros = mover.length ? [] : p.dias.filter(d => !cuales.includes(d.diaSemana) && estado_[d.diaSemana] !== 'hecho' && !(abierta && d.diaSemana === hoy));
+    const previos = diasPrevios(S, est, [...(abierta ? [{ diaSemana: hoy, lugar: abierta.lugar, ejercicios: abierta.ejercicios }] : []), ...otros]);
+    nuevo = planReglas(S, { dias: cuales, minutos, lugares, fijos: fr, juntos }, { hechas: est.filter(d => d.estado === 'hecho'), previos });
+    if (Object.keys(juntos).length) tocar(x => { x.intentoEsq = { semana: semanaISO(), h: { ...(x.intentoEsq && x.intentoEsq.semana === semanaISO() ? x.intentoEsq.h : {}), ...Object.fromEntries(Object.entries(juntos).map(([d, j]) => [d, j.h])) } }; });
+    dias = [...p.dias.filter(d => !cuales.includes(d.diaSemana)), ...nuevo.dias].sort((a, b) => a.diaSemana - b.diaSemana);
   }
   dias = dias.map(d => {
     if (estado_[d.diaSemana] === 'hecho') return d;
     const quiere = !!(fijos[d.diaSemana] && abiertos.includes(d.diaSemana) && d.lugar === fijos[d.diaSemana]);
     if (quiere === !!d.juntos) return d;
     if (quiere) return { ...d, juntos: true };
-    const { juntos: _j, ...resto } = d;
-    return resto;
+    // Ya no es común: tampoco sesión juntos (ni su línea).
+    const { juntos: _j, juntosH: _h, ...resto } = d;
+    return d.juntosH ? { ...resto, explicacion: conLineaJuntos(resto.explicacion, false) } : resto;
   });
   const quitados = abiertos.filter(n => porDia[n] && porDia[n].juntos && !dias.some(d => d.diaSemana === n && d.juntos));
   if (JSON.stringify(dias) === JSON.stringify(p.dias)) return '';
   const partes = [];
   if (mover.length) partes.push(`Con tu pareja: ${lista(mover.map(d => `el ${minus(DIAS[d])} en ${minus(LUGARES[fijos[d]])}`))}. Rehago lo que queda de semana con la app para que encaje.`);
+  const conEsq = reesq.filter(d => dias.some(x => x.diaSemana === d && x.juntosH));
+  if (conEsq.length) partes.push(`${lista(conEsq.map((d, i) => `${i ? 'el' : 'El'} ${minus(DIAS[d])}`))} hacéis la misma sesión con tu pareja: rehago ${conEsq.length > 1 ? 'esos días' : 'ese día'} con la app con los mismos ejercicios y en el mismo orden; tus series y tus kilos.`);
+  const sinEsq = reesq.filter(d => porDia[d].juntosH && !dias.some(x => x.diaSemana === d && x.juntosH));
+  if (sinEsq.length) partes.push(`${lista(sinEsq.map((d, i) => `${i ? 'el' : 'El'} ${minus(DIAS[d])}`))} seguís juntos en el mismo sitio, pero cada uno con su sesión: rehago ${sinEsq.length > 1 ? 'esos días' : 'ese día'} con la app.`);
   if (quitados.length) partes.push(`${lista(quitados.map((d, i) => `${i ? 'el' : 'El'} ${minus(DIAS[d])}`))} ya no coincide con tu pareja: entrenas por tu cuenta.`);
   const texto = partes.join(' ');
   cambiar(S2 => {
@@ -374,9 +416,9 @@ async function hacerBorrado() {
   } catch { return false; }
 }
 // Al montar la semana: lo que pide (para compartirlo antes de crear el plan).
-export function apuntarPedida(dias, lugares) {
+export function apuntarPedida(dias, lugares, minutos) {
   if (!emparejado()) return;
-  tocar(x => { x.pedida = { semana: semanaISO(), dias: dias.slice(), lugares: (lugares || []).slice() }; });
+  tocar(x => { x.pedida = { semana: semanaISO(), dias: dias.slice(), lugares: (lugares || []).slice(), ...(+minutos > 0 ? { minutos: +minutos } : {}) }; });
 }
 
 // ── Avisos para la tarjeta de la semana (una línea, nunca bloquea) ──

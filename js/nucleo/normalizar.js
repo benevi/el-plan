@@ -292,6 +292,9 @@ function diaPlan(d) {
     vuelta: lista(d.vuelta, 40).map(t => tarea(t, false)).filter(Boolean),
     // Día común con la pareja (entrenar juntos, C-JUNTOS-4): opcional; los planes de antes no lo llevan.
     ...(d.juntos === true ? { juntos: true } : {}),
+    // Sesión juntos (C-JUNTOS-11, propuesta): la huella del esqueleto común con que se montó el día; opcional y solo
+    // con `juntos`. Una versión anterior la quita y el día sigue siendo común (solo día y sitio).
+    ...(d.juntos === true && typeof d.juntosH === 'string' && /^[0-9a-z]{1,16}$/.test(d.juntosH) ? { juntosH: d.juntosH } : {}),
   };
 }
 function plan(p, sesiones) {

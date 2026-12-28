@@ -45,6 +45,7 @@
 .porque-bloque .nota-fallo + .porque { margin-top: var(--e-3); }
 .porque .icono { width: 16px; height: 16px; margin-top: 3px; color: var(--acento); }
 .porque-bloque .tecnica { margin-top: var(--e-3); }
+.porque-bloque .nota-juntos { margin: var(--e-2) 0 0 calc(16px + var(--e-2)); color: var(--texto-2); font-size: var(--t-secundario); }
 
 /* ---------- Tarjeta de ejercicio ---------- */
 .ejercicio-cab { display: flex; align-items: flex-start; gap: var(--e-3); }

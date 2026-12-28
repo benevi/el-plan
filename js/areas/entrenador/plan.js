@@ -11,7 +11,7 @@ import { MUSCULOS, OBJETIVOS, DIAS, LUGARES } from '../../datos/constantes.js';
 import { validarSesion, topeMinutos, esUltimoRecurso } from './validar.js';
 import { GRANDES, PEQUEÑOS, volumenObjetivo, volumenSemana, directas, patron, empujeTiron, MUSCULOS_PATRON, PATRONES, nPrincipalesTxt } from './volumen.js';
 import { lugaresPosibles, piscinaVetada, lugarSinPiscina, conPareja, paraDia } from '../../reglas/ayudante.js';
-import { PLANTILLAS, montarDia, objetivosDe, tiene, lista, minus, minusNombre, sincronizarDosis, contextoDia, valePrincipal, dosis, porQueEjercicio, tiempoEj, tiempoSesionExacto, riesgoHoy, programarIntervalos } from './dia.js';
+import { PLANTILLAS, montarDia, objetivosDe, tiene, lista, minus, minusNombre, sincronizarDosis, contextoDia, valePrincipal, dosis, porQueEjercicio, tiempoEj, tiempoSesionExacto, riesgoHoy, programarIntervalos, conLineaJuntos } from './dia.js';
 
 // Zonas en las que la piscina descarga (cardio sin impacto).
 const ZONAS_CARGA = ['cadera_lateral', 'rodilla', 'lumbar', 'tobillo_pie'];
@@ -161,10 +161,25 @@ export function fijosValidos(S, fijos, dias) {
   return out;
 }
 
+// Los tipos de día que el reparto de siempre pone en unos días (C-REP-2, C-REP-6) con los días comunes en su lugar
+// (C-JUNTOS-4), sin contar lo hecho: es lo que «le tocaría» y se comparte para la sesión juntos (C-JUNTOS-11). Un día
+// común en seco que el reparto pone de piscina va de cuerpo completo, como en generar. { diaSemana: tipo }.
+export function tiposDeLaSemana(S, { dias, lugares, fijos = {} }) {
+  const ls = lugaresPosibles(S, lugares && lugares.length ? lugares : S.perfil.lugares);
+  const ds = [...new Set(dias || [])].filter(d => d >= 1 && d <= 7).sort((a, b) => a - b).slice(0, 6);
+  if (!ds.length || !ls.length) return {};
+  const seco = ls.find(l => l !== 'piscina') || ls[0];
+  const nPisc = seco === 'piscina' ? ds.length : Math.min(diasPiscina(S, ds.length, ls), ds.length);
+  const fj = fijosValidos(S, fijos, ds);
+  const tipos = Object.keys(fj).length ? tiposConFijos(S, ds, nPisc, fj) : conPiscina(S, ds, nPisc);
+  return Object.fromEntries(ds.map((d, i) => [d, fj[d] === 'piscina' || (!fj[d] && tipos[i] === 'piscina') || seco === 'piscina' ? 'piscina' : tipos[i] === 'piscina' ? 'fullA' : tipos[i]]));
+}
+const claseTipo = t => (t === 'piscina' ? 'piscina' : t === 'suave' ? 'suave' : 'fuerza');
+
 // Día suave (C-REP-2): cardio continuo a ritmo cómodo, core y movilidad. No lleva ejercicios de fuerza
 // (rol «principal»): la movilidad va en el calentamiento y el core suave antes de los estiramientos.
-function diaSuave(S, { lugar, minutos, k, usados, extraCardio }) {
-  const d = montarDia(S, { lugar, minutos, tipo: 'suave', huecos: ['core', 'core'], k, usados, futuro: true });
+function diaSuave(S, { lugar, minutos, k, usados, extraCardio, juntos }) {
+  const d = montarDia(S, { lugar, minutos, tipo: 'suave', huecos: ['core', 'core'], k, usados, futuro: true, ...(juntos ? { juntos } : {}) });
   const niveles = nivelesZona(S.perfil);
   const pool = disponibles(S.perfil, lugar).filter(e => riesgo(e, niveles) === 'ok');
   const core = d.ejercicios.filter(x => x.rol === 'principal' && ex(x.id));
@@ -188,16 +203,33 @@ function diaSuave(S, { lugar, minutos, k, usados, extraCardio }) {
 // Generar los días con unos tipos dados.
 // fijos: { diaSemana: lugar } de los días comunes con la pareja (C-JUNTOS-4): van en ese lugar y, para la dosis de la
 // barra, cuentan como acompañado (C-JUNTOS-8).
-function generar(S, dias, tipos, { minutos, seco, t, fijos = {}, usados0 = {} }) {
+// juntos: { diaSemana: esqueleto de esta persona } de los días con sesión juntos (C-JUNTOS-11): sus huecos, su cardio
+// y sus minutos (los comunes, nunca más de los pedidos, C-TIEMPO-1), solo si el tipo del día es el del esqueleto.
+function generar(S, dias, tipos, { minutos, seco, t, fijos = {}, usados0 = {}, juntos = {} }) {
   const usados = { ...usados0 };
   return dias.map((d, i) => {
     const tipo = fijos[d] === 'piscina' ? 'piscina' : fijos[d] && tipos[i] === 'piscina' ? 'fullA' : tipos[i];
     const lugar = tipo === 'piscina' ? 'piscina' : fijos[d] || seco;
     const Sd = fijos[d] ? conPareja(S) : S;
-    const op = { lugar, minutos, k: i, usados, futuro: true, extraCardio: t.cardioExtra, rehabExtra: t.rehabExtra };
+    const j = fijos[d] && juntos[d] && juntos[d].tipo === tipo && juntos[d].lugar === lugar ? juntos[d] : null;
+    const op = { lugar, minutos: j ? Math.min(+minutos || 60, j.minutos || 90) : minutos, k: i, usados, futuro: true, extraCardio: t.cardioExtra, rehabExtra: t.rehabExtra, ...(j ? { juntos: j } : {}) };
     const dia = tipo === 'suave' ? diaSuave(Sd, op) : montarDia(Sd, { ...op, tipo });
-    return { diaSemana: d, ...dia, nombre: dia.nombre, ...(fijos[d] ? { juntos: true } : {}) };
+    return { diaSemana: d, ...dia, nombre: dia.nombre, ...(fijos[d] ? { juntos: true } : {}), ...(j ? { juntosH: j.h } : {}) };
   });
+}
+// Los tipos de los días con sesión juntos (C-JUNTOS-11): el del esqueleto, cambiándolo por el de otro día que no es
+// común (así no cambia el reparto: C-REP-2) o, si no hay, poniéndolo en su sitio, pero solo dentro de su clase
+// (fuerza, suave o piscina): un día suave no pasa a ser de fuerza ni al revés. Devuelve los días en que no se puede.
+function tiposJuntos(dias, tipos, juntos, fijos) {
+  const no = [];
+  dias.forEach((d, i) => {
+    const j = juntos[d];
+    if (!j || !fijos[d] || tipos[i] === j.tipo) return;
+    if (claseTipo(tipos[i]) !== claseTipo(j.tipo)) { no.push(d); return; }
+    const k = tipos.findIndex((x, n) => n !== i && x === j.tipo && !(juntos[dias[n]] && fijos[dias[n]]));
+    if (k >= 0) [tipos[i], tipos[k]] = [tipos[k], tipos[i]]; else tipos[i] = j.tipo;
+  });
+  return no;
 }
 
 // Ningún principal por debajo de 2 series al recortar (C-DOSIS-2, C-DOSIS-3, C-TIEMPO-2: «mínimo 2», S9): si así no
@@ -715,8 +747,11 @@ export function planReglas(S, semana, { hechas = [], previos = [] } = {}) {
   });
   const usados0 = {};
   prev.forEach(d => d.ejercicios.forEach(x => { usados0[x.id] = (usados0[x.id] || 0) + 1; }));
-  const gen = tipos => generar(S, dias, tipos, { minutos: semana.minutos, seco, t, fijos, usados0 });
+  // Sesión juntos (C-JUNTOS-11): solo en días comunes de esta petición, en su lugar.
+  const juntos = Object.fromEntries(Object.entries(semana.juntos || {}).filter(([d, j]) => j && fijos[d] && j.lugar === fijos[d]));
+  const gen = tipos => generar(S, dias, tipos, { minutos: semana.minutos, seco, t, fijos, usados0, juntos });
   let tipos = dias.map(d => tiposT[todos.indexOf(d)]);
+  tiposJuntos(dias, tipos, juntos, fijos);
   let out = gen(tipos);
   const semanaT = () => [...prev, ...out];
   const choqueNuevo = () => choquesSeguidos(semanaT()).find(c => c.dias.some(n => dias.includes(n)));
@@ -805,7 +840,7 @@ export function planReglas(S, semana, { hechas = [], previos = [] } = {}) {
       ...t.notas,
     ].filter(Boolean).join(' '),
     progresion: 'Doble progresión: cuando llegues al tope de repeticiones en todas las series, la app te sube el paso mínimo de peso. Si un ejercicio lleva 4 sesiones sin mejorar, se cambia por una variante. Tras 5 semanas constantes (8 si empiezas), una semana de descarga con la mitad de series.',
-    dias: out.map(d => ({ diaSemana: d.diaSemana, nombre: d.nombre, foco: d.foco, lugar: d.lugar, minutos: d.minutos, tipo: d.tipo, explicacion: d.explicacion, calentamiento: d.calentamiento, ejercicios: d.ejercicios, vuelta: d.vuelta, ...(d.juntos ? { juntos: true } : {}) })),
+    dias: out.map(d => ({ diaSemana: d.diaSemana, nombre: d.nombre, foco: d.foco, lugar: d.lugar, minutos: d.minutos, tipo: d.tipo, explicacion: conLineaJuntos(d.explicacion, !!(d.juntos && d.juntosH)), calentamiento: d.calentamiento, ejercicios: d.ejercicios, vuelta: d.vuelta, ...(d.juntos ? { juntos: true } : {}), ...(d.juntos && d.juntosH ? { juntosH: d.juntosH } : {}) })),
     hechos: {},
   };
 }
@@ -816,7 +851,10 @@ export function textoJuntos(dias) {
   if (!j.length) return '';
   const porLugar = {};
   j.forEach(d => { (porLugar[d.lugar] = porLugar[d.lugar] || []).push(minus(DIAS[d.diaSemana])); });
-  return `Con tu pareja: ${Object.entries(porLugar).map(([l, ds]) => `${lista(ds)} en ${LUGAR_EN[l] || minus(LUGARES[l])}`).join(', ')}.`;
+  const misma = j.filter(d => d.juntosH).map(d => minus(DIAS[d.diaSemana]));
+  // C-JUNTOS-11 (propuesta): los días con sesión juntos, dichos aparte.
+  const sesion = misma.length ? ` ${misma.length === j.length ? 'Esos días' : `El ${lista(misma)}`} hacéis la misma sesión: mismos ejercicios y en el mismo orden; tus series, tus kilos y tus descansos.` : '';
+  return `Con tu pareja: ${Object.entries(porLugar).map(([l, ds]) => `${lista(ds)} en ${LUGAR_EN[l] || minus(LUGARES[l])}`).join(', ')}.${sesion}`;
 }
 const LUGAR_EN = { gym: 'el gimnasio', piscina: 'la piscina', casa: 'casa', calle: 'la calle' };
 
