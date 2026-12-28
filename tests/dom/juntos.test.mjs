@@ -37,7 +37,8 @@ test('sin emparejar: ni una llamada a /api/juntos y la tarjeta explica qué se c
   a.clic('[data-act="perfil.grupo"][data-v="entreno"]'); await a.tic();
   const t = $('[data-juntos]');
   assert.ok(t);
-  assert.match(t.textContent, /Solo se comparten los días y los lugares y, si usáis Comida, qué recetas le valen a cada uno para la comida y la cena y qué ingredientes cambia \(de ahí se podría deducir alguna alergia o intolerancia, la dieta o si una receta se adapta por embarazo, lactancia o tensión alta\), y el tamaño de las raciones de cada uno en la comida y la cena comunes, para que la lista de la compra sea para los dos \(de ahí se podría hacer una idea aproximada de cuánto come cada uno\), todo cifrado; ningún dato de salud, pesos ni sesiones/);
+  assert.match(t.textContent, /mismos ejercicios y en el mismo orden, y si uno no le va bien a alguno de los dos, su variante en ese hueco\. Cada uno con sus series, sus kilos y sus descansos/); // C-JUNTOS-11 (propuesta)
+  assert.match(t.textContent, /Se comparten los días y los lugares, y esos días el tipo de día, los minutos y qué ejercicios le valen a cada uno \(de ahí se podría deducir que alguno no le va bien y, con eso, una zona con molestias, un embarazo o el nivel, nunca el dolor ni los kilos\) y, si usáis Comida, qué recetas le valen a cada uno para la comida y la cena y qué ingredientes cambia \(de ahí se podría deducir alguna alergia o intolerancia, la dieta o si una receta se adapta por embarazo, lactancia o tensión alta\), y el tamaño de las raciones de cada uno en la comida y la cena comunes, para que la lista de la compra sea para los dos \(de ahí se podría hacer una idea aproximada de cuánto come cada uno\), todo cifrado; ningún dato de salud, pesos ni sesiones hechas/);
   assert.ok(t.querySelector('[data-act="perfil.juntosCrear"]') && t.querySelector('#p-juntos-codigo'));
   assert.equal(llamadas.length, 0);
 });

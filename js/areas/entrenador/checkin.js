@@ -11,7 +11,7 @@ import { analizarEjercicios, leerComentario } from '../../reglas/contexto.js';
 import { sugerir, cargaMuscular, hechasConSueltos, ajusteCargado, semanaDescarga, seriesDescarga, topeSeries } from '../../reglas/progresion.js';
 import { nivelesZona, ex, ZONAS, fueraDeZona } from '../../reglas/catalogo.js';
 import { LUGARES, MUSCULOS } from '../../datos/constantes.js';
-import { riesgoHoy, montarDia, tiempoSesion, lista, minus, frase, dosis, tipoParaLugar, bandasHoy, maxDolorHoy, nombreZona, contextoDia, valePrincipal, permitidoBase, minutosSesion, calentamientoDe, vueltaDe, cardioDeHoy } from './dia.js';
+import { riesgoHoy, montarDia, tiempoSesion, lista, minus, frase, dosis, tipoParaLugar, bandasHoy, maxDolorHoy, nombreZona, contextoDia, valePrincipal, permitidoBase, minutosSesion, calentamientoDe, vueltaDe, cardioDeHoy, conLineaJuntos, LINEA_JUNTOS } from './dia.js';
 import { diaDolorAlto } from './dolor-alto.js';
 import { validarSesion, esUltimoRecurso, topeMinutos, LUGAR_TXT } from './validar.js';
 import { avisosConsulta, T8 } from './alarma.js';
@@ -21,7 +21,8 @@ import { volumenObjetivo, hechasEstaSemana, cabeVolumen } from './volumen.js';
 import { miaDe, miaComoDia } from './mias.js';
 import { piscinaVetada, lugarSinPiscina, miaVetada } from '../../reglas/ayudante.js';
 import { esLibre } from '../../modo.js';
-import { paraDiaJuntos } from './juntos.js';
+import { paraDiaJuntos, esqueletoJuntos } from './juntos.js';
+import { sigueJuntos, comunesEn } from './esqueleto.js';
 
 // Avisos del dolor de hoy: dolor nuevo sin lesión (C-LES-3), lesión nueva (T8, C-LES-2), peor que de costumbre
 // y consulta no urgente (T4, C-ALAR-2, C-DOLOR-5).
@@ -68,6 +69,12 @@ export function guardarDolorComoLesion(zona, dolor, fecha = hoyISO()) {
 // Con ci.mia (id de «Mis sesiones») la base es esa sesión guardada y no el día del plan (que solo se ocupa):
 // no se rehace por lugar ni se rellena por tiempo; lo que no valga hoy lo cambia el validador y lo explica.
 // Devuelve { datos (para crearSesion), cambios [texto] }.
+// ¿Sigue siendo sesión juntos tras el check-in? (C-JUNTOS-11) Los comunes del esqueleto que llevaba el día del plan:
+// al menos 2 y la mitad. Si el dolor, la energía o los minutos de hoy han quitado más, la línea no se dice.
+function sigueHoy(dia, ejercicios) {
+  const mio = dia && dia.juntosH ? esqueletoJuntos()[dia.diaSemana] : null;
+  return !!mio && sigueJuntos(ejercicios, mio, comunesEn(dia.ejercicios, mio));
+}
 export function ajustarAlCheckin(S, dia, ci) {
   let mia = miaDe(S, ci.mia);
   const cambios = [], avisoLugar = [];
@@ -237,7 +244,10 @@ export function ajustarAlCheckin(S, dia, ci) {
   const datos = {
     ...v.sesion, fuente: mia ? 'reglas' : base.fuente === 'ia' ? 'ia' : dia ? 'plan' : 'reglas',
     lugar: ci.lugar, minutos,
-    explicacion: [...(v.sesion.explicacion || []).slice(0, 1), ...(v.sesion.explicacion || []).slice(1).filter(esUltimoRecurso), ...(todos.length ? [...cambios.map(c => 'Por tu check-in: ' + c), ...ajustes.map(c => 'Ajustado por la app: ' + c)] : mia ? ['Nada que ajustar: haces tu sesión tal como la guardaste.'] : appCambio ? [] : ['Tu check-in no cambia nada: haces el día tal como estaba planificado.']), ...(v.sesion.explicacion || []).slice(1).filter(t => !esUltimoRecurso(t))].slice(0, 8),
+    // La sesión juntos (C-JUNTOS-11) sigue siéndolo si el día del plan lo era y no se ha rehecho (otro lugar u otro
+    // tipo de día): su línea va la segunda. Sin «Hoy voy con mi pareja» sigue siendo la misma sesión, sin la dosis
+    // acompañada (C-JUNTOS-8).
+    explicacion: conLineaJuntos([...(v.sesion.explicacion || []).slice(0, 1), ...(v.sesion.explicacion || []).slice(1).filter(esUltimoRecurso), ...(todos.length ? [...cambios.map(c => 'Por tu check-in: ' + c), ...ajustes.map(c => 'Ajustado por la app: ' + c)] : mia ? ['Nada que ajustar: haces tu sesión tal como la guardaste.'] : appCambio ? [] : ['Tu check-in no cambia nada: haces el día tal como estaba planificado.']), ...(v.sesion.explicacion || []).slice(1).filter(t => !esUltimoRecurso(t))], !mia && (v.sesion.explicacion || []).includes(LINEA_JUNTOS) && sigueHoy(dia, v.sesion.ejercicios), 8),
     checkin,
     ...(mia ? { origen: { tipo: 'mia', id: mia.id } } : {}),
   };

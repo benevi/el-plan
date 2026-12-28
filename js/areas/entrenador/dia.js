@@ -30,6 +30,19 @@ export const PLANTILLAS = {
 };
 // Plantilla que vale para el lugar: la de piscina solo en el agua y ninguna de seco en el agua (C-PISC-1).
 export const tipoParaLugar = (tipo, lugar) => (lugar === 'piscina' ? 'piscina' : !tipo || tipo === 'piscina' || !PLANTILLAS[tipo] ? 'fullA' : tipo);
+// Los huecos de un tipo de día en una semana ('YYYY-Www'): C-REP-4, A empieza por rodilla, B por cadera y C alterna
+// cada semana (semanas pares, rodilla). El día suave lleva dos de core (diaSuave, plan.js). Lo usan montarDia y la
+// sesión juntos (esqueleto.js, C-JUNTOS-11), que así ven los mismos huecos en los dos móviles.
+export function huecosDia(tipo, semana) {
+  if (tipo === 'suave') return ['core', 'core'];
+  const p = PLANTILLAS[tipo]; if (!p) return [];
+  if (tipo !== 'fullC' || +String(semana || '').slice(-2) % 2) return p.huecos.slice();
+  return ['cuadriceps', 'espalda', 'hombro', 'isquios', 'pecho', 'core', 'gluteo', 'gemelo', 'biceps'];
+}
+// La línea de un día común con sesión juntos (C-JUNTOS-11, propuesta): la sesión y la semana la enseñan aparte.
+export const LINEA_JUNTOS = 'Sesión juntos: mismos ejercicios que tu pareja; tus series y tus kilos.';
+// La explicación con la línea de la sesión juntos en su sitio (la segunda) si `si`, o sin ella.
+export const conLineaJuntos = (explicacion, si, max = Infinity) => { const r = (explicacion || []).filter(t => t !== LINEA_JUNTOS).slice(0, si ? max - 1 : max); if (si) r.splice(Math.min(1, r.length), 0, LINEA_JUNTOS); return r; };
 
 const MOVILIDAD = {
   superior: ['circulos-brazos', 'dislocaciones-banda', 'rotacion-toracica-cuadrupedia'],
@@ -306,8 +319,15 @@ export function opcionesCardio(S, ctx, { sinRiesgo = false } = {}) {
   };
   return [...new Set([...pref, ...orden])].filter(id => orden.includes(id) && ok(id)).map(ex);
 }
-// El ejercicio de cardio del día, con su porqué.
-export function cardioDelDia(S, ctx, k = 0, extra = 0, excluir = []) {
+// El cardio que se publica para la sesión juntos (C-JUNTOS-11): los que valen hoy, en su orden, sin la marcha sentada
+// si hay otro (S7).
+export function aptosCardio(S, ctx) {
+  const todas = opcionesCardio(S, ctx);
+  return todas.some(e => !CARDIO_ULTIMO.includes(e.id)) ? todas.filter(e => !CARDIO_ULTIMO.includes(e.id)) : todas;
+}
+// El ejercicio de cardio del día, con su porqué. preferido: el cardio común de la sesión juntos (C-JUNTOS-11); solo si
+// vale hoy, y nunca por delante del orden de la ficha de una zona activa (C-CARDIO-6).
+export function cardioDelDia(S, ctx, k = 0, extra = 0, excluir = [], { preferido = null } = {}) {
   const regla = reglaCardio(S, ctx.lugar, { minutos: ctx.minutos, energia: ctx.energia, bandas: ctx.bandas });
   const todasOp = opcionesCardio(S, ctx).filter(e => !excluir.includes(e.id)); // no dos veces el mismo (rehabilitación y cardio)
   if (!todasOp.length) return null;
@@ -318,7 +338,9 @@ export function cardioDelDia(S, ctx, k = 0, extra = 0, excluir = []) {
   // Con una zona activa manda el orden de su ficha (C-CARDIO-6); en la piscina, el bloque continuo de siempre.
   const pref = Object.keys(ctx.bandas).flatMap(z => (((ZONAS[z] || {}).cardio || {}).preferente || {})[ctx.lugar] || []);
   const fijo = ctx.lugar === 'piscina' || opciones.some(e => pref.includes(e.id));
-  const e = fijo ? opciones[0] : orden[k % Math.min(orden.length, ctx.lugar === 'gym' ? 3 : 2)];
+  const conFicha = opciones.some(o => pref.includes(o.id));
+  const comun = preferido ? opciones.find(e => e.id === preferido && (!conFicha || pref.includes(e.id))) : null;
+  const e = comun || (fijo ? opciones[0] : orden[k % Math.min(orden.length, ctx.lugar === 'gym' ? 3 : 2)]);
   const min = ctx.energia <= 2 ? regla.minutos : regla.progreso + extra;
   return { id: e.id, rol: 'cardio', series: 1, reps: `${min} min`, descanso: 0, nota: notaCardio(S, ctx, e, min, regla, extra, orden) };
 }
@@ -573,7 +595,7 @@ export const porNombre = n => { const k = normalizar(n).trim(); return k ? EJERC
 const normalizar = t => String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
 const conKgAntes = (S, id) => hechasConSueltos(S).some(s => (s.ejercicios || []).some(y => y.id === id && (y.sets || []).some(z => z.hecha && +z.kg > 0)));
 // elegidos: ejercicios principales (del catálogo). total: minutos (si no, los de C-CAL-1).
-export function calentamientoDe(S, ctx, elegidos = [], { total } = {}) {
+export function calentamientoDe(S, ctx, elegidos = [], { total, cardio = null } = {}) {
   const T = Math.max(2, Math.round(total || minutosCalentamiento(S, ctx)));
   const out = [];
   if (ctx.lugar === 'piscina') {
@@ -589,7 +611,9 @@ export function calentamientoDe(S, ctx, elegidos = [], { total } = {}) {
   let [c, mv, x] = m < 45 ? [3, 2, 0] : m < 60 ? [4, 3, 0] : m < 75 ? [5, 2, 2] : [5, 3, 3];
   const sobra = T - (c + mv + x);
   if (sobra >= 0) c += sobra; else { x = 0; mv = Math.min(mv, Math.max(1, T - 2)); c = Math.max(1, T - mv); }
-  const suave = opcionesCardio(S, ctx, { sinRiesgo: true })[0] || opcionesCardio(S, ctx)[0];
+  // Con la sesión juntos, el mismo cardio suave que la pareja si a esta persona le vale sin riesgo (C-JUNTOS-11).
+  const sinRiesgo = opcionesCardio(S, ctx, { sinRiesgo: true });
+  const suave = (cardio && sinRiesgo.find(e => e.id === cardio)) || sinRiesgo[0] || opcionesCardio(S, ctx)[0];
   const progresivo = conMinimosSalud(ctx) && c >= 5; // C-SALUD-0: subida de pulsaciones poco a poco
   out.push(suave ? tareaDe(suave, progresivo ? 'Progresivo: empieza muy suave (2 de 10) y sube poco a poco hasta 3-4 de 10.' : 'Muy suave (2-3 de 10), hasta notar calor.', c) : { nombre: 'Cardio suave', detalle: 'Caminar o pedalear muy suave hasta notar calor.', duracion: `${c} min` });
   // Movilidad de lo que se va a usar (2-4 tareas).
@@ -745,6 +769,29 @@ export function valePrincipal(S, e, ctx, m = e.m[0]) {
   }
   return esFuerza(e) && (e.t === 'reps' || m === 'core');
 }
+// Los principales que a esta persona le valen para un músculo en un lugar, de más a menos preferido (para la sesión
+// juntos, C-JUNTOS-11): lo mismo que miraría elegirPrincipales (lugar, material, rechazo, riesgo, salud, nivel con
+// C-DOSIS-10) y el mismo orden sin la rotación de la semana. Solo ids: nunca el motivo de lo que falta.
+export function aptosHueco(S, ctx, m, max = 4, { neutro = false } = {}) {
+  const an = ctx.an || {};
+  // Lo que el análisis deja fuera (no le gusta, le ha molestado, estancado o no lo quiere: C-ANA-1, C-DOLOR-6) no
+  // entra en el esqueleto común: la sesión diría a la vez «lo dejo fuera» y lo pondría.
+  const c = ctx.pool.filter(e => valePrincipal(S, e, ctx, m) && !(an[e.id] && motivoFuera(an[e.id])));
+  const nivelOk = c.filter(e => e.niv <= ctx.nivel || ctx.lugar === 'piscina');
+  const vale = nivelOk.length ? nivelOk : ctx.pool.some(e => e.niv <= ctx.nivel && valePrincipal(S, e, ctx, m)) ? [] : c.filter(e => e.niv === Math.min(...c.map(x => x.niv)));
+  // neutro: sin los gustos de la persona (lo que se publica no deja ver qué prefiere, C-JUNTOS-11).
+  const nota = e => (neutro ? 0 : preferencia(an, e.id)) + notaNeutra(m, e.id) + (riesgoHoy(e, ctx.niveles, ctx.bandas) === 'precaucion' ? -3 : 0)
+    + (ctx.lugar === 'piscina' && e.t !== 'reps' ? 1 : 0) - (fueraDeZona(e.id, ctx.bandas || {}) ? 5 : 0);
+  return vale.slice().sort((a, b) => nota(b) - nota(a) || a.id.localeCompare(b.id)).slice(0, max).map(e => e.id);
+}
+// Lo que vale un ejercicio para un hueco solo por el catálogo (el mismo en los dos móviles, sin datos de nadie): los
+// básicos de cada músculo primero, los que trabajan más músculos y los de repeticiones.
+export function notaNeutra(m, id) {
+  const e = ex(id); if (!e) return -99;
+  return extraBase(m, id) + (e.s || []).length * 0.5 + (e.t === 'reps' ? 1 : 0);
+}
+// ¿El análisis deja fuera este ejercicio? (no le gusta, molesta, estancado, no lo quiere)
+export const dejaFuera = (S, ctx, id) => !!((ctx.an || {})[id] && motivoFuera(ctx.an[id]));
 export function elegirPrincipales(S, ctx, op) {
   const huecos = op.huecos, k = op.k || 0, usados = op.usados || {};
   const an = ctx.an || {}, carga = ctx.futuro ? {} : cargaMuscular(S);
@@ -772,14 +819,26 @@ export function elegirPrincipales(S, ctx, op) {
   };
   const maximo = op.maximo || 9;
   const series = Object.fromEntries(GRANDES.map(m => [m, 0]));
-  for (let i = 0; i < huecos.length * 2 && elegidos.length < maximo; i++) {
-    const m = huecos[i % huecos.length];
+  // Sesión juntos (C-JUNTOS-11): los huecos del esqueleto común, en su orden. En cada uno, el ejercicio que el
+  // esqueleto da a esta persona si hoy le vale como principal (candidatosDe: lugar, material, rechazo, riesgo, salud,
+  // nivel y como mucho 2 con riesgo por zona); si no, su variante del mismo músculo, elegida como siempre. El tiempo,
+  // el máximo por sesión (C-VOL-1) y la energía mandan igual: lo que no cabe se queda fuera, nunca entra a la fuerza.
+  const juntos = Array.isArray(op.juntos) && op.juntos.length ? op.juntos : null;
+  const lista0 = juntos || huecos;
+  const reservados = new Set(juntos ? juntos.filter(x => x.id && x.comun).map(x => x.id) : []);
+  for (let i = 0; i < (juntos ? lista0.length : huecos.length * 2) && elegidos.length < maximo; i++) {
+    const hj = juntos ? lista0[i] : null;
+    const m = hj ? hj.m : huecos[i % huecos.length];
     const c = candidatosDe(m);
     if (!c.length) continue;
     const nota = e => preferencia(an, e.id) + extraBase(m, e.id) - (usados[e.id] || 0) * 6 + (elegidos.length < 2 ? (e.s || []).length * 1.5 : 0)
       + (riesgoHoy(e, ctx.niveles, ctx.bandas) === 'precaucion' ? -3 : 0) + (e.t === 'reps' || ctx.lugar === 'piscina' ? 1 : 0)
       - (carga[e.m[0]] && carga[e.m[0]].estado === 'cargado' ? 4 : 0) - (fueraDeZona(e.id, ctx.bandas || {}) ? 5 : 0) + ((e.id.length * 7 + k * 13) % 5) / 10;
-    const e0 = c.sort((a, b) => nota(b) - nota(a) || a.id.localeCompare(b.id))[0];
+    // El del esqueleto, salvo que el análisis lo deje fuera (C-ANA-1, C-DOLOR-6). Su variante, en un hueco sin común,
+    // no se lleva uno que es común en otro hueco del esqueleto (si hay otro).
+    const delEsqueleto = hj && hj.id && !(an[hj.id] && motivoFuera(an[hj.id])) ? c.find(x => x.id === hj.id) : null;
+    const libres = juntos && !delEsqueleto ? c.filter(x => !reservados.has(x.id)) : c;
+    const e0 = delEsqueleto || (libres.length ? libres : c).sort((a, b) => nota(b) - nota(a) || a.id.localeCompare(b.id))[0];
     const e = altSinAyuda(e0) || e0;
     const d = dosis(S, e, elegidos.length, ctx.lugar);
     // Como mucho op.maxSesion series directas de cada músculo grande en la sesión (C-VOL-1): el siguiente hueco.
@@ -788,10 +847,11 @@ export function elegirPrincipales(S, ctx, op) {
     if (elegidos.length >= 3 && gastado + t > op.presupuesto) break;
     elegidos.push(e); gastado += t;
     e.m.forEach(mm => { series[mm] += d.series; });
-    if (i >= huecos.length && elegidos.length >= huecos.length) break;
+    if (!juntos && i >= huecos.length && elegidos.length >= huecos.length) break;
   }
-  // Orden: multiarticulares primero, core al final; nunca el primero con riesgo en una zona activa (C-DOSIS-4).
-  elegidos.sort((a, b) => (b.m[0] === 'core' ? -1 : 0) - (a.m[0] === 'core' ? -1 : 0) || (esCompuesto(b) - esCompuesto(a)) || (b.s || []).length - (a.s || []).length);
+  // Orden: multiarticulares primero, core al final; nunca el primero con riesgo en una zona activa (C-DOSIS-4). En la
+  // sesión juntos manda el orden del esqueleto (el mismo en los dos móviles), salvo esto último: la seguridad primero.
+  if (!juntos) elegidos.sort((a, b) => (b.m[0] === 'core' ? -1 : 0) - (a.m[0] === 'core' ? -1 : 0) || (esCompuesto(b) - esCompuesto(a)) || (b.s || []).length - (a.s || []).length);
   const j = elegidos.findIndex(e => riesgoHoy(e, ctx.niveles, ctx.bandas) === 'ok');
   if (j > 0) elegidos.unshift(elegidos.splice(j, 1)[0]);
   return elegidos;
@@ -805,20 +865,20 @@ export function montarDia(S, op) {
   const tipo = tipoParaLugar(op.tipo, lugar);
   const plantilla = PLANTILLAS[tipo];
   // C-REP-4: A empieza por rodilla, B por cadera y C alterna cada semana (semanas pares, rodilla).
-  const semana = +String(semanaISO()).slice(-2);
-  const huecosC = semana % 2 ? plantilla.huecos : ['cuadriceps', 'espalda', 'hombro', 'isquios', 'pecho', 'core', 'gluteo', 'gemelo', 'biceps'];
-  const huecos = lugar === 'piscina' ? plantilla.huecos : op.huecos || (tipo === 'fullC' ? huecosC : plantilla.huecos);
+  const huecos = lugar === 'piscina' ? plantilla.huecos : op.huecos || huecosDia(tipo, semanaISO());
+  // Sesión juntos (C-JUNTOS-11): los huecos del esqueleto común si es de este tipo de día y este lugar.
+  const juntos = op.juntos && op.juntos.tipo === tipo && Array.isArray(op.juntos.huecos) ? op.juntos : null;
   const an = ctx.an;
   const usados = op.usados || {};
   const carga = op.futuro ? {} : cargaMuscular(S);
 
   const rehab = rehabDelDia(S, ctx, { k });
   const ejercicios = rehab.map(({ zona: _z, ...x }) => x);
-  const cardio = cardioDelDia(S, ctx, k, op.extraCardio || 0, rehab.map(r => r.id));
+  const cardio = cardioDelDia(S, ctx, k, op.extraCardio || 0, rehab.map(r => r.id), { preferido: juntos && juntos.cardio });
   const tCal = minutosCalentamiento(S, ctx), tVue = minutosVuelta(S, ctx);
   const presupuesto = minutos - tCal - tVue - (cardio ? minDe(cardio.reps) : 0) - ejercicios.reduce((t, x) => t + tiempoEj(x), 0);
   const maximo = ctx.energia === 1 ? 3 : ctx.energia === 2 ? 4 : 9; // C-ENERGIA-1
-  const elegidos = elegirPrincipales(S, ctx, { huecos, presupuesto, k, usados, excluir: rehab.map(r => r.id), maximo, maxSesion: volumenObjetivo(S).sesion });
+  const elegidos = elegirPrincipales(S, ctx, { huecos, presupuesto, k, usados, excluir: rehab.map(r => r.id), maximo, maxSesion: volumenObjetivo(S).sesion, ...(juntos ? { juntos: juntos.huecos } : {}) });
   // Lo que dejo fuera por el análisis (estancado, molesta, no lo quiere): cada uno lo sustituye un elegido del mismo músculo.
   const fuera = Object.values(an).filter(a => motivoFuera(a) && ex(a.id) && !elegidos.some(e => e.id === a.id));
   elegidos.forEach((e, i) => {
@@ -830,7 +890,7 @@ export function montarDia(S, op) {
     ejercicios.push({ id: e.id, rol: 'principal', ...d, nota: porQueEjercicio(S, e, { i, d, an, carga, niveles: ctx.niveles, dolorHoy: ctx.dolorHoy, sustituye }) });
   });
   if (cardio) ejercicios.push(cardio);
-  const calentamiento = calentamientoDe(S, ctx, elegidos, { total: tCal });
+  const calentamiento = calentamientoDe(S, ctx, elegidos, { total: tCal, cardio: juntos && juntos.cardio });
   const vuelta = vueltaDe(S, ctx, elegidos, { total: tVue });
 
   // Por qué
@@ -860,7 +920,7 @@ export function montarDia(S, op) {
     if (ex0[1] === exp1) ex0[1] = lineaPlantilla(fin.length);
     if (fin.length && v.sesion.foco === focoAntes) v.sesion.foco = [...new Set(fin.map(e => MUSCULOS[e.m[0]]))].slice(0, 4).join(', ');
   }
-  v.sesion.explicacion = [...v.sesion.explicacion, ...v.cambios.map(c => 'Ajustado por la app: ' + c)];
+  v.sesion.explicacion = conLineaJuntos([...v.sesion.explicacion, ...v.cambios.map(c => 'Ajustado por la app: ' + c)], !!juntos);
   return v.sesion;
 }
 
