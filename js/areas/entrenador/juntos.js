@@ -4,7 +4,7 @@
 //
 // Lo que vive en este móvil (localStorage «pipos4-juntos», fuera de pipos4 y de las copias, como «pipos4-nube»):
 // { v: 1, codigo, k (clave derivada del código), id (aleatorio de este móvil), desde, vistoPareja, escrito (huella de
-//   lo último que se subió), pedida { semana, dias, lugares, minutos }, ultima { semana, comun, fecha, esq (la parte
+//   lo último que se subió), sinSesion (esa huella, si se subió sin la sesión juntos por el tope), pedida { semana, dias, lugares, minutos }, ultima { semana, comun, fecha, esq (la parte
 //   propia de la sesión juntos, C-JUNTOS-11: esqueleto.js) }, intentoEsq { semana, h { diaSemana: huella } } (los
 //   esqueletos ya puestos al rehacer un día), error, salio, viejo,
 //   borrar { k, id } (un «dejarlo» que aún no llegó al servidor) }
@@ -20,7 +20,7 @@ import { lugaresPosibles, conPareja } from '../../reglas/ayudante.js';
 import { LUGARES, DIAS } from '../../datos/constantes.js';
 import { planDeLaSemana, estadoDias, diasPorDefecto, diasPiscina, planReglas, fijosValidos, diasPrevios, resumenDias } from './plan.js';
 import { lista, minus, conLineaJuntos } from './dia.js';
-import { anexoSesion, esqueletoComun, miEsqueleto, normalizarMio } from './esqueleto.js';
+import { candidatosSesion, comprimir, esqueletoComun, miEsqueleto, normalizarMio } from './esqueleto.js';
 
 export const CLAVE_JUNTOS = `pipos4-juntos`; // (entre comillas invertidas: no es un id de ejercicio)
 // 31 símbolos sin los que se confunden (0/O, 1/I/L): 12 símbolos ≈ 59 bits, imposible de adivinar a mano y
@@ -141,16 +141,34 @@ export function miDisponibilidad(S, J = leerJuntos(), semana = semanaISO()) {
 // La disponibilidad no cambia: una versión anterior de la app ignora las claves que no conoce.
 const anexos = new Map();
 export function anexoJuntos(clave, a) { if (clave && !['v', 'semana', 'quien', 'sesion'].includes(clave)) anexos.set(clave, a); }
+// El tope del texto cifrado en el servidor (LIMITE_DOC de api/juntos.js, que la app no importa; una prueba vigila que
+// sean el mismo) y lo que ocupa cifrado un documento: AES-GCM con 12 bytes de iv y 16 de etiqueta, en base64url.
+export const LIMITE_DOC = 4096;
+export const largoCifrado = obj => Math.ceil((new TextEncoder().encode(JSON.stringify(obj)).length + 28) * 4 / 3);
+// De más a menos: cuántos ejercicios por hueco y si van todos los músculos del lugar o solo los de sus tipos de día.
+const TALLAS = [{ n: 6, todos: true }, { n: 5, todos: true }, { n: 4, todos: true }, { n: 3, todos: true }, { n: 3, todos: false }, { n: 2, todos: false }];
 export function miDocumento(S, J, semana, quien) {
   const doc = { ...miDisponibilidad(S, J, semana), quien };
-  // La sesión juntos (C-JUNTOS-11, propuesta): con la semana común ya sabida, lo que le tocaría y lo que le vale
-  // esos días (esqueleto.js). Va con su clave: una versión anterior la ignora y se queda en día y sitio.
+  for (const [k, a] of anexos) { try { const v = a.publicar(S, semana); if (v !== undefined && !(k in doc)) doc[k] = v; } catch { /* sin él */ } }
+  // La sesión juntos (C-JUNTOS-11, propuesta): con la semana común ya sabida, lo que le toca y lo que le vale esos
+  // días (esqueleto.js). Va con su clave: una versión anterior la ignora y se queda en día y sitio. Lo demás (la
+  // disponibilidad y el menú) va antes: la sesión ocupa lo que quede hasta el tope, con menos ejercicios por hueco
+  // si hace falta, y si ni así cabe, no va (el resto sigue funcionando).
   try {
     const pedida = J.pedida && J.pedida.semana === semana ? J.pedida : null;
-    const ses = anexoSesion(S, { semana, comun: comunActual(J, semana), dias: doc.dias, lugares: doc.base.lugares, minutos: pedida && pedida.minutos });
-    if (ses) doc.sesion = ses;
+    const c = candidatosSesion(S, { semana, comun: comunActual(J, semana), dias: doc.dias, lugares: doc.base.lugares, minutos: pedida && pedida.minutos });
+    if (c) {
+      // Los días en que ya probó el esqueleto y sus límites no lo dejaron (la línea no la diría solo uno): intentoEsq de
+      // esta semana y el día del plan, que sigue por hacer, sin su huella.
+      const p = planDeLaSemana(S), est = estadoDias(S);
+      const intento = J.intentoEsq && J.intentoEsq.semana === semana ? J.intentoEsq.h || {} : {};
+      c.n = Object.keys(intento).map(Number).filter(d => { const x = p && p.dias.find(y => y.diaSemana === d); const e = est.find(y => y.diaSemana === d); return x && x.juntos && !x.juntosH && !(e && e.estado === 'hecho') && c.d[d]; });
+      for (const t of TALLAS) {
+        const ses = comprimir(c, t);
+        if (largoCifrado({ ...doc, sesion: ses }) <= LIMITE_DOC) { doc.sesion = ses; break; }
+      }
+    }
   } catch { /* sin ella: día y sitio */ }
-  for (const [k, a] of anexos) { try { const v = a.publicar(S, semana); if (v !== undefined && !(k in doc)) doc[k] = v; } catch { /* sin él */ } }
   return doc;
 }
 const darAnexos = crudo => anexos.forEach((a, k) => { try { a.recibir(crudo && typeof crudo === 'object' ? crudo[k] : null); } catch { /* nada */ } });
@@ -210,9 +228,14 @@ async function hacerSincronizar(v = { ajustar: true, leida: false }) {
     const mia = miDocumento(S, J, semana, quien);
     const hMia = huella(mia);
     if (J.escrito !== hMia) {
-      await llamar('juntos', { accion: 'escribir', pareja, quien, d: await cifrar(clave, mia, aadDe(pareja, quien)) }, { espera: 15000 });
-      tocar(x => { x.escrito = hMia; });
-    }
+      let d = await cifrar(clave, mia, aadDe(pareja, quien));
+      // Red de seguridad del tope del servidor (LIMITE_DOC): si aun así no cabe, va sin la sesión juntos (esos días
+      // quedan en día y sitio) antes que dejar sin sincronizar lo demás.
+      const sin = d.length > LIMITE_DOC && !!mia.sesion;
+      if (sin) { delete mia.sesion; d = await cifrar(clave, mia, aadDe(pareja, quien)); }
+      await llamar('juntos', { accion: 'escribir', pareja, quien, d }, { espera: 15000 });
+      tocar(x => { x.escrito = hMia; if (sin) x.sinSesion = hMia; else delete x.sinSesion; });
+    } else if (J.sinSesion === hMia) delete mia.sesion; // lo subido iba sin ella: el esqueleto tampoco la usa
     v.leida = true; // desde aquí, lo que la pareja escriba puede no verse en esta vuelta
     const r = await llamar('juntos', { accion: 'leer', pareja, quien }, { espera: 15000 });
     const docs = ((r && r.docs) || []).filter(Boolean);

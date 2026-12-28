@@ -14,7 +14,7 @@ import { LUGARES, DIAS } from '../../datos/constantes.js';
 import { porQueEjercicio, porQueRehab, resumenDia, nombreCoherente, lista, minutosSesion, nombreZona, bandasHoy, contextoDia, reglaCardio, minutosCalentamiento, minutosVuelta, minus, permitidoEn, valePrincipal, tareasDelDia, sincronizarDosis, conLineaJuntos, LINEA_JUNTOS } from './dia.js';
 import { planReglas, planDeLaSemana, diaElegido, estadoDias, planDeHoy, fijosValidos, diasPrevios, sinChoques, repasarSemanaIA } from './plan.js';
 import { fijosJuntos, paraDiaJuntos, sesionHoyAbierta, esqueletoJuntos, emparejado } from './juntos.js';
-import { conEsqueleto, TEXTO_IA_JUNTOS } from './esqueleto.js';
+import { conEsqueleto, TEXTO_IA_JUNTOS, sigueJuntos, comunesEn } from './esqueleto.js';
 import { ajustarAlCheckin, motivoIA } from './checkin.js';
 import { validarSesion, esUltimoRecurso, topeMinutos, lugarJuntos } from './validar.js';
 import { alarmaPendiente, preguntaAlarma, respondidasNo, normalizarTexto, T2 } from './alarma.js';
@@ -244,6 +244,9 @@ export async function crearSesionHoy(ci, op = {}) {
   // Sesión juntos (C-JUNTOS-11): si la de la app para hoy lo es, sus principales y su cardio son fijos para la IA.
   const juntosHoy = !!(dia && dia.juntos && dia.juntosH && emparejado() && (local.datos.explicacion || []).includes(LINEA_JUNTOS));
   const baseJuntos = juntosHoy ? local.datos.ejercicios.filter(x => x.rol === 'principal' || x.rol === 'cardio') : null;
+  // Tras validar la de la IA, la línea solo si sigue siendo sesión juntos (los comunes que llevaba la de la app).
+  const mioHoy = juntosHoy ? esqueletoJuntos()[dia.diaSemana] : null;
+  const sigueAun = ejs => !!mioHoy && sigueJuntos(ejs, mioHoy, comunesEn(baseJuntos, mioHoy));
   let datos = local.datos, aviso = '', fallo = '';
   const inicio = new Date().toISOString();
   // Reintento: solo si la sesión de la app sigue sin tocar; si cambia mientras se espera, no se pisa.
@@ -289,7 +292,7 @@ export async function crearSesionHoy(ci, op = {}) {
             // Los ajustes de la app van juntos en un punto, y los cambios de la IA que hablan de alarma, dolor o
             // lesión pasan delante de los demás (revisión del PR #45, M4).
             explicacion: conLineaJuntos([...ex0.slice(0, 1), ...ex0.slice(1).filter(esUltimoRecurso), ...salud, ...ajustadoEnUno([...(fijada && fijada.cambiado ? [TEXTO_IA_JUNTOS] : []), ...d.cambios]),
-              ...ordenCambiosIA(s.cambios).map(c => 'De tu entrenador: ' + c), ...resto], juntosHoy, 8),
+              ...ordenCambiosIA(s.cambios).map(c => 'De tu entrenador: ' + c), ...resto], juntosHoy && sigueAun(d.sesion.ejercicios), 8),
           };
         }
       }
@@ -463,7 +466,10 @@ function normalizarPlan(S, p, lugares, dias, minutos, maxSuaves = 0, fijos = {},
     const dd = c.sesion;
     cambiosDe[ds] = c.cambios;
     if (c.cambios.length || jn.cambio) dd.explicacion = [...dd.explicacion, ...(jn.cambio ? [jn.cambio] : []), ...ajustadoEnUno(c.cambios)];
-    return { diaSemana: ds, lugar, minutos: min, tipo: fj ? fj.tipo : suave ? 'suave' : null, nombre: dd.nombre, foco: dd.foco, explicacion: conLineaJuntos(dd.explicacion, !!fj), calentamiento: dd.calentamiento, ejercicios: dd.ejercicios, vuelta: dd.vuelta, ...(fijos[ds] ? { juntos: true } : {}), ...(fj ? { juntosH: fj.juntosH } : {}) };
+    // Sesión juntos solo si, ya validado, sigue llevando los comunes (C-JUNTOS-11: la línea dice lo que es verdad).
+    const mio = fj ? esqueletoJuntos()[ds] : null;
+    const sigue = !!mio && sigueJuntos(dd.ejercicios, mio, comunesEn(fj.ejercicios, mio));
+    return { diaSemana: ds, lugar, minutos: min, tipo: fj ? fj.tipo : suave ? 'suave' : null, nombre: dd.nombre, foco: dd.foco, explicacion: conLineaJuntos(dd.explicacion, sigue), calentamiento: dd.calentamiento, ejercicios: dd.ejercicios, vuelta: dd.vuelta, ...(fijos[ds] ? { juntos: true } : {}), ...(sigue ? { juntosH: fj.juntosH } : {}) };
   }).filter(Boolean);
   // Días que la IA se dejó (o que no se pudieron corregir): los completa la app.
   const faltan = dias.filter(d => !vistos.has(d));

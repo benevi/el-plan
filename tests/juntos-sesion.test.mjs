@@ -7,7 +7,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { fijarFecha, modulo } from './ayuda/comun.mjs';
-import { est, ent, ponerRed, AlmacenMemoria, cat } from './ayuda/node.mjs';
+import { est, ent, ponerRed, AlmacenMemoria, cat, nuevoS } from './ayuda/node.mjs';
 import { Respuesta, Peticion } from './api/_simulado.mjs';
 import { BlobSimulado } from './api/_blob-simulado.mjs';
 
@@ -55,26 +55,45 @@ test('C-JUNTOS-3/11: el esqueleto es el mismo en los dos móviles, en cualquier 
   assert.deepEqual(x.dias.map(d => [d.diaSemana, d.tipo, d.minutos]), [[1, 'fullA', 45], [3, 'fullB', 45]], 'mismo tipo y la menor duración de las dos (C-TIEMPO-1)');
 });
 
-test('C-JUNTOS-11: en cada hueco, el ejercicio que vale a los dos; si no hay, la variante de cada uno en ese hueco', () => {
+test('C-JUNTOS-11: en cada hueco, el ejercicio que vale a los dos; si no hay, el hueco queda para la variante de cada uno', () => {
   const x = ES.esqueletoComun({ quien: QB, sesion: conRodilla() }, { quien: QA, sesion: anexo() }, COMUN);
   const d1 = x.dias[0];
-  assert.deepEqual(d1.huecos.map(h => h.m), ['cuadriceps', 'espalda', 'pecho', 'isquios', 'hombro', 'gluteo', 'core'], 'los huecos de su plantilla en su orden, con el core al final');
-  const cuad = d1.huecos[0];
-  assert.equal(cuad.ids[QA], 'sentadilla-barra');
-  assert.equal(cuad.ids[QB], 'step-bajo', 'sin intersección: la variante de quien no puede, en el mismo hueco');
-  assert.equal(d1.huecos[1].ids[QA], 'jalon-pecho');
-  assert.equal(d1.huecos[1].ids[QB], 'jalon-pecho');
-  assert.equal(d1.cardio[QA], 'bici-estatica');
-  assert.equal(d1.cardio[QB], 'bici-estatica', 'el cardio que vale a los dos');
-  // Lo que ve cada móvil.
+  assert.deepEqual(d1.huecos.map(h => h.m), ['cuadriceps', 'espalda', 'pecho', 'isquios', 'hombro', 'gluteo', 'biceps', 'triceps', 'core'], 'todos los huecos de su plantilla en su orden, con el core al final');
+  assert.equal(d1.huecos[0].id, null, 'sin intersección: sin ejercicio común (cada móvil pone su variante)');
+  assert.equal(d1.huecos[1].id, 'jalon-pecho', 'a igualdad, el básico del catálogo (nunca los gustos de nadie)');
+  assert.equal(d1.cardio, 'bici-estatica', 'el cardio que vale a los dos');
+  // Lo que ve cada móvil: lo mismo en los dos.
   const mia = ES.miEsqueleto(x, QB);
-  assert.deepEqual(mia[1].huecos[0], { m: 'cuadriceps', id: 'step-bajo', comun: false });
+  assert.deepEqual(mia[1].huecos[0], { m: 'cuadriceps', id: null, comun: false });
   assert.deepEqual(mia[1].huecos[1], { m: 'espalda', id: 'jalon-pecho', comun: true });
-  assert.notEqual(ES.miEsqueleto(x, QA)[1].h, mia[1].h);
+  assert.deepEqual(ES.miEsqueleto(x, QA), mia);
   // El segundo día no repite el primero si puede (menos usado de la semana), y en un día nunca dos veces lo mismo.
   const d3 = x.dias[1];
-  assert.equal(d3.huecos.find(h => h.m === 'espalda').ids[QA], 'remo-sentado-polea');
-  for (const d of x.dias) for (const q of [QA, QB]) { const ids = d.huecos.map(h => h.ids[q]).filter(Boolean); assert.equal(new Set(ids).size, ids.length); }
+  assert.equal(d3.huecos.find(h => h.m === 'espalda').id, 'remo-sentado-polea');
+  for (const d of x.dias) { const ids = d.huecos.map(h => h.id).filter(Boolean); assert.equal(new Set(ids).size, ids.length); }
+  // Con menos de 2 en común, no es sesión juntos (solo día y sitio).
+  const uno = anexoIds({ l: { gym: { c: ['eliptica'], espalda: ['jalon-pecho'] } } });
+  assert.deepEqual(ES.miEsqueleto(ES.esqueletoComun({ quien: QA, sesion: ES.comprimir(uno) }, { quien: QB, sesion: anexo() }, COMUN), QA), {});
+});
+
+test('C-JUNTOS-11: un día en que uno ya no pudo mantener la sesión juntos (n) queda en día y sitio para los dos', () => {
+  const conNo = ES.comprimir({ ...anexoIds(), n: [3, 9, 3] });
+  assert.equal(conNo.n, '3');
+  assert.deepEqual(ES.normalizarAnexoSesion(conNo).n, [3]);
+  for (const [a, b] of [[conNo, anexo()], [anexo(), conNo]]) {
+    const x = ES.esqueletoComun({ quien: QA, sesion: a }, { quien: QB, sesion: b }, COMUN);
+    assert.deepEqual(x.dias.map(d => d.diaSemana), [1]);
+  }
+  assert.equal(ES.normalizarAnexoSesion({ ...conNo, n: '38<' }).n, undefined, 'lo raro no cuenta');
+});
+
+test('C-JUNTOS-11: la línea solo si siguen los comunes: al menos 2 y la mitad de los que entraron', () => {
+  const mio = { huecos: [{ m: 'cuadriceps', id: 'prensa-piernas', comun: true }, { m: 'espalda', id: 'jalon-pecho', comun: true }, { m: 'pecho', id: 'press-pecho-maquina', comun: true }, { m: 'core', id: null, comun: false }] };
+  const ej = ids => ids.map(id => ({ id, rol: 'principal' }));
+  assert.equal(ES.sigueJuntos(ej(['prensa-piernas', 'jalon-pecho', 'plancha']), mio, 3), true);
+  assert.equal(ES.sigueJuntos(ej(['prensa-piernas', 'plancha']), mio, 3), false, 'uno solo en común');
+  assert.equal(ES.sigueJuntos(ej(['prensa-piernas', 'jalon-pecho']), mio, 5), false, 'menos de la mitad de los que entraron');
+  assert.equal(ES.sigueJuntos(ej(['prensa-piernas', 'jalon-pecho']), null, 2), false);
 });
 
 test('C-JUNTOS-11: tipo común: el mismo; de fuerza distinto, el más general; de otra clase o piscina distinta, ninguno', () => {
@@ -93,7 +112,7 @@ test('C-JUNTOS-11: una versión anterior (sin `sesion`), otra semana o datos rar
   assert.equal(ES.esqueletoComun({ quien: QA, sesion: anexo() }, { quien: QB }, COMUN), null);
   assert.equal(ES.esqueletoComun({ quien: QA, sesion: anexo() }, { quien: QB, sesion: anexo({ semana: '2026-W49' }) }, COMUN), null);
   assert.equal(ES.esqueletoComun({ quien: QA, sesion: anexo() }, { quien: QA, sesion: anexo() }, COMUN), null);
-  assert.equal(ES.esqueletoComun({ quien: QA, sesion: anexo() }, { quien: QB, sesion: anexo({ v: 2 }) }, COMUN), null);
+  assert.equal(ES.esqueletoComun({ quien: QA, sesion: anexo() }, { quien: QB, sesion: { ...anexo(), v: 2 } }, COMUN), null);
   assert.equal(ES.normalizarAnexoSesion({ ...anexo(), m: 61 }), null);
   assert.equal(ES.esqueletoComun({ quien: QA, sesion: anexo() }, { quien: QB, sesion: { ...anexo(), k: 'otrocatalogo' } }, COMUN), null, 'otro catálogo (otra versión): no se mezclan números');
 });
@@ -101,20 +120,62 @@ test('C-JUNTOS-11: una versión anterior (sin `sesion`), otra semana o datos rar
 test('C-JUNTOS-2/11: lo que llega del otro móvil se normaliza: forma estricta y tamaños acotados', () => {
   const raro = anexoIds({
     d: { 1: 'fullA', 2: 'inventado', 9: 'fullB', 3: { x: 1 } },
-    l: { gym: { cuadriceps: ['prensa-piernas', 'prensa-piernas', 'no-existe', '<b>', 'sentadilla-goblet', 'sentadilla-barra', 'zancadas', 'prensa-piernas'], lesion: ['rodilla'], c: 'bici' }, luna: { core: ['plancha'] }, piscina: { natacion: ['crol-suave'], pecho: ['press-pecho-maquina'] } },
+    l: { gym: { cuadriceps: ['prensa-piernas', 'prensa-piernas', 'no-existe', '<b>', 'sentadilla-goblet', 'sentadilla-barra', 'zancadas'], lesion: ['rodilla'], c: 'bici' }, luna: { core: ['plancha'] }, piscina: { natacion: ['crol-suave'], pecho: ['press-pecho-maquina'] } },
     salud: { epilepsia: true }, extra: 'x'.repeat(5000),
   });
-  const enviado = ES.comprimir(raro);
-  enviado.l.gym.cuadriceps.splice(2, 0, -1, 99999, 1.5, 'prensa-piernas'); // números fuera del catálogo y un texto
+  const enviado = ES.comprimir(raro, { n: 8 });
+  assert.deepEqual(Object.keys(enviado).sort(), ['d', 'k', 'l', 'm', 'semana', 'v'], 'nada más viaja');
+  assert.equal(enviado.d, 'a------', 'una letra por día');
+  assert.deepEqual(Object.keys(enviado.l).sort(), ['gym', 'piscina']);
+  assert.match(enviado.l.gym, /^[0-9a-z.]+$/);
   const n = ES.normalizarAnexoSesion(enviado);
   assert.deepEqual(Object.keys(n).sort(), ['d', 'l', 'm', 'semana', 'v']);
-  assert.equal(n.k, undefined);
   assert.deepEqual(n.d, { 1: 'fullA' });
-  assert.deepEqual(Object.keys(n.l).sort(), ['gym', 'piscina']);
-  assert.deepEqual(n.l.gym, { cuadriceps: ['prensa-piernas', 'sentadilla-goblet', 'sentadilla-barra', 'zancadas'] }, 'solo ids del catálogo, sin repetir y como mucho 4');
+  assert.deepEqual(n.l.gym, { cuadriceps: ['prensa-piernas', 'sentadilla-barra', 'sentadilla-goblet', 'zancadas'] }, 'solo ids del catálogo, sin repetir y en el orden del catálogo');
   assert.ok(!('pecho' in n.l.piscina), 'en el agua, solo los huecos del agua');
+  // Lo que llega roto: fuera.
+  assert.deepEqual(ES.normalizarAnexoSesion({ ...enviado, l: { gym: 'zz' + 'a'.repeat(300), casa: '<b>.x', calle: 7 } }).l, { casa: {} }, 'demasiado largo o con otros caracteres: nada');
+  assert.equal(ES.normalizarAnexoSesion({ ...enviado, d: { 1: 'fullA' } }), null);
+  assert.equal(ES.normalizarAnexoSesion({ ...enviado, d: 'a-----' }), null);
   assert.equal(ES.normalizarAnexoSesion('x'), null);
   assert.equal(ES.normalizarAnexoSesion([anexo()]), null);
+});
+
+test('C-JUNTOS-11 y C-REP-2: se publica el tipo que de verdad tendrá el plan, y la sesión juntos no cambia el reparto de nadie', async () => {
+  const PL = await import(modulo('js/areas/entrenador/plan.js'));
+  const JR = await import(modulo('js/reglas/juntos.js'));
+  const par = (pa, pb, dias, min = 60) => {
+    const mk = p => nuevoS({ nivel: 2, objetivos: ['musculo'], lugares: ['gym'], disponibilidad: { dias: dias.length, minutos: min, diasSemana: dias }, ...p });
+    const A = mk(pa), B = mk(pb);
+    const comun = { semana: '2026-W50', dias: dias.map(d => ({ diaSemana: d, lugar: 'gym' })) };
+    const op = { semana: '2026-W50', comun, dias, lugares: ['gym'], minutos: min };
+    const esq = ES.esqueletoComun({ quien: QA, sesion: ES.anexoSesion(A, op) }, { quien: QB, sesion: ES.anexoSesion(B, op) }, comun);
+    const fijos = JR.fijosDe(comun, dias);
+    return [[A, QA], [B, QB]].map(([S, q]) => {
+      const pub = ES.normalizarAnexoSesion(ES.anexoSesion(S, op)).d;
+      const p0 = PL.planReglas(S, { dias, minutos: min, lugares: ['gym'], fijos });
+      const p = PL.planReglas(S, { dias, minutos: min, lugares: ['gym'], fijos, juntos: ES.miEsqueleto(esq, q) });
+      return { pub, p0, p };
+    });
+  };
+  const clases = p => p.dias.map(d => (d.tipo === 'suave' ? 's' : 'f')).sort().join('');
+  // 4 días seguidos: el intermedio, torso y pierna; el principiante con 90 minutos, también (C-REP-2: días seguidos
+  // que chocan con C-REP-1); con 60, cuerpo completo. Cada uno publica el suyo y el día común es el mismo en los dos.
+  for (const [min, igual] of [[90, true], [60, false]]) {
+    const rs = par({}, { nivel: 1, objetivos: ['perder'] }, [1, 2, 4, 5], min);
+    for (const r of rs) {
+      r.p0.dias.forEach(d => assert.equal(r.pub[d.diaSemana], d.tipo, `el ${d.diaSemana}`));
+      assert.equal(clases(r.p), clases(r.p0));
+      if (igual) assert.deepEqual(r.p.dias.map(d => d.tipo), r.p0.dias.map(d => d.tipo));
+    }
+    rs[0].p.dias.forEach((d, i) => { assert.equal(d.tipo, rs[1].p.dias[i].tipo); assert.equal(!!d.juntosH, !!rs[1].p.dias[i].juntosH); });
+    assert.ok(rs[0].p.dias.some(d => d.juntosH));
+  }
+  // Salud de principiante con días suaves: siguen los mismos días suaves y de fuerza.
+  for (const r of par({ nivel: 1, objetivos: ['salud'] }, {}, [1, 2, 3, 4, 5])) {
+    r.p0.dias.forEach(d => assert.equal(r.pub[d.diaSemana], d.tipo, `el ${d.diaSemana}`));
+    assert.equal(clases(r.p), clases(r.p0), 'ni un día de fuerza de más ni un día suave de menos');
+  }
 });
 
 test('C-JUNTOS-11: la IA que cambia los ejercicios de un día juntos: vuelven los de la app, con su dosis si coinciden', () => {
@@ -211,13 +272,58 @@ test('C-JUNTOS-2/11: en el documento cifrado solo va lo necesario, nunca la lesi
     assert.deepEqual(Object.keys(doc.sesion).sort(), ['d', 'k', 'l', 'm', 'semana', 'v']);
     assert.ok(JSON.stringify(doc.sesion).length < 700, 'corto: cabe junto al menú en el documento');
     assert.deepEqual(Object.keys(doc.sesion.l), ['gym'], 'solo los lugares de los días comunes');
-    Object.values(doc.sesion.l.gym).forEach(ids => assert.ok(ids.length <= 4));
     const t = JSON.stringify(doc.sesion);
     for (const no of ['"rodilla"', 'dolor', 'lesion', '"kg"', 'victor', 'virginia', 'epilepsia', 'riesgo']) assert.ok(!t.toLowerCase().includes(no), `sin «${no}»`);
     // Tampoco las variantes pensadas para una zona: delatarían la lesión (C-JUNTOS-2).
     const dentro = ES.normalizarAnexoSesion(doc.sesion);
+    Object.values(dentro.l.gym).forEach(ids => assert.ok(ids.length <= ES.MAX_IDS));
     Object.keys(cat.PARA_ZONA).forEach(id => assert.ok(!JSON.stringify(dentro).includes(`"${id}"`), id));
+    // En el orden del catálogo (no el de sus gustos).
+    Object.values(dentro.l.gym).forEach(ids => assert.deepEqual(ids, ids.slice().sort()));
   }
+});
+
+test('C-JUNTOS-2/11: una lesión, un embarazo o lo que no gusta solo se nota como algo que falta, nunca como algo que aparece', () => {
+  const comun = { semana: '2026-W50', dias: [1, 3, 5].map(d => ({ diaSemana: d, lugar: 'gym' })) };
+  const mk = p => nuevoS({ nivel: 2, objetivos: ['musculo'], lugares: ['gym'], disponibilidad: { dias: 3, minutos: 60, diasSemana: [1, 3, 5] }, ...p });
+  const pub = S => ES.normalizarAnexoSesion(ES.anexoSesion(S, { semana: '2026-W50', comun, dias: [1, 3, 5], lugares: ['gym'], minutos: 60, n: ES.MAX_IDS })).l.gym;
+  const sano = pub(mk({}));
+  const les = (zona, dolor) => ({ lesiones: [{ id: 'l' + zona, zona, dolor, desde: '2026-01-01', activa: true, nota: '' }] });
+  for (const p of [les('rodilla', 5), les('hombro', 5), les('lumbar', 5), les('tobillo_pie', 5), { salud: { embarazo: 24, vistoBueno: { embarazo: true } } }, { salud: { hipertension: 'controlada' } }, { gustos: { 'prensa-piernas': 'nogusta', 'jalon-pecho': 'nogusta' } }]) {
+    const x = pub(mk(p));
+    for (const [m, ids] of Object.entries(x)) ids.forEach(id => assert.ok((sano[m] || []).includes(id), `${JSON.stringify(p).slice(0, 40)}: ${id} en ${m} no lo publicaría alguien sano`));
+  }
+  // C-ANA-1: lo que no le gusta no va.
+  const ng = pub(mk({ gustos: { 'prensa-piernas': 'nogusta' } }));
+  assert.ok(!(ng.cuadriceps || []).includes('prensa-piernas'));
+});
+
+test('C-JUNTOS-2/11: con el menú común y la semana más llena, el documento cabe en el servidor (y si no, va sin la sesión)', async () => {
+  const { LIMITE_DOC } = await import(modulo('api/juntos.js'));
+  assert.equal(JM.LIMITE_DOC, LIMITE_DOC, 'el mismo tope que el servidor');
+  const C = await import(modulo('js/areas/nutricion/comun.js'));
+  const { RECETAS } = await import(modulo('js/datos/recetas.js'));
+  // El menú más grande que se publica: todas las recetas y las raciones de los 28 huecos (C-NUT-JUNTOS-11).
+  const menu = C.publicacion({ semana: '2026-W50', ids: RECETAS.map(r => r.id), r: { h: 'zzzzzzzzzzzzzzzz', platos: Array.from({ length: 28 }, (_, k) => ({ d: Math.floor(k / 4), c: k % 4 < 2 ? 'comida' : 'cena', i: k % 2, r: RECETAS[k].id, f: 1.8 })) } });
+  JM.anexoJuntos('prueba-menu', { publicar: () => menu, recibir: () => {} });
+  try {
+    for (const [dias, lugares] of [[[1, 3, 5], ['gym', 'piscina']], [[1, 2, 3, 4, 5], ['gym', 'piscina', 'casa']], [[1, 2, 3, 4, 5, 6], ['gym', 'piscina', 'casa', 'calle']]]) {
+      const S = nuevoS({ nivel: 2, objetivos: ['musculo', 'perder'], lugares, nadar25: true, materialCasa: ['mancuernas', 'banda'], disponibilidad: { dias: dias.length, minutos: 60, diasSemana: dias } });
+      const J = { pedida: { semana: '2026-W50', dias, lugares, minutos: 60 }, ultima: { semana: '2026-W50', comun: { semana: '2026-W50', dias: dias.map((d, i) => ({ diaSemana: d, lugar: lugares[i % lugares.length] })) } } };
+      const doc = JM.miDocumento(S, J, '2026-W50', 'f'.repeat(32));
+      assert.ok(JM.largoCifrado(doc) <= LIMITE_DOC, `${dias.join('')} ${lugares}: ${JM.largoCifrado(doc)}`);
+      assert.ok(doc['prueba-menu'], 'el menú va siempre');
+      assert.ok(doc.sesion, `${dias.join('')}: la sesión también cabe (con menos ejercicios por hueco si hace falta)`);
+      const clave = await globalThis.crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, false, ['encrypt']);
+      assert.equal((await JM.cifrar(clave, doc, 'x')).length, JM.largoCifrado(doc), 'la cuenta del tamaño es exacta');
+    }
+    // Un menú que ocupa casi todo: sin sesión, pero el documento cabe.
+    JM.anexoJuntos('prueba-menu', { publicar: () => ({ ...menu, relleno: 'x'.repeat(600) }), recibir: () => {} });
+    const S = nuevoS({ nivel: 2, objetivos: ['musculo'], lugares: ['gym', 'piscina', 'casa', 'calle'], disponibilidad: { dias: 6, minutos: 60, diasSemana: [1, 2, 3, 4, 5, 6] } });
+    const J = { ultima: { semana: '2026-W50', comun: { semana: '2026-W50', dias: [1, 2, 3, 4, 5, 6].map(d => ({ diaSemana: d, lugar: 'gym' })) } } };
+    const doc = JM.miDocumento(S, J, '2026-W50', 'f'.repeat(32));
+    assert.ok(!doc.sesion);
+  } finally { JM.anexoJuntos('prueba-menu', { publicar: () => undefined, recibir: () => {} }); }
 });
 
 test('C-JUNTOS-11: el día común de hoy pasa por el check-in de cada uno; si hoy le sube el dolor, cambia a la variante', async () => {

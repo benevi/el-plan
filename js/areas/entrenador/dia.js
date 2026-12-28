@@ -772,15 +772,26 @@ export function valePrincipal(S, e, ctx, m = e.m[0]) {
 // Los principales que a esta persona le valen para un músculo en un lugar, de más a menos preferido (para la sesión
 // juntos, C-JUNTOS-11): lo mismo que miraría elegirPrincipales (lugar, material, rechazo, riesgo, salud, nivel con
 // C-DOSIS-10) y el mismo orden sin la rotación de la semana. Solo ids: nunca el motivo de lo que falta.
-export function aptosHueco(S, ctx, m, max = 4) {
-  const c = ctx.pool.filter(e => valePrincipal(S, e, ctx, m));
+export function aptosHueco(S, ctx, m, max = 4, { neutro = false } = {}) {
+  const an = ctx.an || {};
+  // Lo que el análisis deja fuera (no le gusta, le ha molestado, estancado o no lo quiere: C-ANA-1, C-DOLOR-6) no
+  // entra en el esqueleto común: la sesión diría a la vez «lo dejo fuera» y lo pondría.
+  const c = ctx.pool.filter(e => valePrincipal(S, e, ctx, m) && !(an[e.id] && motivoFuera(an[e.id])));
   const nivelOk = c.filter(e => e.niv <= ctx.nivel || ctx.lugar === 'piscina');
   const vale = nivelOk.length ? nivelOk : ctx.pool.some(e => e.niv <= ctx.nivel && valePrincipal(S, e, ctx, m)) ? [] : c.filter(e => e.niv === Math.min(...c.map(x => x.niv)));
-  const an = ctx.an || {};
-  const nota = e => preferencia(an, e.id) + extraBase(m, e.id) + (e.s || []).length * 0.5 + (riesgoHoy(e, ctx.niveles, ctx.bandas) === 'precaucion' ? -3 : 0)
-    + (e.t === 'reps' || ctx.lugar === 'piscina' ? 1 : 0) - (fueraDeZona(e.id, ctx.bandas || {}) ? 5 : 0);
+  // neutro: sin los gustos de la persona (lo que se publica no deja ver qué prefiere, C-JUNTOS-11).
+  const nota = e => (neutro ? 0 : preferencia(an, e.id)) + notaNeutra(m, e.id) + (riesgoHoy(e, ctx.niveles, ctx.bandas) === 'precaucion' ? -3 : 0)
+    + (ctx.lugar === 'piscina' && e.t !== 'reps' ? 1 : 0) - (fueraDeZona(e.id, ctx.bandas || {}) ? 5 : 0);
   return vale.slice().sort((a, b) => nota(b) - nota(a) || a.id.localeCompare(b.id)).slice(0, max).map(e => e.id);
 }
+// Lo que vale un ejercicio para un hueco solo por el catálogo (el mismo en los dos móviles, sin datos de nadie): los
+// básicos de cada músculo primero, los que trabajan más músculos y los de repeticiones.
+export function notaNeutra(m, id) {
+  const e = ex(id); if (!e) return -99;
+  return extraBase(m, id) + (e.s || []).length * 0.5 + (e.t === 'reps' ? 1 : 0);
+}
+// ¿El análisis deja fuera este ejercicio? (no le gusta, molesta, estancado, no lo quiere)
+export const dejaFuera = (S, ctx, id) => !!((ctx.an || {})[id] && motivoFuera(ctx.an[id]));
 export function elegirPrincipales(S, ctx, op) {
   const huecos = op.huecos, k = op.k || 0, usados = op.usados || {};
   const an = ctx.an || {}, carga = ctx.futuro ? {} : cargaMuscular(S);
@@ -814,6 +825,7 @@ export function elegirPrincipales(S, ctx, op) {
   // el máximo por sesión (C-VOL-1) y la energía mandan igual: lo que no cabe se queda fuera, nunca entra a la fuerza.
   const juntos = Array.isArray(op.juntos) && op.juntos.length ? op.juntos : null;
   const lista0 = juntos || huecos;
+  const reservados = new Set(juntos ? juntos.filter(x => x.id && x.comun).map(x => x.id) : []);
   for (let i = 0; i < (juntos ? lista0.length : huecos.length * 2) && elegidos.length < maximo; i++) {
     const hj = juntos ? lista0[i] : null;
     const m = hj ? hj.m : huecos[i % huecos.length];
@@ -822,8 +834,11 @@ export function elegirPrincipales(S, ctx, op) {
     const nota = e => preferencia(an, e.id) + extraBase(m, e.id) - (usados[e.id] || 0) * 6 + (elegidos.length < 2 ? (e.s || []).length * 1.5 : 0)
       + (riesgoHoy(e, ctx.niveles, ctx.bandas) === 'precaucion' ? -3 : 0) + (e.t === 'reps' || ctx.lugar === 'piscina' ? 1 : 0)
       - (carga[e.m[0]] && carga[e.m[0]].estado === 'cargado' ? 4 : 0) - (fueraDeZona(e.id, ctx.bandas || {}) ? 5 : 0) + ((e.id.length * 7 + k * 13) % 5) / 10;
-    const delEsqueleto = hj && hj.id ? c.find(x => x.id === hj.id) : null;
-    const e0 = delEsqueleto || c.sort((a, b) => nota(b) - nota(a) || a.id.localeCompare(b.id))[0];
+    // El del esqueleto, salvo que el análisis lo deje fuera (C-ANA-1, C-DOLOR-6). Su variante, en un hueco sin común,
+    // no se lleva uno que es común en otro hueco del esqueleto (si hay otro).
+    const delEsqueleto = hj && hj.id && !(an[hj.id] && motivoFuera(an[hj.id])) ? c.find(x => x.id === hj.id) : null;
+    const libres = juntos && !delEsqueleto ? c.filter(x => !reservados.has(x.id)) : c;
+    const e0 = delEsqueleto || (libres.length ? libres : c).sort((a, b) => nota(b) - nota(a) || a.id.localeCompare(b.id))[0];
     const e = altSinAyuda(e0) || e0;
     const d = dosis(S, e, elegidos.length, ctx.lugar);
     // Como mucho op.maxSesion series directas de cada músculo grande en la sesión (C-VOL-1): el siguiente hueco.

@@ -5,93 +5,148 @@
 // uno manda siempre: cada móvil monta SU sesión con el esqueleto y la pasa por SU validador con SUS datos de hoy.
 //
 // Lo que cada móvil publica además, cifrado en el mismo documento (clave `sesion`; C-JUNTOS-2 ampliado), solo para los
-// días comunes que ya conoce y los lugares de esos días:
-// { v: 1, semana, k: huella del catálogo, m: minutos que pide, d: { diaSemana: tipo de día que le tocaría },
-//   l: { lugar: { c: [cardio], músculo: [ejercicios] } } }   // como mucho 4 por músculo: los que le valen, en su orden
-// Cada ejercicio va como su número en la lista ordenada de ids del catálogo (cabe junto al menú en el documento, que
-// tiene un tope de tamaño en el servidor); con otro catálogo (otra versión) la huella `k` no casa y no hay esqueleto.
+// días comunes que ya conoce y los lugares de esos días, en una forma compacta (el documento tiene un tope de tamaño
+// en el servidor y lleva también el menú):
+// { v: 1, semana, k: huella del catálogo, m: minutos que pide, n?: días en que ya no pudo mantenerla (sus límites),
+//   d: 7 letras, una por día de la semana: el tipo de día que le toca ese día común ('-' si no es común),
+//   l: { lugar: 'cardio.músculo1.músculo2…' } }   // cada ejercicio, 2 caracteres (su número en el catálogo ordenado)
+// Qué ejercicios: de los que le valen, solo los que publicaría también alguien sano de su nivel, con su material y en
+// ese lugar (los primeros por el orden del catálogo de cada hueco, `notaNeutra`: sin sus gustos), y en el orden del
+// catálogo. Así una lesión, un embarazo o lo que no le gusta solo se notan como algo que falta, nunca como algo que
+// aparece (una rotación externa de hombro delataría el hombro), ni se ve qué prefiere. Fuera siempre las variantes
+// pensadas para una zona (PARA_ZONA). Con otro catálogo (otra versión) la huella `k` no casa y no hay esqueleto.
 // Nada de salud, lesiones, dolor, pesos, nombres ni sesiones hechas, y nunca el motivo de lo que falta. Una versión
 // anterior de la app ignora la clave: entonces el día común es solo día y sitio, como antes.
 //
 // esqueletoComun(a, b, comun) es una función PURA y simétrica (como semanaComun, C-JUNTOS-3): las mismas entradas
-// en cualquier orden dan lo mismo, con desempates fijos. Cada móvil saca de ella su parte (miEsqueleto).
+// en cualquier orden dan lo mismo, con desempates fijos (por el catálogo, nunca por los gustos de nadie). Cada móvil
+// saca de ella su parte (miEsqueleto) y en los huecos sin ejercicio común elige su variante con sus gustos.
 import { ex, PARA_ZONA, EJERCICIOS } from '../../reglas/catalogo.js';
 import { ORDEN_LUGARES, huella, fijosDe } from '../../reglas/juntos.js';
 import { conPareja } from '../../reglas/ayudante.js';
-import { contextoDia, aptosHueco, aptosCardio, huecosDia, minutosSesion } from './dia.js';
-import { tiposDeLaSemana } from './plan.js';
+import { contextoDia, aptosHueco, aptosCardio, huecosDia, minutosSesion, notaNeutra, CARDIO_LUGAR } from './dia.js';
+import { tiposDeLaSemana, planDeLaSemana } from './plan.js';
 
 const SEMANA = /^\d{4}-W\d{2}$/;
 const QUIEN = /^[0-9a-f]{32}$/;
 const ID = /^[a-z0-9-]{1,40}$/;
 export const TIPOS = ['fullA', 'fullB', 'fullC', 'salud', 'torso', 'pierna', 'empuje', 'tiron', 'suave', 'piscina'];
+const LETRA = 'abcdefghij'; // la letra de cada tipo en `d`
 export const MINUTOS = [30, 45, 60, 75, 90];
-// Los músculos de los huecos de las plantillas (dia.js): en seco y en el agua.
+// Los músculos de los huecos de las plantillas (dia.js): en seco y en el agua. Su orden es el de los tramos de `l`.
 export const MUSC_SECO = ['cuadriceps', 'espalda', 'pecho', 'isquios', 'hombro', 'core', 'gluteo', 'biceps', 'triceps', 'gemelo'];
 export const MUSC_AGUA = ['natacion', 'gluteo', 'core'];
-const MAX_IDS = 4;
+const tramos = lugar => ['c', ...(lugar === 'piscina' ? MUSC_AGUA : MUSC_SECO)];
+// Cuántos por hueco como mucho: los que se publican (lo ajusta el tamaño del documento, juntos.js) y los que se leen.
+export const MAX_IDS = 6;
+const MAX_LEER = 8;
 const IDS = EJERCICIOS.map(e => e.id).sort();
 const POS = new Map(IDS.map((id, i) => [id, i]));
 export const CLAVE_CATALOGO = huella(IDS);
-// De la forma con ids (la de dentro) a la que viaja (números) y al revés.
-export function comprimir(x) {
-  const l = Object.fromEntries(Object.entries(x.l || {}).map(([lugar, y]) => [lugar, Object.fromEntries(Object.entries(y).map(([m, ids]) => [m, (Array.isArray(ids) ? ids : []).map(id => POS.get(id)).filter(n => n != null)]))]));
-  return { ...x, k: CLAVE_CATALOGO, l };
-}
+const B36 = '0123456789abcdefghijklmnopqrstuvwxyz';
+const codigo = n => B36[Math.floor(n / 36)] + B36[n % 36];
+const canonico = l => l.filter(id => POS.has(id)).sort((a, b) => POS.get(a) - POS.get(b));
 const clase = t => (t === 'piscina' ? 'piscina' : t === 'suave' ? 'suave' : 'fuerza');
 // Del más general al más concreto: si los dos tienen un día de fuerza distinto, gana el más general (un cuerpo
 // completo vale para cualquier reparto; un torso no vale para quien ese día tocaba cuerpo completo).
 const FAMILIA = { fullA: 0, fullB: 0, fullC: 0, salud: 1, torso: 2, pierna: 2, empuje: 3, tiron: 3 };
+// Los músculos de un tipo de día (los de su plantilla, las dos variantes de C en seco).
+const musculosTipo = (tipo, lugar) => (lugar === 'piscina' ? MUSC_AGUA : [...new Set([...huecosDia(tipo, '2026-W01'), ...huecosDia(tipo, '2026-W02')])]);
+
+// De la forma de dentro (con ids, cada lista de más a menos adecuada) a la que viaja. n: cuántos por hueco; todos:
+// todos los músculos del lugar (si los dos no tienen el mismo tipo de día, el común puede usar otros) o solo los de
+// sus tipos de esos días.
+export function comprimir(x, { n = MAX_IDS, todos = true } = {}) {
+  let d = '';
+  for (let k = 1; k <= 7; k++) { const i = TIPOS.indexOf((x.d || {})[k]); d += i < 0 ? '-' : LETRA[i]; }
+  const l = {};
+  Object.entries(x.l || {}).forEach(([lugar, y]) => {
+    if (!ORDEN_LUGARES.includes(lugar) || !y) return;
+    const suyos = new Set(Object.entries(x.d || {}).filter(([k]) => (x.lugarDe || {})[k] === lugar || !x.lugarDe).flatMap(([, t]) => musculosTipo(t, lugar)));
+    l[lugar] = tramos(lugar).map(m => (m === 'c' || todos || suyos.has(m) ? canonico((Array.isArray(y[m]) ? y[m] : []).slice(0, n).filter(Boolean)).map(id => codigo(POS.get(id))).join('') : '')).join('.').replace(/\.+$/, '');
+  });
+  const no = [...new Set((x.n || []).filter(k => Number.isInteger(k) && k >= 1 && k <= 7))].sort().join('');
+  return { v: 1, semana: x.semana, k: CLAVE_CATALOGO, m: x.m, d, l, ...(no ? { n: no } : {}) };
+}
+
+// Una copia de los datos sin nada de salud, lesiones, gustos ni sesiones: la referencia de «alguien sano de su nivel,
+// con su material» para lo que se publica.
+const sano = S => ({ ...S, perfil: { ...S.perfil, lesiones: [], salud: {}, gustos: {}, notas: '' }, sesiones: {}, checkins: [] });
 
 // ── Lo que se publica ──
 // S: los datos de este móvil. comun: la última semana común sabida. dias: los días de su disponibilidad.
-// lugares: sus lugares posibles. minutos: los que pide para la semana. Sin días comunes, nada (undefined).
-export function anexoSesion(S, { semana, comun, dias = [], lugares = [], minutos }) {
+// lugares: sus lugares posibles. minutos: los que pide para la semana. Devuelve la forma de dentro (con ids) o
+// undefined sin días comunes. El tipo de cada día común es el que de verdad tendrá: el de su plan de esta semana si
+// ya lo tiene en ese lugar, si no el del reparto de siempre (tiposDeLaSemana, la misma cuenta que planReglas).
+export function candidatosSesion(S, { semana, comun, dias = [], lugares = [], minutos }) {
   if (!comun || comun.semana !== semana || !Array.isArray(comun.dias)) return undefined;
   const mios = new Set(dias);
   const comunes = comun.dias.filter(d => mios.has(d.diaSemana) && ORDEN_LUGARES.includes(d.lugar));
   if (!comunes.length) return undefined;
-  const tipos = tiposDeLaSemana(S, { dias, lugares, fijos: fijosDe(comun) });
-  const d = {};
-  comunes.forEach(c => { if (TIPOS.includes(tipos[c.diaSemana])) d[c.diaSemana] = tipos[c.diaSemana]; });
+  const min = minutosSesion(minutos || S.perfil.disponibilidad.minutos);
+  const plan = planDeLaSemana(S);
+  const delPlan = d => plan && plan.semana === semana && (plan.dias || []).find(x => x.diaSemana === d.diaSemana && x.lugar === d.lugar);
+  const reparto = comunes.some(d => !delPlan(d)) ? tiposDeLaSemana(S, { dias, lugares, fijos: fijosDe(comun), minutos: min }) : {};
+  const d = {}, lugarDe = {};
+  comunes.forEach(c => { const t = (delPlan(c) || {}).tipo || reparto[c.diaSemana]; if (TIPOS.includes(t)) { d[c.diaSemana] = t; lugarDe[c.diaSemana] = c.lugar; } });
   // Los días comunes cuentan como acompañado para la barra (C-JUNTOS-8): como en el plan (generar, plan.js).
-  const Sp = conPareja(S);
+  const Sp = conPareja(S), Sr = conPareja(sano(S));
   const l = {};
   [...new Set(comunes.map(c => c.lugar))].forEach(lugar => {
-    const ctx = contextoDia(Sp, { lugar, futuro: true });
-    // Solo los músculos de los huecos de sus días comunes en ese lugar (lo justo, C-JUNTOS-2).
-    const musc = new Set(comunes.filter(c => c.lugar === lugar).flatMap(c => huecosDia(d[c.diaSemana], semana)));
+    const ctx = contextoDia(Sp, { lugar, futuro: true }), ref = contextoDia(Sr, { lugar, futuro: true });
     const out = {};
-    const c = aptosCardio(Sp, ctx).slice(0, MAX_IDS).map(e => e.id);
-    if (c.length) out.c = c;
-    // Sin las variantes pensadas para una zona (PARA_ZONA: la extensión terminal de rodilla…): delatarían la lesión.
-    // Si a alguien solo le valen esas, en ese hueco hace su variante sin que la pareja sepa cuál (miEsqueleto: id nulo).
-    (lugar === 'piscina' ? MUSC_AGUA : MUSC_SECO).filter(m => musc.has(m)).forEach(m => { const ids = aptosHueco(Sp, ctx, m, MAX_IDS + 4).filter(id => !PARA_ZONA[id]).slice(0, MAX_IDS); if (ids.length) out[m] = ids; });
+    const vale = new Set(aptosCardio(Sp, ctx).map(e => e.id));
+    // En el orden de la referencia, con un hueco (null) donde a esta persona no le vale: al publicar menos por hueco no
+    // entra el siguiente de la lista (eso sí delataría algo).
+    const c = aptosCardio(Sr, ref).map(e => e.id).slice(0, 4).map(id => (vale.has(id) ? id : null));
+    if (c.some(Boolean)) out.c = c;
+    (lugar === 'piscina' ? MUSC_AGUA : MUSC_SECO).forEach(m => {
+      const suyos = new Set(aptosHueco(Sp, ctx, m, 99, { neutro: true }).filter(id => !PARA_ZONA[id]));
+      const v = aptosHueco(Sr, ref, m, MAX_IDS, { neutro: true }).map(id => (suyos.has(id) ? id : null));
+      if (v.some(Boolean)) out[m] = v;
+    });
     l[lugar] = out;
   });
-  return comprimir({ v: 1, semana, m: minutosSesion(minutos || S.perfil.disponibilidad.minutos), d, l });
+  return { v: 1, semana, m: min, d, l, lugarDe };
+}
+export function anexoSesion(S, op = {}) {
+  const x = candidatosSesion(S, op);
+  return x ? comprimir(x, { n: op.n || 4, todos: op.todos !== false }) : undefined;
 }
 
 // ── Lo que llega del otro móvil: datos no fiables, forma estricta, tamaños acotados ──
 const esObjeto = x => !!x && typeof x === 'object' && !Array.isArray(x);
-const ids = (l, max = MAX_IDS) => (Array.isArray(l) ? [...new Set(l.slice(0, 16).filter(n => Number.isInteger(n) && n >= 0 && n < IDS.length).map(n => IDS[n]))].filter(id => ID.test(id) && ex(id)).slice(0, max) : []);
-// Devuelve la forma de dentro (con ids) o null.
+const leerTramo = t => {
+  if (typeof t !== 'string' || t.length > MAX_LEER * 2 || t.length % 2 || !/^[0-9a-z]*$/.test(t)) return [];
+  const out = [];
+  for (let i = 0; i < t.length; i += 2) {
+    const n = B36.indexOf(t[i]) * 36 + B36.indexOf(t[i + 1]);
+    const id = IDS[n];
+    if (id && ID.test(id) && ex(id) && !out.includes(id)) out.push(id);
+  }
+  return out;
+};
+// Devuelve la forma de dentro ({ v, semana, m, d: { diaSemana: tipo }, l: { lugar: { c, músculo: [ids] } } }) o null.
 export function normalizarAnexoSesion(x) {
   if (!esObjeto(x) || x.v !== 1 || x.k !== CLAVE_CATALOGO || typeof x.semana !== 'string' || !SEMANA.test(x.semana) || !MINUTOS.includes(x.m)) return null;
+  if (typeof x.d !== 'string' || !/^[a-j-]{7}$/.test(x.d)) return null;
   const d = {};
-  if (esObjeto(x.d)) for (let n = 1; n <= 7; n++) { const t = x.d[n]; if (typeof t === 'string' && TIPOS.includes(t)) d[n] = t; }
+  for (let k = 1; k <= 7; k++) { const i = LETRA.indexOf(x.d[k - 1]); if (i >= 0) d[k] = TIPOS[i]; }
   const l = {};
   if (esObjeto(x.l)) {
     ORDEN_LUGARES.forEach(lugar => {
       const y = x.l[lugar];
-      if (!esObjeto(y)) return;
+      if (typeof y !== 'string' || y.length > 200) return;
+      const partes = y.split('.');
       const out = {};
-      const c = ids(y.c); if (c.length) out.c = c;
-      (lugar === 'piscina' ? MUSC_AGUA : MUSC_SECO).forEach(m => { const v = ids(y[m]); if (v.length) out[m] = v; });
+      tramos(lugar).forEach((m, i) => { const v = leerTramo(partes[i]); if (v.length) out[m] = v; });
       l[lugar] = out;
     });
   }
-  return { v: 1, semana: x.semana, m: x.m, d, l };
+  // n: los días comunes en que este móvil ya probó el esqueleto y no pudo mantenerlo (sus límites quitaron los comunes):
+  // ese día no hay sesión juntos para ninguno de los dos, así la línea no la dice solo uno.
+  const n = typeof x.n === 'string' && /^[1-7]{1,7}$/.test(x.n) ? [...new Set(x.n.split('').map(Number))] : [];
+  return { v: 1, semana: x.semana, m: x.m, d, l, ...(n.length ? { n } : {}) };
 }
 
 // ── El esqueleto común (función pura y simétrica) ──
@@ -106,23 +161,19 @@ export function tipoComun(tp, tq, lugar) {
   if (clase(tp) !== clase(tq) || clase(tp) !== 'fuerza') return null;
   return FAMILIA[tp] <= FAMILIA[tq] ? tp : tq;
 }
-// Un hueco: el ejercicio de los dos si hay alguno que valga a los dos (el de menos puesto sumado en sus dos listas,
-// y menos repetido en la semana); si no, el preferido de cada uno (su variante en el mismo hueco). Nunca dos veces el
-// mismo ejercicio en un día. Desempate por id.
-function elegir(cp, cq, enDia, usos) {
-  const lp = cp.filter(id => !enDia.p.has(id)), lq = cq.filter(id => !enDia.q.has(id));
-  const inter = lp.filter(id => lq.includes(id));
-  const orden = f => (x, y) => f(x) - f(y) || x.localeCompare(y);
-  const comun = inter.length ? inter.slice().sort(orden(id => cp.indexOf(id) + cq.indexOf(id) + 3 * ((usos.p[id] || 0) + (usos.q[id] || 0))))[0] : null;
-  const p = comun || lp.slice().sort(orden(id => cp.indexOf(id) + 3 * (usos.p[id] || 0)))[0] || null;
-  const q = comun || lq.slice().sort(orden(id => cq.indexOf(id) + 3 * (usos.q[id] || 0)))[0] || null;
-  if (p) { enDia.p.add(p); usos.p[p] = (usos.p[p] || 0) + 1; }
-  if (q) { enDia.q.add(q); usos.q[q] = (usos.q[q] || 0) + 1; }
-  return { p, q };
+// Un hueco: el ejercicio de los dos si hay alguno que valga a los dos (el menos repetido en la semana y, a igualdad, el
+// mejor por el catálogo: notaNeutra o el orden del cardio del lugar; luego el id). Si no hay ninguno, el hueco queda
+// sin ejercicio común y cada móvil pone su variante (con sus gustos). Nunca dos veces el mismo ejercicio en un día.
+function elegir(cp, cq, m, enDia, usos, lugar) {
+  const inter = cp.filter(id => cq.includes(id) && !enDia.has(id));
+  const valor = id => (m === 'c' ? -((CARDIO_LUGAR[lugar] || []).indexOf(id) + 1 || 99) : notaNeutra(m, id));
+  const id = inter.sort((x, y) => (usos[x] || 0) - (usos[y] || 0) || valor(y) - valor(x) || x.localeCompare(y))[0] || null;
+  if (id) { enDia.add(id); usos[id] = (usos[id] || 0) + 1; }
+  return id;
 }
 // a, b: { quien (huella del móvil, 32 hex), sesion (su anexo) }, en cualquier orden. comun: la semana común
 // (semanaComun). Devuelve { semana, quien: [menor, mayor], dias: [{ diaSemana, lugar, tipo, minutos,
-// huecos: [{ m, ids: { quien: id | null } }], cardio: { quien: id | null } }], huella } o null si falta algo (p. ej.
+// huecos: [{ m, id: común | null }], cardio: común | null }], huella } o null si falta algo (p. ej.
 // una versión anterior en el otro móvil: entonces el día común es solo día y sitio).
 export function esqueletoComun(a, b, comun) {
   if (!comun || typeof comun.semana !== 'string' || !Array.isArray(comun.dias)) return null;
@@ -134,24 +185,20 @@ export function esqueletoComun(a, b, comun) {
   const [P, Q] = qa < qb ? [{ q: qa, x: A }, { q: qb, x: B }] : [{ q: qb, x: B }, { q: qa, x: A }];
   // La misma duración para los dos: la menor de las dos (nadie hace más de lo que pidió, C-TIEMPO-1).
   const minutos = Math.min(P.x.m, Q.x.m);
-  const usos = { p: {}, q: {} };
+  const usos = {};
   const dias = [];
   const ordenados = comun.dias.filter(d => d && Number.isInteger(d.diaSemana) && ORDEN_LUGARES.includes(d.lugar)).slice().sort((x, y) => x.diaSemana - y.diaSemana);
   for (const { diaSemana, lugar } of ordenados) {
     const tipo = tipoComun(P.x.d[diaSemana], Q.x.d[diaSemana], lugar);
-    if (!tipo) continue;
+    if (!tipo || (P.x.n || []).includes(diaSemana) || (Q.x.n || []).includes(diaSemana)) continue;
     const lp = P.x.l[lugar] || {}, lq = Q.x.l[lugar] || {};
-    const enDia = { p: new Set(), q: new Set() };
+    const enDia = new Set();
     // Los huecos de su plantilla, en su orden, con el core al final (como elegirPrincipales).
     const hs = huecosDia(tipo, comun.semana);
     const orden = [...hs.filter(m => m !== 'core'), ...hs.filter(m => m === 'core')];
-    const huecos = [];
-    for (const m of orden) {
-      const { p, q } = elegir(lp[m] || [], lq[m] || [], enDia, usos);
-      if (p || q) huecos.push({ m, ids: { [P.q]: p, [Q.q]: q } });
-    }
-    const c = elegir(lp.c || [], lq.c || [], { p: new Set(), q: new Set() }, { p: {}, q: {} });
-    dias.push({ diaSemana, lugar, tipo, minutos, huecos, cardio: { [P.q]: c.p, [Q.q]: c.q } });
+    const huecos = orden.map(m => ({ m, id: elegir(lp[m] || [], lq[m] || [], m, enDia, usos, lugar) }));
+    const cardio = elegir(lp.c || [], lq.c || [], 'c', new Set(), {}, lugar);
+    dias.push({ diaSemana, lugar, tipo, minutos, huecos, cardio });
   }
   const out = { semana: comun.semana, quien: [P.q, Q.q], dias };
   return { ...out, huella: huella(out) };
@@ -161,16 +208,27 @@ export function esqueletoComun(a, b, comun) {
 // huella de lo que le toca a él (si solo cambia lo de la pareja, su día no se rehace).
 export function miEsqueleto(esq, quien) {
   if (!esq || !Array.isArray(esq.dias) || !Array.isArray(esq.quien) || !esq.quien.includes(quien)) return {};
-  const otro = esq.quien.find(q => q !== quien);
   const out = {};
   esq.dias.forEach(d => {
-    const huecos = d.huecos.map(x => ({ m: x.m, id: x.ids[quien] || null, comun: !!x.ids[quien] && x.ids[quien] === x.ids[otro] }));
-    if (!huecos.some(x => x.comun)) return; // sin un solo ejercicio en común no es sesión juntos: solo día y sitio
-    const cardio = (d.cardio && d.cardio[quien]) || null;
-    const base = { lugar: d.lugar, tipo: d.tipo, minutos: d.minutos, huecos, cardio };
+    const huecos = d.huecos.map(x => ({ m: x.m, id: x.id || null, comun: !!x.id }));
+    // Con menos de 2 ejercicios en común no es sesión juntos: solo día y sitio (lo mismo en los dos móviles).
+    if (huecos.filter(x => x.comun).length < MIN_COMUNES) return;
+    const base = { lugar: d.lugar, tipo: d.tipo, minutos: d.minutos, huecos, cardio: d.cardio || null };
     out[d.diaSemana] = { ...base, h: huella(base) };
   });
   return out;
+}
+export const MIN_COMUNES = 2;
+// ¿Sigue siendo sesión juntos un día con estos ejercicios? (C-JUNTOS-11) Al menos 2 de los comunes del esqueleto, y
+// al menos la mitad de los que el día tenía al montarse (puestos: si no se sabe, los del esqueleto que lleva).
+export function comunesEn(ejercicios, mio) {
+  if (!mio || !Array.isArray(mio.huecos)) return 0;
+  const comunes = new Set(mio.huecos.filter(h => h.comun && h.id).map(h => h.id));
+  return (ejercicios || []).filter(x => x && x.rol === 'principal' && comunes.has(x.id)).length;
+}
+export function sigueJuntos(ejercicios, mio, puestos) {
+  const hay = comunesEn(ejercicios, mio);
+  return hay >= MIN_COMUNES && hay * 2 >= (puestos == null ? hay : puestos);
 }
 // Lo que se guarda en el móvil (localStorage, fuera de pipos4) de la parte propia: forma estricta, por si viene de una
 // versión rara o se ha estropeado.
