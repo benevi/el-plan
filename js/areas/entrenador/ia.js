@@ -11,9 +11,10 @@ import { perfilParaIA, lesionesParaIA, catalogoParaIA, historialParaIA, analizar
 import { cargaMuscular, lesionesSinFecha, semanaDescarga } from '../../reglas/progresion.js';
 import { nivelesZona, ex, ZONAS } from '../../reglas/catalogo.js';
 import { LUGARES, DIAS } from '../../datos/constantes.js';
-import { porQueEjercicio, porQueRehab, resumenDia, nombreCoherente, lista, minutosSesion, nombreZona, bandasHoy, contextoDia, reglaCardio, minutosCalentamiento, minutosVuelta, minus, permitidoEn, valePrincipal, tareasDelDia, sincronizarDosis } from './dia.js';
+import { porQueEjercicio, porQueRehab, resumenDia, nombreCoherente, lista, minutosSesion, nombreZona, bandasHoy, contextoDia, reglaCardio, minutosCalentamiento, minutosVuelta, minus, permitidoEn, valePrincipal, tareasDelDia, sincronizarDosis, conLineaJuntos, LINEA_JUNTOS } from './dia.js';
 import { planReglas, planDeLaSemana, diaElegido, estadoDias, planDeHoy, fijosValidos, diasPrevios, sinChoques, repasarSemanaIA } from './plan.js';
-import { fijosJuntos, paraDiaJuntos, sesionHoyAbierta } from './juntos.js';
+import { fijosJuntos, paraDiaJuntos, sesionHoyAbierta, esqueletoJuntos, emparejado } from './juntos.js';
+import { conEsqueleto, TEXTO_IA_JUNTOS, sigueJuntos, comunesEn } from './esqueleto.js';
 import { ajustarAlCheckin, motivoIA } from './checkin.js';
 import { validarSesion, esUltimoRecurso, topeMinutos, lugarJuntos } from './validar.js';
 import { alarmaPendiente, preguntaAlarma, respondidasNo, normalizarTexto, T2 } from './alarma.js';
@@ -240,6 +241,12 @@ export async function crearSesionHoy(ci, op = {}) {
   // C-AYUDA-6 · Si el check-in no deja la piscina (epilepsia sin acompañante), la IA trabaja con el lugar de la app.
   if (local.datos.lugar && local.datos.lugar !== ci.lugar) ci = { ...ci, lugar: local.datos.lugar };
   const decide = motivoIA(S, ci, dia);
+  // Sesión juntos (C-JUNTOS-11): si la de la app para hoy lo es, sus principales y su cardio son fijos para la IA.
+  const juntosHoy = !!(dia && dia.juntos && dia.juntosH && emparejado() && (local.datos.explicacion || []).includes(LINEA_JUNTOS));
+  const baseJuntos = juntosHoy ? local.datos.ejercicios.filter(x => x.rol === 'principal' || x.rol === 'cardio') : null;
+  // Tras validar la de la IA, la línea solo si sigue siendo sesión juntos (los comunes que llevaba la de la app).
+  const mioHoy = juntosHoy ? esqueletoJuntos()[dia.diaSemana] : null;
+  const sigueAun = ejs => !!mioHoy && sigueJuntos(ejs, mioHoy, comunesEn(baseJuntos, mioHoy));
   let datos = local.datos, aviso = '', fallo = '';
   const inicio = new Date().toISOString();
   // Reintento: solo si la sesión de la app sigue sin tocar; si cambia mientras se espera, no se pisa.
@@ -255,7 +262,8 @@ export async function crearSesionHoy(ci, op = {}) {
           lugar: ci.lugar, minutos, energia: ci.energia, dolorHoy: ci.dolorHoy || {}, peticion: recortarIA(ci.peticion, LARGO_IA.peticion),
           pautas: pautasDia(S, { lugar: ci.lugar, minutos, dolorHoy: ci.dolorHoy || {}, energia: +ci.energia || 3 }),
         },
-        planDeHoy: dia ? { nombre: dia.nombre, foco: dia.foco, tipo: dia.tipo || null, lugar: dia.lugar, ejercicios: dia.ejercicios.map(x => ({ id: x.id, rol: x.rol, series: x.series, reps: x.reps })) } : null,
+        planDeHoy: dia ? { nombre: dia.nombre, foco: dia.foco, tipo: dia.tipo || null, lugar: dia.lugar, ejercicios: dia.ejercicios.map(x => ({ id: x.id, rol: x.rol, series: x.series, reps: x.reps })),
+          ...(baseJuntos ? { juntos: { ejercicios: baseJuntos.map(x => ({ id: x.id, rol: x.rol })) } } : {}) } : null,
         ajusteReglas: local.cambios,
       }, { signal: op.signal, alProgreso: op.alProgreso });
       const s = sesionDeIA(r && r.sesion);
@@ -263,6 +271,10 @@ export async function crearSesionHoy(ci, op = {}) {
       const suave = !!dia && dia.tipo === 'suave' && !(s.ejercicios || []).some(x => x && x.rol === 'principal');
       // Sin principales también vale el último recurso de C-TIEMPO-3 con su cardio: lo comprueba el validador (IA-1).
       const util = suave ? (s.ejercicios || []).some(x => x && x.rol === 'cardio' && ex(x.id)) : principalesValidos(s.ejercicios, ci.lugar) > 0 || ultimoRecursoIA(s, ci.lugar);
+      // Día con sesión juntos (C-JUNTOS-11): lo que la IA cambie de los ejercicios lo vuelve a poner la app (su dosis
+      // se queda). Solo sobre una respuesta útil: una vacía no pasa a ser «de la IA» con los ejercicios de la app.
+      const fijada = util && baseJuntos ? conEsqueleto((s.ejercicios || []).filter(x => x && ex(x.id)), baseJuntos) : null;
+      if (fijada && fijada.cambiado) s.ejercicios = fijada.ejercicios;
       if (!util) { aviso = 'La IA no propuso ejercicios válidos: sesión ajustada por la app.'; fallo = 'la IA no propuso ejercicios válidos'; }
       else {
         const d = completarIA(S, { nombre: s.nombre, foco: s.foco, explicacion: s.explicacion, calentamiento: s.calentamiento, vuelta: s.vueltaCalma, ejercicios: s.ejercicios.filter(x => ex(x.id)), ...(suave ? { tipo: 'suave' } : {}) }, { lugar: ci.lugar, minutos, dolorHoy: ci.dolorHoy || {}, energia: +ci.energia || 3 });
@@ -279,8 +291,8 @@ export async function crearSesionHoy(ci, op = {}) {
             // que sobre de 8 sale de lo de la IA: sus cambios y el resto de su explicación.
             // Los ajustes de la app van juntos en un punto, y los cambios de la IA que hablan de alarma, dolor o
             // lesión pasan delante de los demás (revisión del PR #45, M4).
-            explicacion: [...ex0.slice(0, 1), ...ex0.slice(1).filter(esUltimoRecurso), ...salud, ...ajustadoEnUno(d.cambios),
-              ...ordenCambiosIA(s.cambios).map(c => 'De tu entrenador: ' + c), ...resto].slice(0, 8),
+            explicacion: conLineaJuntos([...ex0.slice(0, 1), ...ex0.slice(1).filter(esUltimoRecurso), ...salud, ...ajustadoEnUno([...(fijada && fijada.cambiado ? [TEXTO_IA_JUNTOS] : []), ...d.cambios]),
+              ...ordenCambiosIA(s.cambios).map(c => 'De tu entrenador: ' + c), ...resto], juntosHoy && sigueAun(d.sesion.ejercicios), 8),
           };
         }
       }
@@ -362,11 +374,16 @@ export async function crearPlanSemana(semana, { conIA = true, signal, alProgreso
   const previos = diasPrevios(S, est, abierta ? [{ diaSemana: hoy, lugar: abierta.lugar, ejercicios: abierta.ejercicios }] : []);
   // Días comunes con la pareja (C-JUNTOS-4): fijos en día y lugar; solo los de esta petición y en lugares suyos.
   const fijos = Object.fromEntries(Object.entries(fijosValidos(S, { ...fijosJuntos(dias), ...(semana.fijos || {}) }, dias)).filter(([, l]) => lugares.includes(l)));
-  const conFijos = { ...semana, dias, lugares, fijos };
+  // Sesión juntos (C-JUNTOS-11): la parte propia del esqueleto común en los días comunes de esta petición.
+  const juntos = Object.fromEntries(Object.entries(esqueletoJuntos()).filter(([d, x]) => fijos[d] === x.lugar));
+  const conFijos = { ...semana, dias, lugares, fijos, ...(Object.keys(juntos).length ? { juntos } : {}) };
   const unir = plan => { plan.dias = [...conservar, ...plan.dias].sort((a, b) => a.diaSemana - b.diaSemana); plan.hechos = (planDeLaSemana(S) || {}).hechos || {}; return plan; };
   if (!dias.length) return { plan: planDeLaSemana(S), aviso: 'No quedan días por planificar esta semana.' };
   // Con una alarma pendiente o confirmada hoy, la IA no recibe nada (C-ALAR-5): el plan lo hacen las reglas.
   if (conIA && !esLibre() && enLinea() && !sinEntrenarHoy(S) && !alarmaPendiente(S, {})) {
+    // Lo que la IA recibe de los días con sesión juntos: sus ejercicios, en su orden (de la vista previa de las reglas).
+    const juntosPrevia = Object.keys(juntos).length ? Object.fromEntries(planReglas(S, conFijos, { hechas, previos }).dias.filter(d => d.juntosH)
+      .map(d => [d.diaSemana, d.ejercicios.filter(x => x.rol === 'principal' || x.rol === 'cardio').map(x => ({ id: x.id, rol: x.rol }))])) : {};
     try {
       const r = await llamarEnVivo('entrenador', {
         modo: 'plan', ...peticionBase(S, lugares, {}, { plan: true }),
@@ -374,17 +391,19 @@ export async function crearPlanSemana(semana, { conIA = true, signal, alProgreso
           dias, minutos: semana.minutos, lugares: lugares.map(l => ({ id: l, nombre: LUGARES[l] })),
           pautas: Object.fromEntries(lugares.map(l => [l, pautasDia(S, { lugar: l, minutos: semana.minutos, futuro: true })])),
           hechas: hechas.map(d => ({ dia: DIAS[d.diaSemana], nombre: d.nombre, musculos: [...new Set(d.ejercicios.filter(x => x.rol === 'principal').map(x => ex(x.id) && ex(x.id).m[0]).filter(Boolean))] })),
-          ...(Object.keys(fijos).length ? { juntos: Object.entries(fijos).map(([d, l]) => ({ diaSemana: +d, dia: DIAS[+d], lugar: l })) } : {}),
+          ...(Object.keys(fijos).length ? { juntos: Object.entries(fijos).map(([d, l]) => ({ diaSemana: +d, dia: DIAS[+d], lugar: l, ...(juntosPrevia[d] ? { ejercicios: juntosPrevia[d] } : {}) })) } : {}),
         },
       }, { signal, alProgreso });
       if (cambiadoMientras()) return { plan: planDeLaSemana(estado()), aviso: '', descartada: true };
       // Cuántos días suaves pone el reparto (C-REP-2): la IA no puede poner más.
       // Y qué tipo de día pone para cada uno: si dice cuerpo completo, el de la IA lleva los cuatro patrones (C-REP-4).
       const reglas = planReglas(S, conFijos, { hechas, previos }).dias;
+      // Los días con sesión juntos de las reglas: sus ejercicios son fijos para la IA (C-JUNTOS-11).
+      const fijosJ = Object.fromEntries(reglas.filter(d => d.juntosH).map(d => [d.diaSemana, d]));
       const maxSuaves = reglas.filter(d => d.tipo === 'suave').length;
       const tipos = Object.fromEntries(reglas.map(d => [d.diaSemana, d.tipo]));
       if (!r || !r.plan || typeof r.plan !== 'object') throw new Error('respuesta sin plan');
-      const plan = normalizarPlan(S, r.plan, lugares, dias, semana.minutos, maxSuaves, fijos, previos, tipos);
+      const plan = normalizarPlan(S, r.plan, lugares, dias, semana.minutos, maxSuaves, fijos, previos, tipos, fijosJ);
       if (!plan.dias.length) throw new Error('plan vacío');
       cambiar(S2 => { S2.plan = unir(plan); }, 'plan');
       return { plan, aviso: '' };
@@ -402,7 +421,9 @@ export async function crearPlanSemana(semana, { conIA = true, signal, alProgreso
   return { plan, aviso: '' };
 }
 
-function normalizarPlan(S, p, lugares, dias, minutos, maxSuaves = 0, fijos = {}, previos = [], tipos = {}) {
+// fijosJ: { diaSemana: día de las reglas } de los días con sesión juntos (C-JUNTOS-11): su tipo, sus minutos, sus
+// ejercicios (con la dosis de la IA si son los mismos) y su huella mandan sobre lo que diga la IA.
+function normalizarPlan(S, p, lugares, dias, minutos, maxSuaves = 0, fijos = {}, previos = [], tipos = {}, fijosJ = {}) {
   const vistos = new Set();
   const cambiosDe = {}; // los «Ajustado por la app» de cada día de la IA, para sumar los de C-REP-1 (C-IA-3)
   let suaves = 0;
@@ -420,7 +441,8 @@ function normalizarPlan(S, p, lugares, dias, minutos, maxSuaves = 0, fijos = {},
     const jn = lugarJuntos(ds, lugar, fijos);
     lugar = jn.lugar;
     const Sd = fijos[ds] ? conPareja(S) : S;
-    const min = minutosSesion(minutos); // los minutos que pidió la persona para la semana, no los de la IA
+    const fj = fijosJ[ds] && fijosJ[ds].lugar === lugar ? fijosJ[ds] : null;
+    const min = fj ? fj.minutos : minutosSesion(minutos); // los minutos que pidió la persona para la semana (o los comunes), no los de la IA
     const explicacion = dIA.explicacion;
     // Día suave del reparto (C-REP-2): sin fuerza, con su cardio; lo marca el primer punto de la explicación.
     // Solo tantos como pone el reparto de la app; los demás los rehace la app.
@@ -428,10 +450,14 @@ function normalizarPlan(S, p, lugares, dias, minutos, maxSuaves = 0, fijos = {},
     if (suave && suaves >= maxSuaves) return null;
     // Día sin ejercicios válidos para su lugar: lo hace la app (no se acepta un día vacío).
     if (!suave && principalesValidos(ejsIA, lugar) === 0 && !ultimoRecursoIA({ explicacion, ejercicios: ejsIA }, lugar)) return null; // IA-1
+    // Día con sesión juntos: los ejercicios de la app en su orden; de la IA, su dosis (C-JUNTOS-11).
+    const fijada = fj ? conEsqueleto(ejsIA, fj.ejercicios) : null;
+    if (fj && (fj.tipo === 'suave') !== suave) return null; // otra clase de día: lo hace la app
     const c = completarIA(Sd, {
       nombre: dIA.nombre, foco: dIA.foco, explicacion,
-      calentamiento: dIA.calentamiento, vuelta: dIA.vueltaCalma, ejercicios: ejsIA, ...(suave ? { tipo: 'suave' } : {}),
+      calentamiento: dIA.calentamiento, vuelta: dIA.vueltaCalma, ejercicios: fijada ? fijada.ejercicios : ejsIA, ...(suave ? { tipo: 'suave' } : {}),
     }, { lugar, minutos: min, k: i, futuro: true });
+    if (fijada && fijada.cambiado) c.cambios.unshift(TEXTO_IA_JUNTOS);
     if (!c.valida || !c.sesion.ejercicios.length) return null;
     // Se decide sobre la sesión ya validada: un «día suave» con fuerza (p. ej. con roles cambiados) no vale.
     if (suave && c.sesion.ejercicios.some(x => x.rol === 'principal')) return null;
@@ -440,11 +466,15 @@ function normalizarPlan(S, p, lugares, dias, minutos, maxSuaves = 0, fijos = {},
     const dd = c.sesion;
     cambiosDe[ds] = c.cambios;
     if (c.cambios.length || jn.cambio) dd.explicacion = [...dd.explicacion, ...(jn.cambio ? [jn.cambio] : []), ...ajustadoEnUno(c.cambios)];
-    return { diaSemana: ds, lugar, minutos: min, tipo: suave ? 'suave' : null, nombre: dd.nombre, foco: dd.foco, explicacion: dd.explicacion, calentamiento: dd.calentamiento, ejercicios: dd.ejercicios, vuelta: dd.vuelta, ...(fijos[ds] ? { juntos: true } : {}) };
+    // Sesión juntos solo si, ya validado, sigue llevando los comunes (C-JUNTOS-11: la línea dice lo que es verdad).
+    const mio = fj ? esqueletoJuntos()[ds] : null;
+    const sigue = !!mio && sigueJuntos(dd.ejercicios, mio, comunesEn(fj.ejercicios, mio));
+    return { diaSemana: ds, lugar, minutos: min, tipo: fj ? fj.tipo : suave ? 'suave' : null, nombre: dd.nombre, foco: dd.foco, explicacion: conLineaJuntos(dd.explicacion, sigue), calentamiento: dd.calentamiento, ejercicios: dd.ejercicios, vuelta: dd.vuelta, ...(fijos[ds] ? { juntos: true } : {}), ...(sigue ? { juntosH: fj.juntosH } : {}) };
   }).filter(Boolean);
   // Días que la IA se dejó (o que no se pudieron corregir): los completa la app.
   const faltan = dias.filter(d => !vistos.has(d));
-  const rehechos = faltan.length ? planReglas(S, { dias: faltan, minutos, lugares, fijos }, { previos: [...previos, ...out] }).dias : [];
+  const juntosF = Object.fromEntries(Object.entries(esqueletoJuntos()).filter(([d, x]) => faltan.includes(+d) && fijos[d] === x.lugar));
+  const rehechos = faltan.length ? planReglas(S, { dias: faltan, minutos, lugares, fijos, ...(Object.keys(juntosF).length ? { juntos: juntosF } : {}) }, { previos: [...previos, ...out] }).dias : [];
   rehechos.forEach(d => out.push({ ...d, explicacion: [...d.explicacion.slice(0, 1), 'Día completado por la app.', ...d.explicacion.slice(1)] }));
   out.sort((a, b) => a.diaSemana - b.diaSemana);
   // C-REP-1 también con lo ya hecho esta semana: el día de la IA que va detrás no repite el músculo cargado.

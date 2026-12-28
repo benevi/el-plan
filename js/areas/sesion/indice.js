@@ -15,7 +15,7 @@ import { rango, registros, paso as pasoKg, valor as valorApuntado, e1rm, objetiv
 import { LUGARES, MUSCULOS, GUSTOS, LARGO_TEXTO } from '../../datos/constantes.js';
 import { abrirFicha, botonesGusto, miniatura } from '../ejercicios/indice.js';
 import { notaFallo } from '../entrenador/indice.js';
-import { evaluarSuelto, guardarMia, miaDe, LARGO_NOMBRE_MIA, pararPorAlarma, limiteDolor, T3, T3b, estadoDias, alternativasHoy, ejercicioCambiado, contextoDia, dolorNuevoSinLesion, guardarDolorComoLesion } from '../entrenador/entrenador.js';
+import { evaluarSuelto, guardarMia, miaDe, LARGO_NOMBRE_MIA, pararPorAlarma, limiteDolor, T3, T3b, estadoDias, alternativasHoy, ejercicioCambiado, contextoDia, dolorNuevoSinLesion, guardarDolorComoLesion, LINEA_JUNTOS } from '../entrenador/entrenador.js';
 import { descanso, cuenta, parar, registrarFin, mantenerPantalla, soltarPantalla, info, cerrarAlarma, alarmaDe } from './temporizador.js';
 
 // «Cambiar por otro»: el dolor de hoy con el «dolor durante» del ejercicio (C-DOLOR-6) y las alternativas que
@@ -290,11 +290,14 @@ function vista([id]) {
       <button type="button" role="radio" data-act="sesion.modo" data-v="foco" aria-checked="${modoFoco}" tabindex="${modoFoco ? 0 : -1}">Uno a uno</button>
       <button type="button" role="radio" data-act="sesion.modo" data-v="lista" aria-checked="${!modoFoco}" tabindex="${modoFoco ? -1 : 0}">Toda la sesión</button></div>` : ''}`;
   // Por qué: la primera frase (resumen del día) siempre a la vista; el resto, plegado.
-  const [resumenDia, ...razones] = s.explicacion || [];
+  // La sesión juntos (C-JUNTOS-11): su línea va aparte, discreta, bajo el resumen; no entre las razones.
+  const juntosLinea = (s.explicacion || []).includes(LINEA_JUNTOS);
+  const [resumenDia, ...razones] = (s.explicacion || []).filter(t => t !== LINEA_JUNTOS);
   // Si la hizo la app porque falló la IA, la nota con «Reintentar con IA» va aquí (PR 12).
   const porque = resumenDia || s.iaFallo ? `<section class="tarjeta porque-bloque" aria-label="Por qué esta sesión">
       ${notaFallo(s)}
       ${resumenDia ? `<p class="porque">${ICONOS.ia}<span>${h(resumenDia)}</span></p>` : ''}
+      ${juntosLinea ? `<p class="nota-juntos">${h(LINEA_JUNTOS)}</p>` : ''}
       ${razones.length ? `<details class="tecnica"><summary>Por qué cada decisión</summary><ul class="tecnica-texto">${razones.map(t => `<li>${h(t)}</li>`).join('')}</ul></details>` : ''}
     </section>` : '';
   const algoVaMal = `<button type="button" class="boton boton--texto centro algo-va-mal" data-act="sesion.algoVaMal">${ICONOS.alerta}Algo va mal</button>`;

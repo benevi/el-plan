@@ -515,7 +515,7 @@ escuchar(motivo => {
 async function montarPlan(datos, conIA) {
   // Entrenar juntos (C-JUNTOS-9): lo que pide se comparte antes y se lee lo de la pareja (como mucho unos segundos;
   // si no llega, el plan sale con la última semana común sabida y se recoloca en la siguiente sincronización).
-  if (emparejado()) { apuntarPedida(datos.dias, datos.lugares); await sincronizarAntesDePlan(); }
+  if (emparejado()) { apuntarPedida(datos.dias, datos.lugares, datos.minutos); await sincronizarAntesDePlan(); }
   const usaIA = conIA && enLinea();
   const r = usaIA
     ? await conEspera('plan', 'Tu entrenador está montando la semana', o => crearPlanSemana(datos, { conIA: true, ...o }))

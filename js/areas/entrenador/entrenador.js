@@ -18,9 +18,10 @@
 // - alarma.js   señales de alarma, palabras de alarma en textos libres y textos fijos T1-T8.
 // - salud.js    datos de salud del perfil (D4) y sus restricciones.
 // - mias.js     «Mis sesiones»: guardar una sesión para repetirla (el check-in la ajusta a hoy, sin IA).
+// - esqueleto.js  la sesión juntos con la pareja (C-JUNTOS-11): lo que se comparte y el esqueleto común.
 // - suelto.js   ejercicio suelto desde su ficha: seguridad, propuesta y la sesión de un solo ejercicio (C-SUELTO-*).
 
-export { dosis, reglaCardio, montarDia, tiempoEj, tiempoSesion, bandasHoy, soloRehab, limiteDolor, alternativasHoy, ejercicioCambiado, contextoDia } from './dia.js';
+export { dosis, reglaCardio, montarDia, tiempoEj, tiempoSesion, bandasHoy, soloRehab, limiteDolor, alternativasHoy, ejercicioCambiado, contextoDia, LINEA_JUNTOS } from './dia.js';
 export { validarSesion, problemasSesion, normalizarReps } from './validar.js';
 export { diaDolorAlto, tablaDolorAlto } from './dolor-alto.js';
 export { fraseAlarma, alarmaPendiente, avisosConsulta, SEÑALES, SEÑALES_CORTAS, T1, T2, T3, T3b, T6, T8 } from './alarma.js';

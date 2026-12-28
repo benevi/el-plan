@@ -63,7 +63,7 @@ test('emparejar con un código, el mismo día y el mismo sitio en los dos móvil
 
   // ── Virginia entra por el enlace: la app pregunta antes ──
   await g.p.goto('/' + enlace.slice(enlace.indexOf('#')));
-  await expect(g.p.locator('#vista')).toContainText('Solo se comparten los días y los lugares');
+  await expect(g.p.locator('#vista')).toContainText('Se comparten los días y los lugares, y esos días el tipo de día');
   await g.p.click('[data-act="perfil.juntosEnlace"]');
   await expect(g.p.locator('[data-juntos-estado]')).toContainText('Esta semana juntos: lunes (gimnasio), miércoles (piscina), viernes (gimnasio).');
 
