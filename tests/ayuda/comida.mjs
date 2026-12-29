@@ -445,8 +445,11 @@ export async function recorridoComida(modo) {
     assert.match($('#compra-cuenta').textContent, new RegExp(`0 de ${total + 3} tachados`));
     assert.match($('#aviso').textContent, /Quitado: <img/);
     // «Deshacer» en el aviso: vuelve a su sitio con su id, sin repintar, el foco a su × y la cuenta al día
-    const deshacer = () => { const b = $('#aviso [data-aviso-accion]'); assert.ok(b, 'el aviso lleva «Deshacer»'); assert.equal(b.textContent, 'Deshacer'); a.clic('#aviso [data-aviso-accion]'); };
-    deshacer(); await a.tic();
+    const deshacer = async () => { await espera(750); const b = $('#aviso [data-aviso-accion]'); assert.ok(b, 'el aviso lleva «Deshacer»'); assert.equal(b.textContent, 'Deshacer'); a.clic('#aviso [data-aviso-accion]'); };
+    // Recién salido, «Deshacer» no responde (el segundo toque de un doble toque en la × no deshace)
+    a.clic('#aviso [data-aviso-accion]'); await a.tic();
+    assert.equal(filas().length, 3, 'el toque inmediato en «Deshacer» no cuenta');
+    await deshacer(); await a.tic();
     assert.deepEqual(filas(), ['Papel de cocina', XSS, 'Detergente', 'Pilas']);
     assert.equal($('#vista .compra-cab'), cab, 'sin repintar');
     assert.deepEqual(nut().compraExtra.map(x => x.id), [papel.id, otra.id, deter.id, pilas.id], 'mismo id y mismo sitio');
@@ -459,7 +462,7 @@ export async function recorridoComida(modo) {
     a.clic(`[data-act="comida.quitarOtra"][data-id="${pilas.id}"]`); await a.tic();
     assert.deepEqual(filas(), ['Papel de cocina', XSS, 'Detergente']);
     assert.match($('#compra-cuenta').textContent, new RegExp(`0 de ${total + 3} tachados`));
-    deshacer(); await a.tic();
+    await deshacer(); await a.tic();
     assert.deepEqual(filas(), ['Papel de cocina', XSS, 'Detergente', 'Pilas']);
     const cajaPilas = $(`[data-cambio="comida.tacharOtra"][data-id="${pilas.id}"]`);
     assert.equal(cajaPilas.checked, true); assert.ok(cajaPilas.closest('li').classList.contains('tachado'));
@@ -474,7 +477,8 @@ export async function recorridoComida(modo) {
     // En otra pantalla: se guarda igual y se ve al volver a la lista
     a.clic(`[data-act="comida.quitarOtra"][data-id="${deter.id}"]`); await a.tic();
     await a.ir('comida');
-    if ($('#aviso [data-aviso-accion]')) { deshacer(); await a.tic(); } else assert.fail('el aviso con «Deshacer» sigue al cambiar de pantalla');
+    await deshacer(); await a.tic();
+    assert.match($('#aviso').textContent, /Ha vuelto a la lista: Detergente/);
     assert.deepEqual(nut().compraExtra.map(x => x.id), [papel.id, otra.id, deter.id, pilas.id]);
     await a.ir('comida/compra');
     assert.deepEqual(filas(), ['Papel de cocina', XSS, 'Detergente', 'Pilas']);

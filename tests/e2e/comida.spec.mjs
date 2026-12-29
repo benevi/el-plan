@@ -128,20 +128,17 @@ async function recorrido(page, B, { libre = false, mirar = async () => {} } = {}
   expect(await page.evaluate(() => document.getElementById('compra-otra').dataset.marca)).toBe('m');
   await page.waitForTimeout(450);
   // Doble toque en ×: quita una sola cosa, y el foco va a la × de la fila siguiente (no al campo: no abre el teclado).
-  await page.evaluate(() => { const a = document.getElementById('aviso'); if (a) a.style.pointerEvents = 'none'; });
   await page.locator('.compra-quitar').nth(0).scrollIntoViewIfNeeded();
   await page.locator('.compra-quitar').nth(0).dblclick();
   await expect(page.locator('.compra-otra .compra-nombre')).toHaveText(['Detergente', 'Pilas']);
   expect(await page.evaluate(() => document.activeElement.getAttribute('aria-label'))).toBe('Quitar «Detergente» de la lista');
   await page.waitForTimeout(450);
   // «Deshacer» en el aviso: «Papel de cocina» vuelve a su sitio y el foco va a su ×.
-  await page.evaluate(() => { document.getElementById('aviso').style.pointerEvents = ''; });
   await expect(page.locator('#aviso')).toContainText('Quitado: Papel de cocina');
   await page.locator('#aviso [data-aviso-accion]').click();
   await expect(page.locator('.compra-otra .compra-nombre')).toHaveText(['Papel de cocina', 'Detergente', 'Pilas']);
   expect(await page.evaluate(() => document.activeElement.getAttribute('aria-label'))).toBe('Quitar «Papel de cocina» de la lista');
   await expect(page.locator('#aviso')).toBeHidden();
-  await page.evaluate(() => { document.getElementById('aviso').style.pointerEvents = 'none'; });
   await page.waitForTimeout(450);
   await page.locator('.compra-quitar').nth(0).click();
   await page.waitForTimeout(450);
@@ -200,6 +197,69 @@ test.describe('Comida en la versión completa (cabeceras de vercel.json)', () =>
     await sembrar(page, '/');
     await recorrido(page, '/', { mirar: async n => { await contrasteAA(page, n); await capturar(page, n); } });
     expect(await page.evaluate(() => window.__csp)).toEqual([]);
+    expect(errores).toEqual([]);
+  });
+
+  test('«Deshacer» en el aviso: los toques en las filas de debajo pasan, y ni el doble toque en una × ni en «Deshacer» se cuelan', async ({ page, context }) => {
+    test.setTimeout(60_000);
+    const errores = await preparar(page, context);
+    await context.route('**/api/**', r => r.fulfill({ status: 503, contentType: 'application/json', body: '{}' }));
+    await page.goto('/');
+    await page.click('[data-act="bienvenida.elegir"][data-v="virginia"]');
+    await sembrar(page, '/');
+    await page.goto('/#comida');
+    await page.fill('#n-peso', '78'); await page.locator('#n-peso').press('Tab');
+    await page.click('[data-act="comida.empezar"]');
+    await expect(page.locator('.comida-dias')).toBeVisible();
+    await page.click('.comida-acciones a[href="#comida/compra"]');
+    for (const t of ['Uno', 'Dos', 'Tres', 'Cuatro', 'Cinco']) { await page.fill('#compra-otra', t); await page.press('#compra-otra', 'Enter'); }
+    await page.locator('#compra-otra').blur();
+    await page.waitForTimeout(450);
+    const nombres = page.locator('.compra-otra .compra-nombre');
+    const centro = async loc => { const b = await loc.boundingBox(); return [b.x + b.width / 2, b.y + b.height / 2]; };
+    // La primera × justo encima de las pestañas, donde sale el aviso
+    await page.evaluate(() => { const b = document.querySelector('.compra-quitar'), nav = document.getElementById('nav'); window.scrollBy(0, b.getBoundingClientRect().top - (nav.getBoundingClientRect().top - 60)); });
+    let [x, y] = await centro(page.locator('.compra-quitar').nth(0));
+    await page.touchscreen.tap(x, y);
+    await expect(nombres).toHaveText(['Dos', 'Tres', 'Cuatro', 'Cinco']);
+    await expect(page.locator('#aviso [data-aviso-accion]')).toBeVisible();
+    // Un toque en una fila que queda debajo del aviso (fuera del botón) llega a la fila: la tacha
+    await page.evaluate(() => { const r = document.getElementById('aviso').getBoundingClientRect(), n = document.querySelector('.compra-otra .compra-nombre').getBoundingClientRect(); window.scrollBy(0, (n.top + n.height / 2) - (r.top + r.height / 2)); });
+    [x, y] = await centro(page.locator('.compra-otra .compra-nombre').nth(0));
+    const av = await page.locator('#aviso').boundingBox(), bt = await page.locator('#aviso [data-aviso-accion]').boundingBox();
+    expect(x > av.x && x < av.x + av.width && y > av.y && y < av.y + av.height, 'la fila está debajo del aviso').toBe(true);
+    expect(x > bt.x && x < bt.x + bt.width && y > bt.y && y < bt.y + bt.height, 'y no debajo del botón').toBe(false);
+    await page.waitForTimeout(450);
+    await page.touchscreen.tap(x, y);
+    await expect(page.locator('[data-cambio="comida.tacharOtra"]').nth(0)).toBeChecked();
+    await expect(page.locator('#aviso [data-aviso-accion]')).toBeVisible();
+    await page.touchscreen.tap(x, y); // y se destacha
+    await expect(page.locator('[data-cambio="comida.tacharOtra"]').nth(0)).not.toBeChecked();
+    // Doble toque en una × justo donde sale «Deshacer»: el segundo toque, recién pintado el aviso, no deshace
+    await page.waitForTimeout(450);
+    const antes = await nombres.allTextContents();
+    const [bx, by] = await centro(page.locator('#aviso [data-aviso-accion]'));
+    const fila = await page.evaluate(([x, y]) => { const a = document.getElementById('aviso'); a.hidden = true; const e = document.elementFromPoint(x, y); a.hidden = false; return e && e.closest('.compra-otra') ? e.closest('.compra-otra').querySelector('.compra-quitar').dataset.id : null; }, [bx, by]);
+    expect(fila, 'hay una × de «Otras cosas» donde sale «Deshacer»').toBeTruthy();
+    await expect(page.locator('#aviso')).toBeHidden({ timeout: 10_000 }); // sin aviso: la × se ve y se toca
+    {
+      const [qx, qy] = await centro(page.locator(`.compra-quitar[data-id="${fila}"]`));
+      await page.touchscreen.tap(qx, qy); await page.waitForTimeout(120); await page.touchscreen.tap(bx, by);
+      await page.waitForTimeout(200);
+      expect(await nombres.count()).toBe(antes.length - 1);
+      await expect(page.locator('#aviso [data-aviso-accion]')).toBeVisible();
+    }
+    // Doble toque en «Deshacer» con una casilla del menú debajo: deshace una vez y la casilla no se marca
+    await page.waitForTimeout(800);
+    const n0 = await nombres.count();
+    await page.evaluate(() => window.scrollTo(0, 0));
+    const cuenta0 = await page.locator('#compra-cuenta').textContent();
+    const [dx, dy] = await centro(page.locator('#aviso [data-aviso-accion]'));
+    await page.touchscreen.tap(dx, dy); await page.waitForTimeout(120); await page.touchscreen.tap(dx, dy);
+    await page.waitForTimeout(300);
+    expect(await nombres.count()).toBe(n0 + 1);
+    expect(await page.locator('#compra-cuenta').textContent()).toBe(cuenta0.replace(/de (\d+)/, (_, t) => `de ${+t + 1}`));
+    await expect(page.locator('[data-cambio="comida.tachar"]:checked')).toHaveCount(0);
     expect(errores).toEqual([]);
   });
 

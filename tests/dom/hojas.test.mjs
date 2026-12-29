@@ -141,6 +141,11 @@ test('avisos con acción («Deshacer»): botón escapado, una sola vez, dura má
   assert.equal(el.getAttribute('role'), 'status');
   assert.ok(!el.classList.contains('aviso--solo'), 'con acción se puede tocar');
   assert.equal(b.hasAttribute('onclick') || b.hasAttribute('style'), false);
+  // Recién pintado no responde (doble toque en una × de abajo); con el teclado se llega a él (no está oculto ni inert)
+  a.clic('[data-aviso-accion]');
+  assert.equal(veces, 0, 'el toque inmediato no cuenta');
+  assert.equal(el.hidden, false);
+  assert.equal(b.tabIndex, 0); assert.ok(!el.closest('[inert]'));
   // Dura más que uno breve (3,2 s) y, con el foco en el botón, no se va
   await a.espera(3500);
   assert.equal(el.hidden, false, 'con acción dura más');
@@ -169,6 +174,12 @@ test('avisos con acción («Deshacer»): botón escapado, una sola vez, dura má
   assert.equal(el.querySelector('[data-aviso-accion]'), null);
   ui.quitarAvisoFijo();
   assert.equal(otra, 0);
+  // Un error no lleva acción: su ✕ y la rejilla de siempre
+  ui.aviso('No se pudo', 'error', { accion: { texto: 'Deshacer', fn: () => { otra++; } } });
+  assert.equal(el.querySelector('[data-aviso-accion]'), null);
+  assert.ok(el.querySelector('[data-cerrar-aviso]'));
+  assert.ok(!el.classList.contains('aviso--accion'));
+  a.clic('[data-cerrar-aviso]');
 });
 
 test('ocupado(): el botón dice qué hace y lleva aria-busy; al terminar vuelve a ser el de antes', () => {

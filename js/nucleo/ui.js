@@ -74,7 +74,11 @@ let tAviso = null;
 let fijo = null;
 let accionAviso = null; // { texto, fn } del aviso que se ve, o null
 let ratonEnAviso = false;
-const ACCION_MS = 7000, ESPERA_ENCIMA_MS = 1500;
+let tEspera = null;
+let accionLista = 0; // hora (ms) desde la que el botón de la acción responde
+let sombra = null;   // { hasta, r }: tras pulsar la acción, los toques que caen donde estaba el aviso no cuentan
+const ACCION_MS = 7000, ESPERA_ENCIMA_MS = 1500, ACCION_ESPERA_MS = 700, SOMBRA_MS = 400;
+const ahoraMs = () => (typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now());
 const TIPOS = { '': ['bien', 'check'], bien: ['bien', 'check'], info: ['info', 'info'], aviso: ['aviso', 'alerta'], error: ['error', 'error'] };
 function elAviso() {
   let el = $('#aviso');
@@ -89,6 +93,14 @@ function pintarAviso(tipo, contenido, { cerrable = false, alerta = false, esFijo
   const boton = accion ? `<button type="button" class="boton boton--texto aviso-accion" data-aviso-accion>${h(accion.texto)}</button>` : '';
   el.innerHTML = `${ICONOS[icono]}<div class="aviso-texto">${contenido}</div>${boton}${cerrable ? `<button type="button" class="boton-icono boton-icono--sin-borde" data-cerrar-aviso aria-label="Cerrar aviso">${ICONOS.x}</button>` : ''}`;
   el.hidden = false;
+  // Recién pintado, el botón deja pasar el toque (ni deshace ni se queda con el foco): con el doble toque en una ×,
+  // el segundo toque no cae en «Deshacer».
+  clearTimeout(tEspera);
+  if (accion) {
+    accionLista = ahoraMs() + ACCION_ESPERA_MS;
+    el.classList.add('aviso--espera');
+    tEspera = setTimeout(() => el.classList.remove('aviso--espera'), ACCION_ESPERA_MS);
+  }
 }
 function mostrarFijo() { accionAviso = null; pintarAviso('error', fijo, { alerta: true, esFijo: true }); }
 function ocultarAviso() {
@@ -106,7 +118,8 @@ function irseSiNadieLoUsa() {
 }
 export function aviso(txt, tipo = '', { accion = null } = {}) {
   const error = tipo === 'error';
-  const acc = accion && typeof accion.fn === 'function' && accion.texto ? { texto: String(accion.texto), fn: accion.fn } : null;
+  // Los errores no llevan acción: se quedan con su ✕ y la rejilla es la de siempre.
+  const acc = !error && accion && typeof accion.fn === 'function' && accion.texto ? { texto: String(accion.texto), fn: accion.fn } : null;
   pintarAviso(tipo, `<p>${h(txt)}</p>`, { cerrable: error, alerta: error, accion: acc });
   accionAviso = acc;
   ratonEnAviso = false;
@@ -132,7 +145,11 @@ if (typeof document !== 'undefined') {
   document.addEventListener('click', e => {
     if (!e.target.closest) return;
     if (e.target.closest('[data-aviso-accion]')) {
+      // Recién pintado, el botón no responde: el segundo toque de un doble toque (la fila que sube) no deshace.
+      if (ahoraMs() < accionLista) return;
       const acc = accionAviso;
+      const r = $('#aviso') && $('#aviso').getBoundingClientRect();
+      if (r && r.width) sombra = { hasta: ahoraMs() + SOMBRA_MS, r };
       clearTimeout(tAviso);
       irseAviso(); // primero se va (y la acción deja de valer), por si fn pone otro aviso
       if (acc) { try { acc.fn(); } catch (err) { console.error(err); } }
@@ -142,6 +159,15 @@ if (typeof document !== 'undefined') {
     clearTimeout(tAviso);
     irseAviso();
   });
+  // Doble toque en la acción: el segundo toque cae en lo que había debajo del aviso (una casilla, una ×). Durante
+  // SOMBRA_MS no cuenta, solo en el rectángulo que ocupaba el aviso; el resto de la pantalla sigue igual.
+  window.addEventListener('click', e => {
+    if (!sombra) return;
+    if (ahoraMs() >= sombra.hasta) { sombra = null; return; }
+    const { r } = sombra, x = e.clientX, y = e.clientY;
+    if (e.detail === 0 && !x && !y) return; // clic de teclado: no viene del dedo
+    if (x >= r.left && x <= r.right && y >= r.top && y <= r.bottom) { e.preventDefault(); e.stopImmediatePropagation(); }
+  }, true);
   // Solo el ratón: en el móvil el «hover» se queda pegado tras un toque.
   document.addEventListener('pointerover', e => { if (e.pointerType === 'mouse' && e.target.closest && e.target.closest('#aviso')) ratonEnAviso = true; });
   document.addEventListener('pointerout', e => {

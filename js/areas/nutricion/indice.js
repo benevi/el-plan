@@ -795,8 +795,9 @@ function quitarOtra(el) {
 }
 const enfocar = el => { if (el) { try { el.focus({ preventScroll: true }); } catch { /* nada */ } } };
 // «Deshacer»: la cosa vuelve a su sitio, con su id y su tachado, sin repintar si la pantalla sigue siendo la lista de
-// esa semana (y si no, se guarda igual y se repinta lo que toque). El foco, a su ×. Como al quitar, un toque inmediato
-// (lo de debajo del aviso que se va) no tacha ni quita nada.
+// esa semana (y si no, se guarda igual, se dice o se repinta lo que toque). El foco, a su ×. Como al quitar, un toque
+// inmediato no tacha ni quita nada (y ui.js ignora unos 400 ms los toques donde estaba el aviso). Lo tachado otra
+// semana (cambió la semana entre medias) ya se compró: no vuelve.
 function deshacerQuitar({ x, i, semana }) {
   const S = estado(), m = nut(S) && nut(S).menu;
   if (!m) return;
@@ -804,9 +805,10 @@ function deshacerQuitar({ x, i, semana }) {
   cambiar(X => { if (X.nutricion) r = restaurarApunte(X.nutricion, x, i, m.semana); }, 'nutricion-silencio');
   const sec = $('#vista .compra-otras');
   if (r.r === 'lleno') { aviso(`Ya hay ${MAX_APUNTES} cosas apuntadas: quita alguna antes de volver a poner «${x.t}».`, 'error'); return; }
+  if (r.caducado) { aviso(`«${x.t}» se tachó la semana pasada: ya no vuelve a la lista.`, 'info'); return; }
   if (r.r === 'repetido') aviso(`«${r.t}» ya está en la lista.`, 'info');
   if (r.r !== 'ok' && r.r !== 'ya' && r.r !== 'repetido') return;
-  if (!sec) return; // otra pantalla: queda guardado y se verá al volver a la lista
+  if (!sec) { if (r.r === 'ok') aviso(`Ha vuelto a la lista: ${x.t}`); return; } // otra pantalla: se verá al volver
   bloquearOtras();
   const lista = apuntesDe(nut(estado()), m.semana);
   if (r.r === 'ok' && m.semana === semana) {

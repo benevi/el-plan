@@ -105,9 +105,12 @@ test('restaurar («Deshacer» tras quitar): vuelve a su sitio con su id y su tac
   const r = A.restaurarApunte(n, { id: 'a1', t: 'Papel' }, 0, W);
   assert.equal(r.r, 'repetido'); assert.equal(r.t, 'PAPEL');
   assert.equal(n.compraExtra.filter(x => x.t.toLowerCase() === 'papel').length, 1);
-  // Sitio más allá del final: al final; el tachado de otra semana vuelve sin tachar
+  // Lo tachado otra semana ya se compró: no vuelve
   A.quitarApunte(n, 'a3', W);
-  assert.deepEqual(A.restaurarApunte(n, { id: 'a3', t: 'Pilas', hecho: '2026-W49' }, 9, W), { r: 'ok', id: 'a3', i: 2 });
+  assert.deepEqual(A.restaurarApunte(n, { id: 'a3', t: 'Pilas', hecho: '2026-W49' }, 2, W), { r: 'vacio', caducado: true });
+  assert.ok(!n.compraExtra.some(x => x.id === 'a3'));
+  // Sitio más allá del final: al final
+  assert.deepEqual(A.restaurarApunte(n, { id: 'a3', t: 'Pilas' }, 9, W), { r: 'ok', id: 'a3', i: 2 });
   assert.deepEqual(n.compraExtra.at(-1), { id: 'a3', t: 'Pilas' });
   // Texto e id pasan por las reglas del normalizador
   A.quitarApunte(n, 'a3', W);

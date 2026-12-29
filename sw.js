@@ -9,21 +9,21 @@
 // - La versión nueva espera hasta que la persona toca «Actualizar» (js/nucleo/version.js), salvo que
 //   la versión activa sea de antes de este esquema (ver `install`).
 // VERSION y HUELLAS las escribe `npm run version` (scripts/version.mjs): no las cambies a mano.
-const VERSION = 'pipos-app-3e255873f701';
+const VERSION = 'pipos-app-49676a59c262';
 const PREFIJO = 'pipos-app-';
 const DE_MAIN = ['elplan-v3.3.0', 'elplan-v3.3.0-ext'];
 // También las de versiones antiguas de esta app (pipos-5.x.y…), que se borraban antes.
 const esNuestra = k => k.startsWith(PREFIJO) || DE_MAIN.includes(k) || /^pipos-\d/.test(k);
 // Huella de cada archivo de APP (la escribe también `npm run version`): la instalación solo acepta estos.
 const HUELLAS = {
-  './': 'sha256-dJ+fYXQ8VEnQT95w9+4kC0XIzO4zKXKbtsjn+z0kdYY=',
+  './': 'sha256-DHdhBaaalzL2KQfuzJ2utHwFCW8IytwgSI4iJx1oE3w=',
   './css/areas.css': 'sha256-ZzfU6KU7w/c5tUfsaTBCfqAoUQ9P+jMbXw61jQdPLug=',
   './css/componentes.css': 'sha256-5BWk0YVZOwkxvfYcPXr3bhFQLr2EzoojwWnfHVGRFp8=',
   './css/ejercicios.css': 'sha256-pPqlssCGyUQDuLK11WM2dbUmpGleib9zW3MPjQ4MIcM=',
   './css/comida.css': 'sha256-XwSxNhv2ukYtJab9YqI4YXlJN5fGb/LPR4mKejKn7xY=',
   './css/hoy.css': 'sha256-phdqfOiATecXsRRkBlgpCuEyqAKMsodzEdrcybMN51o=',
   './css/legado.css': 'sha256-RzLFY+MMiNeUeWPtB0q+xrQxN96mSCiAHGk4SOXJS/w=',
-  './css/marco.css': 'sha256-xZjsnvPi7kLw2DKPvUNAZRcFu308vHyu2dRdLKKXBVc=',
+  './css/marco.css': 'sha256-2eYdo989E+9ov15UxKQXU2P3EUpvothZ/ze+hwim89s=',
   './css/perfil.css': 'sha256-EyeroG+EGCsedr0njc72OIn4KWD1OOeiQHBO3TmUhJs=',
   './css/progreso.css': 'sha256-p8Qp0eTBn5+l+yezBiia8f6BkeBeop3XZqfp6QLUBvM=',
   './css/sesion.css': 'sha256-w8Ueuld4VOKMTzOtAaiXvOJuC+ykbeCU4AY8DYVoi/Q=',
@@ -36,7 +36,7 @@ const HUELLAS = {
   './icons/icon.svg': 'sha256-sJzu6OtKFXuo/fIR4P5sSXUivY6OWsXJkeVRxMzZ8HM=',
   './icons/logo.svg': 'sha256-5zigwm3jcX26G6wTlAB+IViwYh0i6bnBGth9bvhdROE=',
   './icons/maskable-512.png': 'sha256-tdm98mEZRBgddtEiMnKlHmSGq8rylRfSma5jYNi27yE=',
-  './index.html': 'sha256-dJ+fYXQ8VEnQT95w9+4kC0XIzO4zKXKbtsjn+z0kdYY=',
+  './index.html': 'sha256-DHdhBaaalzL2KQfuzJ2utHwFCW8IytwgSI4iJx1oE3w=',
   './js/areas/ejercicios/buscador.js': 'sha256-dXJ7NSnIWHQf8Vm2yDQuDsr3K0u6F9WTDtPPoVTdy2w=',
   './js/areas/ejercicios/indice.js': 'sha256-R5Kr9OhCq3N8mpt+WJTg/uTqg3k9s3q63XAjzYwSNDI=',
   './js/areas/entrenador/alarma.js': 'sha256-d2If3mRw+E5z945eqNZMoyVIv0NXYsHjoEhsKcy3Lvo=',
@@ -55,12 +55,12 @@ const HUELLAS = {
   './js/areas/entrenador/validar.js': 'sha256-Cl6GguJn1PUXMOLWuwe4RJsLfb49Osg4YC9r2JpTcWs=',
   './js/areas/entrenador/volumen.js': 'sha256-AXWFGNhgZupbi3OJyEep/OteHVC3FLugYbmlncKOmSc=',
   './js/areas/hoy/indice.js': 'sha256-a0sgcetFrleEq28D1yI9pfH7rfUrk111zyKYlQhvoeo=',
-  './js/areas/nutricion/apuntes.js': 'sha256-dzohe3oPC3v94QcXNPiCDr7iZo090eLvE/0u7XriiOU=',
+  './js/areas/nutricion/apuntes.js': 'sha256-RrrUrKYZcQ0NybjOmV4qC16aptEWQyXAgaMAIc6RujE=',
   './js/areas/nutricion/comun.js': 'sha256-ANykjo1VcSsGS9oR0LGWsKciCw/0i3IvpQN7QmCI/T0=',
   './js/areas/nutricion/energia.js': 'sha256-x69QH24cQONZhRVdTusG+YzMlLFn3TdCf2YLkoE0mSo=',
   './js/areas/nutricion/forma.js': 'sha256-fkejl9S0yr/QdO69L4JsnAwMvnwoh05+KmLZiWqCUU4=',
   './js/areas/nutricion/ia.js': 'sha256-iKGHYLUYd60dXWA7qUuZk5V7ao7LOvzss/d1jh7D1lk=',
-  './js/areas/nutricion/indice.js': 'sha256-bDxVpTX4NwlHpWWoX8NOknd+RD56xK5PRhAVe/q/0Mw=',
+  './js/areas/nutricion/indice.js': 'sha256-OT+Cd8C0x3bmsNRuv21TCUzeWPPXcRPqVvEsCORsWjs=',
   './js/areas/nutricion/juntos.js': 'sha256-xECMu3ifsKe0QToiIFqxU9ZMW6QrkFX9oO5xeCqJEN4=',
   './js/areas/nutricion/motor.js': 'sha256-FlPP2xCYO1rLhQ2smqk7ZZOhxTyeFdEbCQyXCSBnmgI=',
   './js/areas/nutricion/propuesta.js': 'sha256-6P1GpPrNNw+vwlOg+1+zK79oMLQ3WQ5jNSxBRWDtvvU=',
@@ -102,7 +102,7 @@ const HUELLAS = {
   './js/nucleo/persona.js': 'sha256-NQaWvCLH4tua5f5lAq8DmAxSUFLxpphvDqaN4KoDzR0=',
   './js/nucleo/rescate.js': 'sha256-tddBcWF4YWaNpCjwUVbkdCqcJJqx4cwc8cl47QyAjlk=',
   './js/nucleo/router.js': 'sha256-+6PmHMap+ovhsvlM6v05KDA/L8vOz3D7NkQoitd2JE0=',
-  './js/nucleo/ui.js': 'sha256-ZFZMXKcVxdciusHZZK8iTpH/sA1eg8MjZkd6rhapvwQ=',
+  './js/nucleo/ui.js': 'sha256-/mMTR32zVm2ZeABSFSJrZWsgkUV5pOFPlewW1nLx8DU=',
   './js/nucleo/version.js': 'sha256-QQxfwmXHi8HHnUizXCD0pKzZmiZBlcrt/UKYP7c2hmk=',
   './js/reglas/ayudante.js': 'sha256-blJ2Q1WEBWS1VYu7LGuDo3/4UtUZEvDwm3EUeco6VRE=',
   './js/reglas/catalogo.js': 'sha256-7eeBu/Ng+7Xx+9hcCfbmuYUQZGYODjtlvUmbxXow6FE=',
