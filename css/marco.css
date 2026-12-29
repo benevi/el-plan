@@ -69,6 +69,10 @@ body.sin-nav.con-temporizador #aviso { bottom: calc(env(safe-area-inset-bottom) 
 /* Los breves (sin ✕ ni botones) no se quedan con el toque: lo de debajo («Serie hecha», la tarjeta de Hoy) sigue
    funcionando mientras se ven. */
 #aviso.aviso--solo:not(.fijo) { pointer-events: none; }
+/* Con acción («Deshacer»), lo mismo salvo el botón: un toque en el aviso cae en la fila de debajo. */
+#aviso.aviso--accion:not(.fijo) { pointer-events: none; }
+#aviso.aviso--accion .aviso-accion { pointer-events: auto; }
+#aviso.aviso--accion.aviso--espera .aviso-accion { pointer-events: none; }
 .aviso .aviso-texto { min-width: 0; overflow-wrap: anywhere; }
 .aviso .aviso-texto p { margin: 0; }
 .aviso .aviso-texto p + p, .aviso .aviso-texto p + .btn, .aviso .aviso-texto p + .boton { margin-top: var(--e-2); }
