@@ -134,6 +134,17 @@ async function recorrido(page, B, { libre = false, mirar = async () => {} } = {}
   await expect(page.locator('.compra-otra .compra-nombre')).toHaveText(['Detergente', 'Pilas']);
   expect(await page.evaluate(() => document.activeElement.getAttribute('aria-label'))).toBe('Quitar «Detergente» de la lista');
   await page.waitForTimeout(450);
+  // «Deshacer» en el aviso: «Papel de cocina» vuelve a su sitio y el foco va a su ×.
+  await page.evaluate(() => { document.getElementById('aviso').style.pointerEvents = ''; });
+  await expect(page.locator('#aviso')).toContainText('Quitado: Papel de cocina');
+  await page.locator('#aviso [data-aviso-accion]').click();
+  await expect(page.locator('.compra-otra .compra-nombre')).toHaveText(['Papel de cocina', 'Detergente', 'Pilas']);
+  expect(await page.evaluate(() => document.activeElement.getAttribute('aria-label'))).toBe('Quitar «Papel de cocina» de la lista');
+  await expect(page.locator('#aviso')).toBeHidden();
+  await page.evaluate(() => { document.getElementById('aviso').style.pointerEvents = 'none'; });
+  await page.waitForTimeout(450);
+  await page.locator('.compra-quitar').nth(0).click();
+  await page.waitForTimeout(450);
   for (let i = 0; i < 2; i++) { await page.locator('.compra-quitar').nth(0).click(); await page.waitForTimeout(450); }
   await expect(page.locator('.compra-otra')).toHaveCount(0);
   await expect(page.locator('#c-otras')).toBeFocused();

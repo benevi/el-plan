@@ -125,6 +125,52 @@ test('avisos: icono + texto; los errores no se van solos y se cierran con su ✕
   assert.ok(el.hidden);
 });
 
+test('avisos con acción («Deshacer»): botón escapado, una sola vez, dura más, se invalida con otro aviso', async () => {
+  const el = a.doc.querySelector('#aviso');
+  // Sin acción, como siempre: sin botones y sin quedarse con el toque
+  ui.aviso('Guardado');
+  assert.equal(el.querySelector('button'), null);
+  assert.ok(el.classList.contains('aviso--solo'));
+  let veces = 0;
+  ui.aviso('Quitado: <b>x</b>', 'info', { accion: { texto: '<i>Deshacer</i>', fn: () => { veces++; } } });
+  const b = el.querySelector('[data-aviso-accion]');
+  assert.ok(b, 'pinta el botón');
+  assert.equal(b.tagName, 'BUTTON'); assert.equal(b.type, 'button');
+  assert.equal(b.textContent, '<i>Deshacer</i>', 'el texto va escapado');
+  assert.equal(el.querySelector('i'), null); assert.equal(el.querySelector('.aviso-texto b'), null);
+  assert.equal(el.getAttribute('role'), 'status');
+  assert.ok(!el.classList.contains('aviso--solo'), 'con acción se puede tocar');
+  assert.equal(b.hasAttribute('onclick') || b.hasAttribute('style'), false);
+  // Dura más que uno breve (3,2 s) y, con el foco en el botón, no se va
+  await a.espera(3500);
+  assert.equal(el.hidden, false, 'con acción dura más');
+  b.focus();
+  await a.espera(4000);
+  assert.equal(el.hidden, false, 'con el foco dentro no se va');
+  a.clic('[data-aviso-accion]');
+  assert.equal(veces, 1);
+  assert.ok(el.hidden, 'se oculta al pulsar');
+  a.clic('#aviso'); assert.equal(veces, 1);
+  // Un aviso nuevo invalida la acción anterior; el botón viejo ya no existe
+  let otra = 0;
+  ui.aviso('Quitado: y', 'info', { accion: { texto: 'Deshacer', fn: () => { otra++; } } });
+  const viejo = el.querySelector('[data-aviso-accion]');
+  ui.aviso('Guardado');
+  assert.equal(el.querySelector('[data-aviso-accion]'), null);
+  viejo.dispatchEvent(new a.w.MouseEvent('click', { bubbles: true }));
+  assert.equal(otra, 0, 'la acción anterior ya no vale');
+  // Sola, sin foco: se va pasados unos 7 s y la acción deja de valer
+  ui.aviso('Quitado: z', 'info', { accion: { texto: 'Deshacer', fn: () => { otra++; } } });
+  await a.espera(7200);
+  assert.ok(el.hidden, 'se va sola');
+  // El fijo también la invalida
+  ui.aviso('Quitado: w', 'info', { accion: { texto: 'Deshacer', fn: () => { otra++; } } });
+  ui.avisoFijo('<p>No se puede guardar</p>');
+  assert.equal(el.querySelector('[data-aviso-accion]'), null);
+  ui.quitarAvisoFijo();
+  assert.equal(otra, 0);
+});
+
 test('ocupado(): el botón dice qué hace y lleva aria-busy; al terminar vuelve a ser el de antes', () => {
   const b = a.doc.createElement('button'); b.textContent = 'Guardar';
   const listo = ui.ocupado(b);

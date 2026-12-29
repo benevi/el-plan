@@ -63,39 +63,58 @@ export const ICONOS = {
 };
 
 // ── Avisos (componente .aviso del sistema) ──
-// aviso(txt, tipo): '' (hecho), 'info' o 'error'. Los de hecho e información se van solos (más tiempo si el
-// texto es largo); los errores se quedan hasta cerrarlos con su ✕ (R13). avisoFijo(html) se queda hasta
+// aviso(txt, tipo, { accion }): tipo '' (hecho), 'info' o 'error'. Los de hecho e información se van solos (más
+// tiempo si el texto es largo); los errores se quedan hasta cerrarlos con su ✕ (R13). avisoFijo(html) se queda hasta
 // quitarAvisoFijo() (p. ej. si no se puede guardar); mientras haya uno fijo, los breves se ven encima y
 // luego vuelve el fijo. Todos llevan icono + texto: el color nunca va solo (R12).
+// Con `accion: { texto, fn }` (p. ej. «Deshacer») el aviso lleva un botón con ese texto: dura más (ACCION_MS), no se
+// va mientras tenga el foco o el ratón encima, y al pulsarlo se oculta y fn se ejecuta una sola vez. Cualquier aviso
+// nuevo (o el fijo) invalida la acción del anterior.
 let tAviso = null;
 let fijo = null;
+let accionAviso = null; // { texto, fn } del aviso que se ve, o null
+let ratonEnAviso = false;
+const ACCION_MS = 7000, ESPERA_ENCIMA_MS = 1500;
 const TIPOS = { '': ['bien', 'check'], bien: ['bien', 'check'], info: ['info', 'info'], aviso: ['aviso', 'alerta'], error: ['error', 'error'] };
 function elAviso() {
   let el = $('#aviso');
   if (!el) { el = document.createElement('div'); el.id = 'aviso'; el.hidden = true; document.body.appendChild(el); }
   return el;
 }
-function pintarAviso(tipo, contenido, { cerrable = false, alerta = false, esFijo = false } = {}) {
+function pintarAviso(tipo, contenido, { cerrable = false, alerta = false, esFijo = false, accion = null } = {}) {
   const el = elAviso();
   const [clase, icono] = TIPOS[tipo] || TIPOS.info;
-  el.className = `aviso aviso--${clase} ver${esFijo ? ' fijo' : ''}${cerrable ? '' : ' aviso--solo'}${movimientoReducido() ? '' : ' entra'}`;
+  el.className = `aviso aviso--${clase} ver${esFijo ? ' fijo' : ''}${cerrable || accion ? '' : ' aviso--solo'}${accion ? ' aviso--accion' : ''}${movimientoReducido() ? '' : ' entra'}`;
   el.setAttribute('role', alerta ? 'alert' : 'status');
-  el.innerHTML = `${ICONOS[icono]}<div class="aviso-texto">${contenido}</div>${cerrable ? `<button type="button" class="boton-icono boton-icono--sin-borde" data-cerrar-aviso aria-label="Cerrar aviso">${ICONOS.x}</button>` : ''}`;
+  const boton = accion ? `<button type="button" class="boton boton--texto aviso-accion" data-aviso-accion>${h(accion.texto)}</button>` : '';
+  el.innerHTML = `${ICONOS[icono]}<div class="aviso-texto">${contenido}</div>${boton}${cerrable ? `<button type="button" class="boton-icono boton-icono--sin-borde" data-cerrar-aviso aria-label="Cerrar aviso">${ICONOS.x}</button>` : ''}`;
   el.hidden = false;
 }
-function mostrarFijo() { pintarAviso('error', fijo, { alerta: true, esFijo: true }); }
+function mostrarFijo() { accionAviso = null; pintarAviso('error', fijo, { alerta: true, esFijo: true }); }
 function ocultarAviso() {
+  accionAviso = null;
   const el = $('#aviso');
   if (!el) return;
   el.hidden = true; el.textContent = ''; el.className = 'aviso';
 }
-export function aviso(txt, tipo = '') {
+const irseAviso = () => { if (fijo) mostrarFijo(); else ocultarAviso(); };
+// El de la acción no se va con el foco dentro (se llegó con el teclado) ni con el ratón encima: se vuelve a mirar luego.
+function irseSiNadieLoUsa() {
+  const el = $('#aviso');
+  if (accionAviso && el && (ratonEnAviso || el.contains(document.activeElement))) { tAviso = setTimeout(irseSiNadieLoUsa, ESPERA_ENCIMA_MS); return; }
+  irseAviso();
+}
+export function aviso(txt, tipo = '', { accion = null } = {}) {
   const error = tipo === 'error';
-  pintarAviso(tipo, `<p>${h(txt)}</p>`, { cerrable: error, alerta: error });
+  const acc = accion && typeof accion.fn === 'function' && accion.texto ? { texto: String(accion.texto), fn: accion.fn } : null;
+  pintarAviso(tipo, `<p>${h(txt)}</p>`, { cerrable: error, alerta: error, accion: acc });
+  accionAviso = acc;
+  ratonEnAviso = false;
   clearTimeout(tAviso);
   if (error) return; // los errores no se van solos
   const largo = String(txt).length;
-  tAviso = setTimeout(() => { if (fijo) mostrarFijo(); else ocultarAviso(); }, Math.min(8000, 3200 + Math.max(0, largo - 50) * 40));
+  const ms = Math.min(8000, 3200 + Math.max(0, largo - 50) * 40);
+  tAviso = setTimeout(irseSiNadieLoUsa, acc ? Math.max(ACCION_MS, ms) : ms);
 }
 export function avisoFijo(html) {
   fijo = html;
@@ -111,9 +130,24 @@ export function quitarAvisoFijo() {
 }
 if (typeof document !== 'undefined') {
   document.addEventListener('click', e => {
-    if (!e.target.closest || !e.target.closest('[data-cerrar-aviso]')) return;
+    if (!e.target.closest) return;
+    if (e.target.closest('[data-aviso-accion]')) {
+      const acc = accionAviso;
+      clearTimeout(tAviso);
+      irseAviso(); // primero se va (y la acción deja de valer), por si fn pone otro aviso
+      if (acc) { try { acc.fn(); } catch (err) { console.error(err); } }
+      return;
+    }
+    if (!e.target.closest('[data-cerrar-aviso]')) return;
     clearTimeout(tAviso);
-    if (fijo) mostrarFijo(); else ocultarAviso();
+    irseAviso();
+  });
+  // Solo el ratón: en el móvil el «hover» se queda pegado tras un toque.
+  document.addEventListener('pointerover', e => { if (e.pointerType === 'mouse' && e.target.closest && e.target.closest('#aviso')) ratonEnAviso = true; });
+  document.addEventListener('pointerout', e => {
+    if (e.pointerType !== 'mouse' || !e.target.closest || !e.target.closest('#aviso')) return;
+    const a = $('#aviso');
+    if (!a || !e.relatedTarget || !a.contains(e.relatedTarget)) ratonEnAviso = false;
   });
 }
 

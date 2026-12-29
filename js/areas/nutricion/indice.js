@@ -37,7 +37,7 @@ import { ALIMENTOS } from '../../datos/alimentos.js';
 import { chip, segmento, devolverFoco } from '../perfil/controles.js';
 import { ponerGrupo } from '../perfil/grupo.js';
 import { nutricionVacia } from './forma.js';
-import { apuntesDe, apuntar, tacharApunte, quitarApunte, desmarcarApuntes, limpiarApunte, LARGO_APUNTE, MAX_APUNTES } from './apuntes.js';
+import { apuntesDe, apuntar, tacharApunte, quitarApunte, restaurarApunte, desmarcarApuntes, limpiarApunte, LARGO_APUNTE, MAX_APUNTES } from './apuntes.js';
 import { mascaraTupper, enTupper, normalizarTupper, tocaTupper } from './tupper.js';
 import { datosNutricion, objetivosDiarios, cuidadosDe, NOMBRE_COMIDA, AVISO_GENERAL } from './energia.js';
 import { menuDesdeEstado, recetasDe, preferencias, resumenDia, alternativas, listaCompra, lunesDe, ajustarRaciones, plural, fueraDeCercania, cenaNoApta } from './motor.js';
@@ -767,13 +767,19 @@ function enfocarCampoOtra() {
 }
 // Quitar sin repintar (no salta la pantalla ni abre el teclado). El foco va a la × de la fila siguiente, o de la
 // anterior, o al título de la sección si ya no queda ninguna; nunca al campo. Un segundo toque inmediato (la fila de
-// abajo sube bajo el dedo) no quita otra.
+// abajo sube bajo el dedo) no quita otra. El aviso «Quitado: …» lleva «Deshacer» (deshacerQuitar).
 function quitarOtra(el) {
   if (bloqueadas()) return;
-  let t = null;
-  cambiar(X => { if (X.nutricion && X.nutricion.menu) t = quitarApunte(X.nutricion, el.dataset.id, X.nutricion.menu.semana); }, 'nutricion-silencio');
+  let quitada = null;
+  cambiar(X => {
+    const n = X.nutricion, m = n && n.menu;
+    if (!m) return;
+    const l = apuntesDe(n, m.semana), i = l.findIndex(y => y.id === el.dataset.id);
+    const t = quitarApunte(n, el.dataset.id, m.semana);
+    if (t && i >= 0) quitada = { x: { id: l[i].id, t: l[i].t, ...(l[i].on ? { hecho: m.semana } : {}) }, i, semana: m.semana };
+  }, 'nutricion-silencio');
   const li = el.closest('li'), ul = li && li.parentElement;
-  if (!t || !li || !ul) { pintar(); return; }
+  if (!quitada || !li || !ul) { pintar(); return; }
   const vecina = li.nextElementSibling || li.previousElementSibling;
   li.remove();
   bloquearOtras();
@@ -784,8 +790,40 @@ function quitarOtra(el) {
     if (sec) { sec.querySelector('h2').insertAdjacentHTML('afterend', AYUDA_OTRAS); destino = sec.querySelector('h2'); }
   }
   ponerCuenta();
-  if (destino) { try { destino.focus({ preventScroll: true }); } catch { /* nada */ } }
-  aviso(`Quitado: ${t}`, 'info');
+  enfocar(destino);
+  aviso(`Quitado: ${quitada.x.t}`, 'info', { accion: { texto: 'Deshacer', fn: () => deshacerQuitar(quitada) } });
+}
+const enfocar = el => { if (el) { try { el.focus({ preventScroll: true }); } catch { /* nada */ } } };
+// «Deshacer»: la cosa vuelve a su sitio, con su id y su tachado, sin repintar si la pantalla sigue siendo la lista de
+// esa semana (y si no, se guarda igual y se repinta lo que toque). El foco, a su ×. Como al quitar, un toque inmediato
+// (lo de debajo del aviso que se va) no tacha ni quita nada.
+function deshacerQuitar({ x, i, semana }) {
+  const S = estado(), m = nut(S) && nut(S).menu;
+  if (!m) return;
+  let r = { r: 'vacio' };
+  cambiar(X => { if (X.nutricion) r = restaurarApunte(X.nutricion, x, i, m.semana); }, 'nutricion-silencio');
+  const sec = $('#vista .compra-otras');
+  if (r.r === 'lleno') { aviso(`Ya hay ${MAX_APUNTES} cosas apuntadas: quita alguna antes de volver a poner «${x.t}».`, 'error'); return; }
+  if (r.r === 'repetido') aviso(`«${r.t}» ya está en la lista.`, 'info');
+  if (r.r !== 'ok' && r.r !== 'ya' && r.r !== 'repetido') return;
+  if (!sec) return; // otra pantalla: queda guardado y se verá al volver a la lista
+  bloquearOtras();
+  const lista = apuntesDe(nut(estado()), m.semana);
+  if (r.r === 'ok' && m.semana === semana) {
+    let ul = sec.querySelector('.compra-otras-lista');
+    if (!ul) {
+      const vacia = sec.querySelector('.compra-otras-vacia'); if (vacia) vacia.remove();
+      sec.querySelector('h2').insertAdjacentHTML('afterend', '<ul class="compra-lista compra-otras-lista"></ul>');
+      ul = sec.querySelector('.compra-otras-lista');
+    }
+    const fila = lista.find(y => y.id === r.id), antes = ul.children[r.i];
+    if (fila) { if (antes) antes.insertAdjacentHTML('beforebegin', filaOtra(fila)); else ul.insertAdjacentHTML('beforeend', filaOtra(fila)); }
+    // Si la pantalla no estaba al día (p. ej. cambió en otra pestaña), se pinta la de ahora.
+    const enPantalla = [...ul.querySelectorAll('[data-act="comida.quitarOtra"]')].map(b => b.dataset.id);
+    if (enPantalla.join() !== lista.map(y => y.id).join()) pintar();
+    else ponerCuenta();
+  } else if (r.r === 'ok') pintar(); // cambió la semana del menú entre medias
+  enfocar($(`#vista .compra-otras [data-act="comida.quitarOtra"][data-id="${r.id}"]`));
 }
 
 // La cuenta y «Desmarcar todo» al día sin repintar.

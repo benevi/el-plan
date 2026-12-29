@@ -88,3 +88,37 @@ test('normalizador: lo tachado otra semana que la del menú guardado se borra; l
   assert.deepEqual(A.normalizarApuntes([{ id: 'a1', t: 'x', hecho: '2026-W49' }], null), []);
   assert.deepEqual(A.limpiarApunte('\u200B\uFEFF \u2060'), '', 'solo invisibles: vacío');
 });
+
+test('restaurar («Deshacer» tras quitar): vuelve a su sitio con su id y su tachado, sin duplicar y con el tope', () => {
+  const W = '2026-W50';
+  const n = base();
+  n.compraExtra = [{ id: 'a1', t: 'Papel' }, { id: 'a2', t: 'Detergente', hecho: W }, { id: 'a3', t: 'Pilas' }];
+  assert.equal(A.quitarApunte(n, 'a2', W), 'Detergente');
+  assert.deepEqual(A.restaurarApunte(n, { id: 'a2', t: 'Detergente', hecho: W }, 1, W), { r: 'ok', id: 'a2', i: 1 });
+  assert.deepEqual(n.compraExtra, [{ id: 'a1', t: 'Papel' }, { id: 'a2', t: 'Detergente', hecho: W }, { id: 'a3', t: 'Pilas' }]);
+  // Ya está (doble «Deshacer»): no se toca
+  assert.deepEqual(A.restaurarApunte(n, { id: 'a2', t: 'Detergente', hecho: W }, 1, W), { r: 'ya', id: 'a2' });
+  assert.equal(n.compraExtra.length, 3);
+  // Mientras tanto se apuntó lo mismo (sin mirar mayúsculas): no se duplica
+  A.quitarApunte(n, 'a1', W);
+  A.apuntar(n, 'PAPEL', W);
+  const r = A.restaurarApunte(n, { id: 'a1', t: 'Papel' }, 0, W);
+  assert.equal(r.r, 'repetido'); assert.equal(r.t, 'PAPEL');
+  assert.equal(n.compraExtra.filter(x => x.t.toLowerCase() === 'papel').length, 1);
+  // Sitio más allá del final: al final; el tachado de otra semana vuelve sin tachar
+  A.quitarApunte(n, 'a3', W);
+  assert.deepEqual(A.restaurarApunte(n, { id: 'a3', t: 'Pilas', hecho: '2026-W49' }, 9, W), { r: 'ok', id: 'a3', i: 2 });
+  assert.deepEqual(n.compraExtra.at(-1), { id: 'a3', t: 'Pilas' });
+  // Texto e id pasan por las reglas del normalizador
+  A.quitarApunte(n, 'a3', W);
+  const raro = A.restaurarApunte(n, { id: 'MAL ID', t: '  Pilas\u200B ' }, 0, W);
+  assert.equal(raro.r, 'ok'); assert.match(raro.id, /^[a-z0-9]{1,12}$/);
+  assert.equal(n.compraExtra[0].t, 'Pilas');
+  assert.deepEqual(A.restaurarApunte(n, { id: 'zz', t: ' \u200B ' }, 0, W), { r: 'vacio' });
+  assert.deepEqual(A.normalizarApuntes(n.compraExtra, W), n.compraExtra, 'lo restaurado ya está normalizado');
+  // Tope de 60
+  const lleno = base();
+  lleno.compraExtra = Array.from({ length: A.MAX_APUNTES }, (_, k) => ({ id: 'b' + k, t: 'Cosa ' + k }));
+  assert.deepEqual(A.restaurarApunte(lleno, { id: 'c1', t: 'Otra' }, 0, W), { r: 'lleno' });
+  assert.equal(lleno.compraExtra.length, A.MAX_APUNTES);
+});

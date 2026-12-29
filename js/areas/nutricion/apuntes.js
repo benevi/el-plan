@@ -87,6 +87,25 @@ export function quitarApunte(n, id, semana) {
   guardar(n, semana, l.filter(y => y.id !== id));
   return x ? x.t : null;
 }
+// «Deshacer» tras quitar: vuelve a poner `x` ({ id, t, hecho? }, lo que se quitó) en el sitio `i` que tenía entre lo
+// vigente, con su id y su tachado (el tachado solo si es de la semana `semana`; de otra semana vuelve sin tachar).
+// Devuelve { r: 'ok', id, i } | { r: 'ya', id } (ese id sigue en la lista) | { r: 'repetido', id, t } (mientras tanto
+// se apuntó lo mismo: no se duplica) | { r: 'lleno' } | { r: 'vacio' }. Pasa por las mismas reglas que el
+// normalizador: texto limpio, id corto y único, el tope de MAX_APUNTES.
+export function restaurarApunte(n, x, i, semana) {
+  const t = limpiarApunte(x && x.t);
+  if (!t) return { r: 'vacio' };
+  const l = vigentes(n, semana), k = t.toLocaleLowerCase('es');
+  if (l.some(y => y.id === x.id)) return { r: 'ya', id: x.id };
+  const ya = l.find(y => y.t.toLocaleLowerCase('es') === k);
+  if (ya) return { r: 'repetido', id: ya.id, t: ya.t };
+  if (l.length >= MAX_APUNTES) return { r: 'lleno' };
+  const id = typeof x.id === 'string' && ID.test(x.id) ? x.id : nuevoId(new Set(l.map(y => y.id)));
+  const sitio = Number.isInteger(i) && i >= 0 ? Math.min(i, l.length) : l.length;
+  l.splice(sitio, 0, x.hecho && x.hecho === semana ? { id, t, hecho: semana } : { id, t });
+  guardar(n, semana, l);
+  return { r: 'ok', id, i: sitio };
+}
 // «Desmarcar todo»: lo apuntado se queda, sin tachar.
 export function desmarcarApuntes(n, semana) {
   const l = vigentes(n, semana);
