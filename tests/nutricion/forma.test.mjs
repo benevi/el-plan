@@ -110,3 +110,8 @@ test('versión libre: la nutrición viaja igual en sus copias', () => {
   const x = { ...estadoBase({ nutricion: nutricion() }), dueño: 'libre', persona: { nombre: 'Ana', color: 'lima' } };
   assert.deepEqual(normalizarEstado(x).estado.nutricion, nutricion());
 });
+
+test('«Otras cosas» (C-NUT-COMPRA-4): lo tachado otra semana que la del menú se borra al normalizar', () => {
+  const n = F.normalizarNutricion({ ...nutricion(), compraExtra: [{ id: 'a1', t: 'Detergente', hecho: '2026-W49' }, { id: 'a2', t: 'Pilas', hecho: '2026-W50' }, { id: 'a3', t: 'Leche' }] });
+  assert.deepEqual(n.compraExtra, [{ id: 'a2', t: 'Pilas', hecho: '2026-W50' }, { id: 'a3', t: 'Leche' }]);
+});
