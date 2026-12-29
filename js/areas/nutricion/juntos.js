@@ -129,7 +129,7 @@ function recibir(valor) {
     if (version) x.version = true; else delete x.version;
   });
 }
-anexoJuntos('menu', { publicar: (S, semana) => miPublicacion(S, semana), recibir });
+anexoJuntos('menu', { publicar: (S, semana) => miPublicacion(S, semana), recibir, pendiente: S => menuPendiente(S) });
 escucharJuntos(() => avisar()); // emparejar, dejarlo, un fallo de red…
 
 // ── Los platos comunes que tocan ahora (C-NUT-JUNTOS-3) ──
@@ -219,6 +219,26 @@ export function racionesDeLaPareja(S, menu) {
 
 // ¿Toma la pareja esta receta con otra variante de gusto? (para el aviso neutro de la receta; C-NUT-JUNTOS-10)
 export function varianteDePareja(id) { const s = suyoDe(); return !!(s && s.gu.includes(id)); }
+
+// ¿Falta algo para que el menú común cuadre en los dos móviles? (el seguimiento de C-JUNTOS-9 sigue mientras tanto)
+// «Esperando» con la pareja ya vista (su documento con el menú aún no ha llegado), «preparando» (el menú de este móvil
+// aún no es el común que toca) y «actualizando» (la pareja aún no sirve el mismo menú común). Con `rapido`: nunca
+// calcula aquí (si falta el cálculo, se hará enseguida y cuenta como pendiente).
+export function menuPendiente(S, semana = semanaISO()) {
+  if (!menuJuntosPosible(S) || menuJuntosApagado()) return false;
+  const J = leerJuntos();
+  if (!J.vistoPareja || J.salio || J.viejo) return false;
+  const r = comunDeseado(S, semana, { rapido: true });
+  if (r === undefined) return true;
+  if (!r) return false;
+  if (r.estado === 'esperando') return true;
+  if (r.estado !== 'ok') return false;
+  const menu = S.nutricion.menu;
+  if (!menu || menu.semana !== semana) return false; // aún sin menú de esta semana: se hará al abrir Comida u Hoy
+  if (!menu.juntos || menu.juntos.h !== r.comun.huella) return true;
+  const suyo = suyoDe();
+  return !suyo || suyo.semana !== semana || suyo.h !== menu.juntos.h;
+}
 
 // ── Para la pantalla (una línea discreta) ──
 // null: no se enseña nada (sin pareja, sin Comida o en la libre). Si no: { apagado } o { estado, texto }. «Las mismas

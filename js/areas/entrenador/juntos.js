@@ -7,7 +7,8 @@
 //   lo último que se subió), sinSesion (esa huella, si se subió sin la sesión juntos por el tope), pedida { semana, dias, lugares, minutos }, ultima { semana, comun, fecha, esq (la parte
 //   propia de la sesión juntos, C-JUNTOS-11: esqueleto.js) }, intentoEsq { semana, h { diaSemana: huella } } (los
 //   esqueletos ya puestos al rehacer un día), error, salio, viejo,
-//   borrar { k, id } (un «dejarlo» que aún no llegó al servidor) }
+//   borrar { k, id } (un «dejarlo» que aún no llegó al servidor), tPareja (la marca de tiempo del último documento
+//   leído de la pareja), debeSesion (su sesión juntos aún no es la de la semana común de ahora) }
 // El código es el secreto de la pareja: de él salen la ruta del servidor (SHA-256), la huella de cada móvil y la
 // clave AES-GCM con la que se cifra lo compartido (C-JUNTOS-2). El servidor nunca ve el código ni los datos.
 // Solo en la versión completa: la libre no llama a nada (C-JUNTOS-9).
@@ -20,7 +21,7 @@ import { lugaresPosibles, conPareja } from '../../reglas/ayudante.js';
 import { LUGARES, DIAS } from '../../datos/constantes.js';
 import { planDeLaSemana, estadoDias, diasPorDefecto, diasPiscina, planReglas, fijosValidos, diasPrevios, resumenDias } from './plan.js';
 import { lista, minus, conLineaJuntos } from './dia.js';
-import { candidatosSesion, comprimir, esqueletoComun, miEsqueleto, normalizarMio } from './esqueleto.js';
+import { candidatosSesion, comprimir, esqueletoComun, miEsqueleto, normalizarMio, normalizarAnexoSesion } from './esqueleto.js';
 
 export const CLAVE_JUNTOS = `pipos4-juntos`; // (entre comillas invertidas: no es un id de ejercicio)
 // 31 símbolos sin los que se confunden (0/O, 1/I/L): 12 símbolos ≈ 59 bits, imposible de adivinar a mano y
@@ -138,7 +139,8 @@ export function miDisponibilidad(S, J = leerJuntos(), semana = semanaISO()) {
 // ── Anexos: lo que otras áreas añaden al mismo documento cifrado ──
 // Comida (el menú para los dos, docs/nutricion.md C-NUT-JUNTOS) publica sus candidatas de comida y cena con su clave
 // y lee las de la pareja. publicar(S, semana) → valor (o undefined: nada); recibir(valor | null) tras cada lectura.
-// La disponibilidad no cambia: una versión anterior de la app ignora las claves que no conoce.
+// La disponibilidad no cambia: una versión anterior de la app ignora las claves que no conoce. pendiente(S) (opcional)
+// → true si lo de esa área aún no cuadra con la pareja: el seguimiento (más abajo) sigue mientras tanto.
 const anexos = new Map();
 export function anexoJuntos(clave, a) { if (clave && !['v', 'semana', 'quien', 'sesion'].includes(clave)) anexos.set(clave, a); }
 // El tope del texto cifrado en el servidor (LIMITE_DOC de api/juntos.js, que la app no importa; una prueba vigila que
@@ -186,6 +188,8 @@ function encolar(ajustar) {
   if (!siguiente) siguiente = enCurso.catch(() => null).then(() => { siguiente = null; const a = ajustarPend; ajustarPend = false; return sincronizar({ ajustar: a }); });
   return siguiente;
 }
+// La sincronización en marcha (o la encolada), o null: para las pruebas y para no pedir otra encima.
+export const sincronizando = () => siguiente || enCurso;
 export function sincronizar(op = {}) {
   if (!emparejado()) { reintentarBorrado(); return Promise.resolve(null); }
   apuntarId(leerJuntos().id); // emparejados antes de que el identificador fuera en pipos4
@@ -201,6 +205,7 @@ export function sincronizar(op = {}) {
   vuelta = { ajustar, leida: false };
   enCurso = hacerSincronizar(vuelta).finally(() => { enCurso = null; });
   return enCurso.then(r => {
+    try { trasSincronizar(r); } catch { /* el seguimiento nunca rompe la sincronización */ }
     // Cambios a la vez: si lo propio cambió durante la llamada, otra vuelta (la ya encolada, si la hay); si la pareja
     // acaba de escribir, una relectura a los 30 s por si estaba a mitad de montar su semana.
     if (r && r.otraVez) { if (siguiente) ajustarPend = true; else setTimeout(() => sincronizar(), 0); }
@@ -223,12 +228,19 @@ async function subir(mia, h, { pareja, quien, clave }) {
   let d = await cifrar(clave, mia, aadDe(pareja, quien));
   const sin = d.length > LIMITE_DOC && !!mia.sesion;
   if (sin) { delete mia.sesion; d = await cifrar(clave, mia, aadDe(pareja, quien)); }
+  llamadas++;
   await llamar('juntos', { accion: 'escribir', pareja, quien, d }, { espera: 15000 });
   tocar(x => { x.escrito = h; if (sin) x.sinSesion = h; else delete x.sinSesion; });
 }
+// Llamadas al servidor hechas por las sincronizaciones (para el tope del seguimiento).
+let llamadas = 0;
 async function hacerSincronizar(v = { ajustar: true, leida: false }) {
   const J = leerJuntos(), S = estado();
   const semana = semanaISO();
+  const antes = llamadas;
+  // Lo que había antes de esta vuelta: para saber si trae novedad (el seguimiento cuenta las vueltas sin ella).
+  const previa = J.ultima && J.ultima.semana === semana ? J.ultima : null;
+  const hPrevia = huella([previa ? previa.comun : null, (previa && previa.esq) || {}]);
   try {
     if (!enLinea()) throw new ErrorApi('sin conexión', { sinRed: true });
     // Un «dejarlo» pendiente (de este código o de otro) va antes de escribir.
@@ -237,9 +249,11 @@ async function hacerSincronizar(v = { ajustar: true, leida: false }) {
     const mia = miDocumento(S, J, semana, quien);
     const hMia = huella(mia);
     const mia0 = { ...mia };
-    if (J.escrito !== hMia) await subir(mia, hMia, { pareja, quien, clave });
+    let subio = J.escrito !== hMia;
+    if (subio) await subir(mia, hMia, { pareja, quien, clave });
     else if (J.sinSesion === hMia) delete mia.sesion; // lo subido iba sin ella: el esqueleto tampoco la usa
     v.leida = true; // desde aquí, lo que la pareja escriba puede no verse en esta vuelta
+    llamadas++;
     const r = await llamar('juntos', { accion: 'leer', pareja, quien }, { espera: 15000 });
     const docs = ((r && r.docs) || []).filter(Boolean);
     // El mío no está (el servidor liberó el hueco tras no usarlo en dos semanas): la próxima vez se vuelve a escribir.
@@ -251,10 +265,11 @@ async function hacerSincronizar(v = { ajustar: true, leida: false }) {
     const viejo = !!doc && Date.now() - (+doc.t || 0) > VIEJO_MS;
     if (!doc || viejo) {
       const salio = !viejo && !!leerJuntos().vistoPareja;
-      tocar(x => { x.ultima = { semana, comun: null, fecha: new Date().toISOString() }; x.error = ''; x.salio = salio; x.viejo = viejo; });
+      tocar(x => { x.ultima = { semana, comun: null, fecha: new Date().toISOString() }; x.error = ''; x.salio = salio; x.viejo = viejo; delete x.debeSesion; });
       if (v.ajustar) ajustarPlanJuntos(null);
       darAnexos(null);
-      return { estado: viejo ? 'viejo' : salio ? 'salio' : 'esperando' };
+      const novedad = subio || hPrevia !== huella([null, {}]);
+      return { estado: viejo ? 'viejo' : salio ? 'salio' : 'esperando', novedad, llamadas: llamadas - antes };
     }
     let crudo;
     try { crudo = await descifrar(clave, doc.d, aadDe(pareja, doc.q)); } catch { throw new Ilegible(); }
@@ -269,7 +284,14 @@ async function hacerSincronizar(v = { ajustar: true, leida: false }) {
     try { esq = miEsqueleto(esqueletoComun({ quien, sesion: mia.sesion }, { quien: doc.q, sesion: crudo.sesion }, comun), quien); } catch { esq = {}; }
     // El móvil de la pareja ha cambiado (otro identificador en su hueco) después de haberlo visto: se avisa una
     // vez por cambio, hasta que se cierra (C-JUNTOS-9).
-    tocar(x => { if (x.vistoPareja && x.qPareja && x.qPareja !== doc.q) x.cambioPareja = doc.q; x.qPareja = doc.q; });
+    // ¿Novedad? Un documento nuevo de la pareja (otra marca de tiempo) o una semana común o un esqueleto distintos.
+    const tDoc = +doc.t || 0;
+    const nuevoSuyo = tDoc !== (+J.tPareja || 0) || doc.q !== J.qPareja;
+    const cambioComun = huella([comun, esq]) !== hPrevia;
+    // ¿Le falta a la pareja publicar su sesión juntos para esta semana común? (la publica en cuanto la sabe: su
+    // documento aún es de antes). Solo si este móvil publica la suya: sin ella tampoco hay esqueleto.
+    const debeSesion = sesionPendiente(comun, semana, mia.sesion, crudo.sesion);
+    tocar(x => { if (x.vistoPareja && x.qPareja && x.qPareja !== doc.q) x.cambioPareja = doc.q; x.qPareja = doc.q; x.tPareja = tDoc; if (debeSesion) x.debeSesion = true; else delete x.debeSesion; });
     tocar(x => { x.vistoPareja = true; x.salio = false; x.viejo = false; x.error = ''; x.ultima = { semana, comun, fecha: new Date().toISOString(), ...(Object.keys(esq).length ? { esq } : {}) }; });
     const cambio = v.ajustar ? ajustarPlanJuntos(comun) : '';
     darAnexos(crudo);
@@ -279,14 +301,24 @@ async function hacerSincronizar(v = { ajustar: true, leida: false }) {
     const ahora = miDocumento(estado(), leerJuntos(), semana, quien);
     let hAhora = huella(ahora);
     const sinSes = x => { const { sesion: _s, ...r } = x; return huella(r); };
-    if (hAhora !== hMia && sinSes(ahora) === sinSes(mia0)) { await subir(ahora, hAhora, { pareja, quien, clave }); hAhora = hMia; }
+    if (hAhora !== hMia && sinSes(ahora) === sinSes(mia0)) { await subir(ahora, hAhora, { pareja, quien, clave }); hAhora = hMia; subio = true; }
     const otraVez = hAhora !== hMia && !cambio;
-    return { estado: 'ok', comun, cambio, otraVez, reciente: Date.now() - (+doc.t || 0) < 60000 };
+    const novedad = subio || nuevoSuyo || cambioComun || !!cambio;
+    return { estado: 'ok', comun, cambio, otraVez, reciente: Date.now() - (+doc.t || 0) < 60000, novedad, cambioComun, llamadas: llamadas - antes };
   } catch (e) {
     const motivo = MOTIVO(e);
     tocar(x => { x.error = motivo; x.errorT = Date.now(); });
-    return { estado: 'error', motivo };
+    return { estado: 'error', motivo, llamadas: llamadas - antes };
   }
+}
+
+// La sesión juntos que publica la pareja no es aún la de esta semana común (C-JUNTOS-11): sin ella, de otra semana o
+// sin alguno de los días comunes. Solo cuenta si hay días comunes y este móvil publica la suya.
+function sesionPendiente(comun, semana, mia, suya) {
+  if (!comun || !Array.isArray(comun.dias) || !comun.dias.length || !mia) return false;
+  const s = normalizarAnexoSesion(suya);
+  if (!s || s.semana !== semana) return true;
+  return comun.dias.some(d => !s.d[d.diaSemana]);
 }
 
 // La semana común que vale ahora (la última sabida, si es de esta semana).
@@ -413,6 +445,7 @@ export async function emparejar(codigo) {
   const id = candidato && !(J.borrar && J.borrar.id === candidato) ? candidato : idNuevo();
   guardarJuntos({ v: 1, codigo: c, k, id, desde: new Date().toISOString(), ...(J.borrar ? { borrar: J.borrar } : {}) });
   apuntarId(id);
+  segs.delete(id); // un emparejamiento nuevo empieza sin las pausas del seguimiento de antes
   return true;
 }
 const idValido = v => (typeof v === 'string' && /^[0-9a-f]{32}$/.test(v) ? v : '');
@@ -430,6 +463,7 @@ export async function desemparejar() {
   const pendiente = J.k && J.id ? { k: J.k, id: J.id } : null;
   guardarJuntos({ v: 1, ...(J.id ? { id: J.id } : {}), ...(J.borrar ? { borrar: J.borrar } : {}), ...(pendiente ? { borrar: pendiente } : {}) });
   ajustarPlanJuntos(null);
+  pararSeguimiento();
   await reintentarBorrado();
 }
 // Uno a la vez; solo quita de pendientes el borrado que ha hecho (no otro que se haya apuntado mientras).
@@ -489,12 +523,117 @@ export function limpiarHuerfanas() {
   ajustarPlanJuntos(null);
   return true;
 }
+// ── Seguimiento: cuadrar con la pareja en segundos (C-JUNTOS-9, ampliación; propuesta pendiente de revisión) ──
+// Cuadrar el menú común o la sesión juntos pide varias vueltas entre los dos móviles (uno publica, el otro lo lee,
+// calcula y publica lo que sirve, y el primero lo ve). Sin esto, cada vuelta esperaba a abrir o volver a la app (como
+// mucho cada 10 minutos). Mientras la app está a la vista y algo está pendiente de cuadrar (pendienteJuntos), se
+// sincroniza sola a los 5, 10, 20 y 30 s y luego cada 30 s, como mucho 5 minutos y MAX_LLAMADAS_SEGUIMIENTO llamadas
+// al servidor. Se para en cuanto todo cuadra (dos vueltas seguidas sin novedad ni nada pendiente), al ocultar la app
+// (sigue al volver, dentro de los 5 minutos), sin red, con un fallo del servidor, al dejarlo y en la versión libre
+// (emparejado() es false: nunca llama). Una sola sincronización en vuelo: cada paso se programa al acabar la anterior
+// y pasa por la cola de sincronizar. Tras agotar los 5 minutos, no vuelve a empezar solo en 30 minutos.
+export const PASOS_SEGUIMIENTO = [5000, 10000, 20000, 30000]; // el último se repite
+export const TOPE_SEGUIMIENTO = 5 * 60e3;
+export const MAX_LLAMADAS_SEGUIMIENTO = 24;
+export const AL_DIA_PARA_PARAR = 2;
+export const RECIEN_EMPAREJADO = 5 * 60e3; // recién emparejado y sin haber visto aún a la pareja: también se sigue
+const PAUSA_TRAS_TOPE = 30 * 60e3, PAUSA_TRAS_ERROR = 2 * 60e3;
+// Las pruebas cambian el reloj y la visibilidad; en la app, setTimeout y document.visibilityState.
+const cfg = { activo: null, visible: null, poner: null, quitar: null };
+export function ajustarSeguimiento(op = {}) { Object.assign(cfg, op); }
+const segActivo = () => (cfg.activo == null ? enNavegador() : !!cfg.activo);
+const aLaVista = () => (cfg.visible ? !!cfg.visible() : typeof document !== 'undefined' && document.visibilityState === 'visible' && !document.hidden);
+const poner = (f, ms) => (cfg.poner ? cfg.poner(f, ms) : setTimeout(f, ms));
+const quitar = t => { if (t == null) return; if (cfg.quitar) cfg.quitar(t); else clearTimeout(t); };
+// Por móvil (su identificador): { desde, pasos, llamadas, alDia, t, pausa } mientras sigue; { fin, motivo } al parar.
+const segs = new Map();
+const idMovil = () => leerJuntos().id || '';
+export const seguimiento = (id = idMovil()) => { const x = segs.get(id); return x ? { ...x } : null; };
+// ¿Queda algo por cuadrar con la pareja? Recién emparejado sin haberla visto aún; su sesión juntos sin publicar para
+// esta semana común; o lo que diga cada anexo (el menú común: actualizando, preparando o esperando su menú).
+export function pendienteJuntos(S = estado(), J = leerJuntos()) {
+  if (!emparejado() || J.error) return false;
+  if (!J.vistoPareja) return Date.now() - (Date.parse(J.desde || '') || 0) < RECIEN_EMPAREJADO;
+  if (J.salio || J.viejo) return false;
+  if (J.debeSesion) return true;
+  for (const a of anexos.values()) { try { if (a.pendiente && a.pendiente(S)) return true; } catch { /* nada */ } }
+  return false;
+}
+export function pararSeguimiento(motivo = 'parado', id = idMovil()) {
+  const x = segs.get(id);
+  if (x && x.t != null) quitar(x.t);
+  if (x && !x.fin) segs.set(id, { fin: Date.now(), motivo });
+}
+function programar(id, x) {
+  quitar(x.t);
+  const ms = PASOS_SEGUIMIENTO[Math.min(x.pasos, PASOS_SEGUIMIENTO.length - 1)];
+  x.t = poner(() => dar(id), ms);
+}
+// El paso del seguimiento: si sigue a la vista, con red y emparejado, una sincronización (o se une a la que esté en
+// marcha); trasSincronizar programa el siguiente.
+function dar(id) {
+  const x = segs.get(id);
+  if (!x || x.fin) return null;
+  x.t = null;
+  if (!emparejado() || idMovil() !== id) { pararSeguimiento('desemparejado', id); return null; }
+  if (!aLaVista()) { x.pausa = true; return null; }
+  if (!enLinea()) { pararSeguimiento('sinRed', id); return null; }
+  return sincronizar();
+}
+// Tras cada sincronización (la del seguimiento o cualquier otra): sigue, empieza o para.
+function trasSincronizar(r) {
+  if (!segActivo()) return;
+  const id = idMovil(), x = segs.get(id);
+  const sigue = x && !x.fin;
+  if (!r || !emparejado()) { if (sigue) pararSeguimiento('desemparejado', id); return; }
+  if (r.estado === 'error') { pararSeguimiento('error', id); if (!sigue) segs.set(id, { fin: Date.now(), motivo: 'error' }); return; }
+  const pend = pendienteJuntos();
+  if (!sigue) {
+    // Empieza si hay algo por cuadrar (o la semana común acaba de cambiar: la pareja publicará lo suyo), a la vista
+    // y sin una pausa reciente por tope o por fallo.
+    if (!(pend || r.cambioComun) || !aLaVista() || !enLinea()) return;
+    if (x && x.fin && Date.now() - x.fin < (x.motivo === 'tope' ? PAUSA_TRAS_TOPE : x.motivo === 'error' ? PAUSA_TRAS_ERROR : 0)) return;
+    const n = { desde: Date.now(), pasos: 0, llamadas: 0, alDia: 0, t: null, pausa: false };
+    segs.set(id, n);
+    programar(id, n);
+    return;
+  }
+  x.pasos++;
+  x.llamadas += +r.llamadas || 0;
+  x.alDia = !r.novedad && !pend ? x.alDia + 1 : 0;
+  if (x.alDia >= AL_DIA_PARA_PARAR) return pararSeguimiento('cuadrado', id);
+  // El tope de llamadas, contando con lo más que puede hacer el paso siguiente (una lectura y dos escrituras).
+  if (Date.now() - x.desde >= TOPE_SEGUIMIENTO || x.llamadas + 3 > MAX_LLAMADAS_SEGUIMIENTO) return pararSeguimiento('tope', id);
+  if (!aLaVista()) { quitar(x.t); x.t = null; x.pausa = true; return; }
+  x.pausa = false;
+  programar(id, x);
+}
+// La app se oculta: el seguimiento espera (sin temporizador). Vuelve: si seguía y no ha pasado el tope, una
+// sincronización ya; si no, y hay algo por cuadrar, también (sin esperar los 10 minutos), como mucho cada 15 s.
+let ultimaVuelta = 0;
+export function cambioVisibilidad() {
+  const id = idMovil(), x = segs.get(id);
+  if (!aLaVista()) { if (x && !x.fin) { quitar(x.t); x.t = null; x.pausa = true; } return false; }
+  if (!segActivo() || !emparejado() || !enLinea()) return false;
+  if (x && !x.fin) {
+    if (Date.now() - x.desde >= TOPE_SEGUIMIENTO) { pararSeguimiento('tope', id); return false; }
+    if (x.pausa || x.t == null) { x.pausa = false; quitar(x.t); x.t = null; sincronizar(); return true; }
+    return false;
+  }
+  if (Date.now() - ultimaVuelta < 15000 || !pendienteJuntos()) return false;
+  if (x && x.fin && x.motivo === 'tope' && Date.now() - x.fin < PAUSA_TRAS_TOPE) return false;
+  ultimaVuelta = Date.now();
+  sincronizar();
+  return true;
+}
+
 let ultimaVez = 0, temporizador = null;
 const deVez = () => { if (Date.now() - ultimaVez < 10 * 60e3) return; ultimaVez = Date.now(); sincronizar(); };
 if (typeof window !== 'undefined') {
   window.addEventListener('pipos:arrancado', () => { ultimaVez = Date.now(); try { limpiarHuerfanas(); } catch { /* nada */ } sincronizar(); });
   window.addEventListener('online', () => { reintentarBorrado(); deVez(); });
-  if (typeof document !== 'undefined') document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') deVez(); });
+  window.addEventListener('offline', () => pararSeguimiento('sinRed'));
+  if (typeof document !== 'undefined') document.addEventListener('visibilitychange', () => { if (!cambioVisibilidad() && aLaVista()) deVez(); });
   escuchar(() => {
     if (!emparejado()) return;
     clearTimeout(temporizador);
