@@ -192,6 +192,8 @@ test('C-NUT-JUNTOS-11: la lista de la compra de la comida y la cena comunes, par
   await JM.sincronizar();
   await a.ir('hoy'); await a.ir('comida/compra'); await a.tic();
   assert.match($('.compra-juntos').textContent, /Los platos de la comida y la cena comunes van para los dos: la lista suma tus raciones y las de tu pareja\. Lo demás es solo tuyo/);
+  // Lo apuntado a mano no va en el documento de la pareja (C-NUT-COMPRA-4), y la lista lo dice en una línea.
+  assert.match($('.compra-otras').textContent, /Lo que apuntas aquí está solo en tu móvil; compártelo con el botón de abajo\./);
   assert.notEqual(cantidades(), soloMias, 'la lista cambia con las raciones de la pareja');
   // Unas raciones que no se entienden (un factor fuera de rango): otra vez solo las propias.
   const malas = C.escribirRaciones(suyas);

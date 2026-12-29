@@ -27,6 +27,7 @@
 //           juntos?: { h, f: [7 × 'ids de la comida|ids de la cena'], ia?, a? } } | null,   // menú para los dos
 //                                  // (C-NUT-JUNTOS-8): huella de los platos comunes con que se montó y cuáles eran
 //   compra?: { semana, tachados: [idAlimento] },  // lo tachado en la lista de la compra de esa semana (pantallas)
+//   compraExtra?: [{ id, t, hecho?: 'YYYY-Www' }],  // «Otras cosas» apuntadas a mano en la lista (apuntes.js, C-NUT-COMPRA-4)
 //   desdeComida?: ['diabetes']    // lo que marcó Comida en Perfil › Salud (para quitarlo si se desmarca aquí)
 // }
 // Los ids de recetas y complementos se validan solo por forma (^[\w-]+$): si alguno ya no existe en el recetario,
@@ -34,6 +35,7 @@
 
 import { ALERGENOS } from '../../datos/constantes.js';
 import { normalizarTupper, tupperVacio } from './tupper.js';
+import { normalizarApuntes } from './apuntes.js';
 
 export const VERSION_NUTRICION = 1;
 const COMIDAS = { 3: ['desayuno', 'comida', 'cena'], 4: ['desayuno', 'comida', 'merienda', 'cena'], 5: ['desayuno', 'mediamanana', 'comida', 'merienda', 'cena'] };
@@ -145,6 +147,9 @@ export function normalizarNutricion(x) {
   if (esObjeto(x.compra) && typeof x.compra.semana === 'string' && /^\d{4}-W\d{2}$/.test(x.compra.semana)) {
     out.compra = { semana: x.compra.semana, tachados: [...new Set(lista(x.compra.tachados, 300).filter(idValido))].sort() };
   }
+  // «Otras cosas» de la lista (C-NUT-COMPRA-4): solo si hay alguna.
+  const apuntes = normalizarApuntes(x.compraExtra);
+  if (apuntes.length) out.compraExtra = apuntes;
   if (Array.isArray(x.desdeComida) && x.desdeComida.includes('diabetes')) out.desdeComida = ['diabetes'];
   return out;
 }

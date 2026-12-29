@@ -116,11 +116,18 @@ async function recorrido(page, B, { libre = false, mirar = async () => {} } = {}
   await cajas.nth(2).check();
   await expect(page.locator('#compra-cuenta')).toContainText(/^2 de \d+ tachados$/);
   await expect(page.locator('[data-act="comida.desmarcar"]')).toBeVisible();
+  // «Otras cosas» (C-NUT-COMPRA-4): se apunta con Enter, el foco se queda en el campo y cuenta.
+  await page.fill('#compra-otra', 'Papel de cocina');
+  await page.press('#compra-otra', 'Enter');
+  await expect(page.locator('.compra-otra .compra-nombre')).toHaveText(['Papel de cocina']);
+  await expect(page.locator('#compra-otra')).toBeFocused();
+  await expect(page.locator('#compra-otra')).toHaveValue('');
   await page.evaluate(() => window.scrollTo(0, 0));
   await mirar('6-lista-compra');
   await page.reload();
   await expect(page.locator('.compra-sec').first()).toBeVisible();
   await expect(page.locator('[data-cambio="comida.tachar"]:checked')).toHaveCount(2);
+  await expect(page.locator('.compra-otra .compra-nombre')).toHaveText(['Papel de cocina']);
   // Ajustes
   await page.goto(B + '#comida/ajustes');
   await expect(page.locator('h1')).toHaveText('Ajustes de comida');

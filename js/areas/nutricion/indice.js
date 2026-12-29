@@ -12,7 +12,8 @@
 //   cada comida con sus platos (ración, kcal y proteína).
 // - Ficha de receta (hoja): ingredientes escalados a la ración del menú, pasos, tiempo, etiquetas, alérgenos,
 //   me gusta / no me gusta / no lo quiero y «Cambiar por otro» con las alternativas del motor (C-NUT-CAMBIO).
-// - #comida/compra: lista de la compra de la semana por secciones, con lo tachado guardado y para compartir o copiar.
+// - #comida/compra: lista de la compra de la semana por secciones, con lo tachado guardado y para compartir o copiar,
+//   y «Otras cosas» que se apuntan a mano (apuntes.js, C-NUT-COMPRA-4).
 // - #comida/ajustes: comidas, dieta, alergias, alimentos que no quieres (C-NUT-VAR-5), salud, gustos valorados, otro
 //   menú y desactivar.
 // - El menú se monta solo al entrar la primera vez de cada semana y se conserva; si ya no encaja con las alergias,
@@ -36,6 +37,7 @@ import { ALIMENTOS } from '../../datos/alimentos.js';
 import { chip, segmento, devolverFoco } from '../perfil/controles.js';
 import { ponerGrupo } from '../perfil/grupo.js';
 import { nutricionVacia } from './forma.js';
+import { apuntesDe, apuntar, tacharApunte, quitarApunte, desmarcarApuntes, LARGO_APUNTE } from './apuntes.js';
 import { mascaraTupper, enTupper, normalizarTupper, tocaTupper } from './tupper.js';
 import { datosNutricion, objetivosDiarios, cuidadosDe, NOMBRE_COMIDA, AVISO_GENERAL } from './energia.js';
 import { menuDesdeEstado, recetasDe, preferencias, resumenDia, alternativas, listaCompra, lunesDe, ajustarRaciones, plural, fueraDeCercania, cenaNoApta } from './motor.js';
@@ -658,16 +660,30 @@ function datosCompra(S, c) {
     : { texto: 'Los platos de la comida y la cena comunes son para los dos, pero aún no tengo las raciones de tu pareja: la lista lleva solo las tuyas.' };
   return { ...listaCompra(m, S, { dias, pareja }), desde, ...(juntos ? { juntos } : {}) };
 }
+// La cuenta es de lo que hay que comprar y de lo apuntado a mano; lo de casa va aparte, plegado al final
+// (C-NUT-COMPRA-3), y no cuenta, pero «Desmarcar todo» también lo desmarca (si solo has tachado algo de ahí).
+function cuentaCompra(l, hechos, otras) {
+  const comprar = l.secciones.filter(x => !x.casa);
+  const total = comprar.reduce((s, x) => s + x.items.length, 0) + otras.length;
+  const marcados = comprar.reduce((s, x) => s + x.items.filter(it => hechos.has(it.id)).length, 0) + otras.filter(x => x.on).length;
+  const algo = marcados > 0 || l.secciones.some(x => x.items.some(it => hechos.has(it.id)));
+  return { total, marcados, algo };
+}
+// Lo que se va escribiendo en «Apuntar algo más» (sobrevive a un repintado, p. ej. «Desmarcar todo»).
+let borradorOtra = '';
+function bloqueOtras(otras, juntos) {
+  const fila = x => `<li class="compra-otra${x.on ? ' tachado' : ''}"><label class="compra-item"><input type="checkbox" data-cambio="comida.tacharOtra" data-id="${h(x.id)}"${x.on ? ' checked' : ''}><span class="crece"><span class="compra-nombre">${h(x.t)}</span></span></label><button type="button" class="boton-icono boton-icono--sin-borde compra-quitar" data-act="comida.quitarOtra" data-id="${h(x.id)}" aria-label="Quitar «${h(x.t)}» de la lista">${ICONOS.x}</button></li>`;
+  return `<section class="tarjeta compra-sec compra-otras" aria-labelledby="c-otras"><h2 id="c-otras">Otras cosas</h2>
+      ${otras.length ? `<ul class="compra-lista">${otras.map(fila).join('')}</ul>` : '<p class="ayuda">Apunta lo que te haga falta y no salga del menú: papel de cocina, detergente, un ingrediente de más…</p>'}
+      <div class="compra-apuntar"><label class="solo-lector" for="compra-otra">Apuntar algo más</label><input id="compra-otra" type="text" maxlength="${LARGO_APUNTE}" autocomplete="off" autocapitalize="sentences" enterkeyhint="done" placeholder="Por ejemplo, papel de cocina" value="${h(borradorOtra)}"><button type="button" class="boton boton--secundario" data-act="comida.apuntar">Añadir</button></div>
+      ${juntos ? '<p class="ayuda">Lo que apuntas aquí está solo en tu móvil; compártelo con el botón de abajo.</p>' : ''}</section>`;
+}
 function vistaCompra(S, c) {
   const m = c.n.menu;
   if (!nutricionActiva(S) || !m || estadoMenu(S, c) !== 'ok') return vistaMenuOPuesta(S, c);
-  const l = datosCompra(S, c), hechos = tachados(c.n, m.semana);
-  // La cuenta es de lo que hay que comprar; lo de casa va aparte, plegado al final (C-NUT-COMPRA-3).
+  const l = datosCompra(S, c), hechos = tachados(c.n, m.semana), otras = apuntesDe(c.n, m.semana);
   const comprar = l.secciones.filter(x => !x.casa), casa = l.secciones.find(x => x.casa);
-  const total = comprar.reduce((s, x) => s + x.items.length, 0);
-  const marcados = comprar.reduce((s, x) => s + x.items.filter(it => hechos.has(it.id)).length, 0);
-  // «Desmarcar todo» también para lo de casa (si solo has tachado algo de ahí).
-  const algo = marcados || (casa && casa.items.some(it => hechos.has(it.id)));
+  const { total, marcados, algo } = cuentaCompra(l, hechos, otras);
   const share = typeof navigator !== 'undefined' && typeof navigator.share === 'function';
   const fila = it => { const t = textoCompra(it, c.cifras), on = hechos.has(it.id); return `<li class="${on ? 'tachado' : ''}"><label class="compra-item"><input type="checkbox" data-cambio="comida.tachar" data-id="${h(it.id)}"${on ? ' checked' : ''}><span class="crece"><span class="compra-nombre">${h(it.nombre)}</span>${t ? `<span class="compra-cant">${h(t)}</span>` : ''}${it.revisar ? '<span class="compra-revisar">Revisa la etiqueta: según la marca puede llevar alérgenos</span>' : ''}</span></label></li>`; };
   return `<p class="comida-volver"><a class="boton boton--texto" href="#comida">${ICONOS.atras}<span>Menú</span></a></p>
@@ -678,6 +694,7 @@ function vistaCompra(S, c) {
     <div class="compra-cab"><p class="meta" id="compra-cuenta" role="status">${marcados} de ${total} tachados</p><button type="button" class="boton boton--texto" data-act="comida.desmarcar"${algo ? '' : ' hidden'}>Desmarcar todo</button></div>
     ${comprar.map(sec => `<section class="tarjeta compra-sec" aria-labelledby="c-${h(sec.id)}"><h2 id="c-${h(sec.id)}">${h(sec.nombre)}</h2>
       <ul class="compra-lista">${sec.items.map(fila).join('')}</ul></section>`).join('')}
+    ${bloqueOtras(otras, !!l.juntos)}
     ${casa ? `<section class="tarjeta compra-sec compra-casa" aria-labelledby="c-${h(casa.id)}"><h2 id="c-${h(casa.id)}">${h(casa.nombre)}</h2>
       <p class="ayuda">Aceite, sal, especias y lo de despensa que la semana apenas gasta. Míralo por si se te ha acabado algo.</p>
       <details class="compra-casa-mas"><summary>Ver ${casa.items.length === 1 ? 'la cosa' : `las ${casa.items.length} cosas`}</summary>
@@ -686,13 +703,50 @@ function vistaCompra(S, c) {
     <p class="ayuda">${marcados ? 'Se comparte lo que te falta por tachar.' : 'Se comparte como texto, sin pasar por ningún servidor.'}</p>`;
 }
 // Texto de lo que falta por tachar ('' si ya está todo tachado), con el rango de días de la lista.
+// Lo apuntado a mano y sin tachar va como «Otras cosas», antes de lo de casa.
 function textoLista(S) {
   const c = contexto(S), m = c.n.menu, l = datosCompra(S, c), hechos = tachados(c.n, m.semana);
-  const quedan = l.secciones.map(s => ({ ...s, items: s.items.filter(it => !hechos.has(it.id)) })).filter(s => s.items.length);
+  const linea = it => { const t = textoCompra(it, c.cifras); return `- ${it.nombre}${t ? ': ' + t : ''}${it.revisar ? ' (revisa la etiqueta)' : ''}`; };
+  const quedan = l.secciones.map(s => ({ ...s, items: s.items.filter(it => !hechos.has(it.id)) })).filter(s => s.items.length)
+    .map(s => ({ cab: `${s.nombre}${s.casa ? ' (míralo por si se te ha acabado)' : ''}`, lineas: s.items.map(linea), casa: !!s.casa }));
+  const otras = apuntesDe(c.n, m.semana).filter(x => !x.on);
+  if (otras.length) {
+    const i = quedan.findIndex(s => s.casa);
+    quedan.splice(i < 0 ? quedan.length : i, 0, { cab: 'Otras cosas', lineas: otras.map(x => `- ${x.t}`) });
+  }
   if (!quedan.length) return '';
   const cab = l.desde ? `de hoy al domingo, ${rangoSemana(m.semana, l.desde)}` : `semana ${rangoSemana(m.semana)}`;
-  const linea = it => { const t = textoCompra(it, c.cifras); return `- ${it.nombre}${t ? ': ' + t : ''}${it.revisar ? ' (revisa la etiqueta)' : ''}`; };
-  return [`Lista de la compra (${cab})`, ...(l.juntos ? [l.juntos.texto] : []), ...quedan.map(s => `\n${s.nombre}${s.casa ? ' (míralo por si se te ha acabado)' : ''}\n${s.items.map(linea).join('\n')}`)].join('\n');
+  return [`Lista de la compra (${cab})`, ...(l.juntos ? [l.juntos.texto] : []), ...quedan.map(s => `\n${s.cab}\n${s.lineas.join('\n')}`)].join('\n');
+}
+// «Añadir» (o Enter en el campo): apunta lo escrito y deja el foco en el campo para seguir apuntando.
+function apuntarOtra() {
+  const campo = $('#compra-otra');
+  if (!campo) return;
+  const S = estado(), m = nut(S) && nut(S).menu;
+  if (!m) return;
+  const valor = campo.value;
+  if (!valor.trim()) { enfocarCampoOtra(); return; }
+  let r = { r: 'vacio' };
+  cambiar(X => { r = apuntar(X.nutricion, valor, m.semana); }, 'nutricion-silencio');
+  if (r.r !== 'lleno') borradorOtra = '';
+  if (r.r === 'ok' || r.r === 'otraVez') pintar();
+  enfocarCampoOtra();
+  if (r.r === 'repetido') { const c = $('#compra-otra'); if (c) c.value = ''; aviso(`«${r.t}» ya está en la lista.`, 'info'); }
+  else if (r.r === 'otraVez') aviso(`«${r.t}» vuelve a estar en la lista, sin tachar.`, 'info');
+  else if (r.r === 'lleno') aviso('Ya hay 60 cosas apuntadas: quita alguna antes de añadir otra.', 'error');
+}
+function enfocarCampoOtra() {
+  const c = $('#compra-otra');
+  if (c) { try { c.focus({ preventScroll: true }); } catch { /* nada */ } }
+}
+
+// Tachar sin repintar (no salta la pantalla ni se pierde el sitio): la fila, la cuenta y «Desmarcar todo».
+function tachadoSinRepintar(el, on) {
+  const li = el.closest('li'); if (li) li.classList.toggle('tachado', on);
+  const S = estado(), c = contexto(S), semana = c.n.menu.semana;
+  const { total, marcados, algo } = cuentaCompra(datosCompra(S, c), tachados(c.n, semana), apuntesDe(c.n, semana));
+  const cuenta = $('#compra-cuenta'); if (cuenta) cuenta.textContent = `${marcados} de ${total} tachados`;
+  const quitar = $('#vista [data-act="comida.desmarcar"]'); if (quitar) quitar.hidden = !algo;
 }
 
 // ── Ajustes ──
@@ -767,6 +821,11 @@ function vista(params = []) {
 let pendiente = null;
 function montar(raiz) {
   devolverFoco(raiz);
+  const otra = raiz && raiz.querySelector('#compra-otra');
+  if (otra) {
+    otra.addEventListener('input', () => { borradorOtra = otra.value; });
+    otra.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); apuntarOtra(); } });
+  }
   const buscar = raiz && raiz.querySelector('#n-evitar');
   if (buscar) {
     buscar.addEventListener('input', () => { const res = raiz.querySelector('#n-evitar-res'); if (res) res.innerHTML = resultadosEvitar(buscar.value, nut(estado()).evitar); });
@@ -1034,15 +1093,26 @@ acciones({
       if (on) t.add(id); else t.delete(id);
       n.compra = { semana, tachados: [...t].sort() };
     }, 'nutricion-silencio');
-    const li = el.closest('li'); if (li) li.classList.toggle('tachado', on);
-    const S = estado(), c = contexto(S), l = datosCompra(S, c), hechos = tachados(c.n, c.n.menu.semana);
-    const comprar = l.secciones.filter(x => !x.casa);
-    const total = comprar.reduce((s, x) => s + x.items.length, 0), marcados = comprar.reduce((s, x) => s + x.items.filter(it => hechos.has(it.id)).length, 0);
-    const algo = l.secciones.some(x => x.items.some(it => hechos.has(it.id)));
-    const cuenta = $('#compra-cuenta'); if (cuenta) cuenta.textContent = `${marcados} de ${total} tachados`;
-    const quitar = $('#vista [data-act="comida.desmarcar"]'); if (quitar) quitar.hidden = !algo;
+    tachadoSinRepintar(el, on);
   },
-  'comida.desmarcar': () => cambiar(X => { if (X.nutricion) delete X.nutricion.compra; }, 'nutricion'),
+  // Lo apuntado a mano (C-NUT-COMPRA-4): se tacha igual, y se quita con su botón.
+  'comida.tacharOtra': el => {
+    const id = el.dataset.id, on = el.checked;
+    cambiar(X => { tacharApunte(X.nutricion, id, on, X.nutricion.menu.semana); }, 'nutricion-silencio');
+    tachadoSinRepintar(el, on);
+  },
+  'comida.apuntar': () => apuntarOtra(),
+  'comida.quitarOtra': el => {
+    let t = null;
+    cambiar(X => { if (X.nutricion && X.nutricion.menu) t = quitarApunte(X.nutricion, el.dataset.id, X.nutricion.menu.semana); }, 'nutricion');
+    enfocarCampoOtra();
+    if (t) aviso(`Quitado: ${t}`, 'info');
+  },
+  'comida.desmarcar': () => cambiar(X => {
+    if (!X.nutricion) return;
+    delete X.nutricion.compra;
+    if (X.nutricion.menu) desmarcarApuntes(X.nutricion, X.nutricion.menu.semana);
+  }, 'nutricion'),
   'comida.compartir': async () => {
     const texto = textoLista(estado());
     if (!texto) { aviso('Ya lo tienes todo: no queda nada por tachar.', 'info'); return; }

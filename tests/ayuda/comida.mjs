@@ -251,7 +251,11 @@ export async function recorridoComida(modo) {
   test(`${modo}: lista de la compra por secciones; lo tachado se guarda y se comparte o copia como texto`, async () => {
     await a.ir('comida/compra');
     const l = M.listaCompra(nut().menu, S());
-    assert.deepEqual($$('.compra-sec h2').map(x => x.textContent), l.secciones.map(s => s.nombre));
+    assert.deepEqual($$('.compra-sec:not(.compra-otras) h2').map(x => x.textContent), l.secciones.map(s => s.nombre));
+    // «Otras cosas» (C-NUT-COMPRA-4), tras lo del menú y antes de lo de casa; vacía, con su campo.
+    assert.equal($('.compra-otras h2').textContent, 'Otras cosas');
+    assert.ok($('.compra-otras').nextElementSibling.classList.contains('compra-casa'));
+    assert.equal($$('.compra-otras [data-cambio="comida.tacharOtra"]').length, 0);
     assert.equal($$('[data-cambio="comida.tachar"]').length, l.secciones.reduce((s, x) => s + x.items.length, 0));
     // Lo de casa (aceite, sal…), al final, plegado y fuera de la cuenta (C-NUT-COMPRA-3).
     assert.equal(l.secciones.at(-1).casa, true);
@@ -340,6 +344,92 @@ export async function recorridoComida(modo) {
     a.clic('[data-act="comida.desmarcar"]');
     await a.tic();
     a.clic('[data-act="comida.compraDias"][data-v="semana"]');
+    await a.tic();
+  });
+
+  test(`${modo}: «Otras cosas»: apuntar (botón y Enter), sin repetidas, tachar, quitar, cuenta, compartir y semana nueva`, async () => {
+    await a.ir('comida/compra');
+    const l = M.listaCompra(nut().menu, S());
+    const total = l.secciones.filter(x => !x.casa).reduce((s, x) => s + x.items.length, 0);
+    const XSS = '<img src=x onerror=alert(1)><script>alert(2)</script>';
+    const campo = () => $('#compra-otra');
+    const escribir = v => { campo().focus(); campo().value = v; campo().dispatchEvent(new w.Event('input', { bubbles: true })); };
+    const enter = () => campo().dispatchEvent(new w.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+    const filas = () => $$('.compra-otra .compra-nombre').map(x => x.textContent);
+    assert.equal(campo().getAttribute('maxlength'), '80');
+    assert.equal($('.compra-otras label[for="compra-otra"]').textContent, 'Apuntar algo más');
+    // Con el botón
+    escribir('  Papel de   cocina ');
+    a.clic('[data-act="comida.apuntar"]'); await a.tic();
+    assert.deepEqual(filas(), ['Papel de cocina']);
+    assert.equal(campo().value, '', 'el campo se vacía');
+    assert.equal(doc.activeElement, campo(), 'el foco vuelve al campo (no se cierra el teclado)');
+    assert.match($('#compra-cuenta').textContent, new RegExp(`0 de ${total + 1} tachados`));
+    // Con Enter, y lo escrito como texto (nada de HTML)
+    escribir(XSS);
+    enter(); await a.tic();
+    assert.equal(filas()[1], XSS);
+    assert.equal($('.compra-otras img'), null); assert.equal($('.compra-otras script'), null);
+    assert.equal(doc.activeElement, campo());
+    // Repetida (sin mirar mayúsculas ni espacios): no se añade y lo dice
+    escribir('PAPEL DE COCINA'); enter(); await a.tic();
+    assert.equal(filas().length, 2);
+    assert.match($('#aviso').textContent, /«Papel de cocina» ya está en la lista/);
+    // Vacía: nada
+    escribir('   '); enter(); await a.tic();
+    assert.equal(filas().length, 2);
+    assert.equal(nut().compraExtra.length, 2);
+    // Tachar: cuenta y «Desmarcar todo», sin repintar
+    const papel = nut().compraExtra[0];
+    const caja = $(`[data-cambio="comida.tacharOtra"][data-id="${papel.id}"]`);
+    caja.checked = true; caja.dispatchEvent(new w.Event('change', { bubbles: true })); await a.tic();
+    assert.equal(nut().compraExtra[0].hecho, '2026-W50');
+    assert.ok(caja.closest('li').classList.contains('tachado'));
+    assert.match($('#compra-cuenta').textContent, new RegExp(`1 de ${total + 2} tachados`));
+    assert.equal($('[data-act="comida.desmarcar"]').hidden, false);
+    // Compartir: lo apuntado sin tachar, en «Otras cosas», antes de lo de casa
+    let compartido = null;
+    w.navigator.share = async d => { compartido = d; };
+    a.clic('[data-act="comida.compartir"]');
+    await esperar(() => compartido);
+    assert.ok(compartido.text.includes(`\nOtras cosas\n- ${XSS}`));
+    assert.ok(!compartido.text.includes('Papel de cocina'), 'lo tachado no se comparte');
+    assert.ok(compartido.text.indexOf('Otras cosas') < compartido.text.indexOf('Seguro que lo tienes en casa'));
+    // Con todo lo del menú tachado, lo apuntado aún se comparte
+    a.estado.cambiar(X => { X.nutricion.compra = { semana: '2026-W50', tachados: $$('[data-cambio="comida.tachar"]').map(c => c.dataset.id).sort() }; }, 'nutricion');
+    await a.tic();
+    compartido = null;
+    a.clic('[data-act="comida.compartir"]');
+    await esperar(() => compartido);
+    assert.ok(compartido.text.includes(`Otras cosas\n- ${XSS}`));
+    delete w.navigator.share;
+    // Desmarcar todo: lo apuntado se queda, sin tachar
+    a.clic('[data-act="comida.desmarcar"]'); await a.tic();
+    assert.equal(nut().compraExtra.length, 2);
+    assert.ok(nut().compraExtra.every(x => !x.hecho));
+    assert.equal($(`[data-cambio="comida.tacharOtra"][data-id="${papel.id}"]`).checked, false);
+    // Persistente: se guarda y vuelve al cargar
+    est.guardarYa();
+    assert.deepEqual(a.guardado().nutricion.compraExtra.map(x => x.t), ['Papel de cocina', XSS]);
+    est.cargar();
+    await a.ir('hoy'); await a.ir('comida/compra');
+    assert.deepEqual(filas(), ['Papel de cocina', XSS]);
+    // Quitar (botón con nombre accesible)
+    const otra = nut().compraExtra[1];
+    const quitar = $(`[data-act="comida.quitarOtra"][data-id="${otra.id}"]`);
+    assert.equal(quitar.getAttribute('aria-label'), `Quitar «${XSS}» de la lista`);
+    a.clic(`[data-act="comida.quitarOtra"][data-id="${otra.id}"]`); await a.tic();
+    assert.deepEqual(filas(), ['Papel de cocina']);
+    assert.equal(doc.activeElement, campo());
+    // Semana nueva del menú: lo tachado otra semana se va; lo que no se tachó sigue
+    a.estado.cambiar(X => { X.nutricion.compraExtra = [{ id: 'v1', t: 'Detergente', hecho: '2026-W49' }, ...X.nutricion.compraExtra]; }, 'nutricion');
+    await a.tic();
+    assert.deepEqual(filas(), ['Papel de cocina']);
+    assert.match($('#compra-cuenta').textContent, new RegExp(`0 de ${total + 1} tachados`));
+    // Sin menú compartido, no hace falta decir que es solo de este móvil
+    assert.doesNotMatch($('.compra-otras').textContent, /solo en tu móvil/);
+    sinIA('otras cosas');
+    a.estado.cambiar(X => { delete X.nutricion.compraExtra; }, 'nutricion');
     await a.tic();
   });
 
