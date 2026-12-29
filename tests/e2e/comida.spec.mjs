@@ -116,11 +116,38 @@ async function recorrido(page, B, { libre = false, mirar = async () => {} } = {}
   await cajas.nth(2).check();
   await expect(page.locator('#compra-cuenta')).toContainText(/^2 de \d+ tachados$/);
   await expect(page.locator('[data-act="comida.desmarcar"]')).toBeVisible();
+  // «Otras cosas» (C-NUT-COMPRA-4): se apunta con Enter, el foco se queda en el campo y cuenta.
+  await page.fill('#compra-otra', 'Papel de cocina');
+  await page.press('#compra-otra', 'Enter');
+  await expect(page.locator('.compra-otra .compra-nombre')).toHaveText(['Papel de cocina']);
+  await expect(page.locator('#compra-otra')).toBeFocused();
+  await expect(page.locator('#compra-otra')).toHaveValue('');
+  // El mismo <input> (sin repintar: en iOS cambiarlo con el teclado abierto lo cierra y lo abre).
+  expect(await page.evaluate(() => { const c = document.getElementById('compra-otra'); return c.dataset.marca = 'm', document.activeElement === c; })).toBe(true);
+  for (const t of ['Detergente', 'Pilas']) { await page.fill('#compra-otra', t); await page.press('#compra-otra', 'Enter'); }
+  expect(await page.evaluate(() => document.getElementById('compra-otra').dataset.marca)).toBe('m');
+  await page.waitForTimeout(450);
+  // Doble toque en ×: quita una sola cosa, y el foco va a la × de la fila siguiente (no al campo: no abre el teclado).
+  await page.evaluate(() => { const a = document.getElementById('aviso'); if (a) a.style.pointerEvents = 'none'; });
+  await page.locator('.compra-quitar').nth(0).scrollIntoViewIfNeeded();
+  await page.locator('.compra-quitar').nth(0).dblclick();
+  await expect(page.locator('.compra-otra .compra-nombre')).toHaveText(['Detergente', 'Pilas']);
+  expect(await page.evaluate(() => document.activeElement.getAttribute('aria-label'))).toBe('Quitar «Detergente» de la lista');
+  await page.waitForTimeout(450);
+  for (let i = 0; i < 2; i++) { await page.locator('.compra-quitar').nth(0).click(); await page.waitForTimeout(450); }
+  await expect(page.locator('.compra-otra')).toHaveCount(0);
+  await expect(page.locator('#c-otras')).toBeFocused();
+  // Doble toque en «Añadir»: el segundo toque cae en la fila nueva y no la tacha ni la quita.
+  await page.fill('#compra-otra', 'Papel de cocina');
+  await page.locator('[data-act="comida.apuntar"]').dblclick();
+  await expect(page.locator('.compra-otra .compra-nombre')).toHaveText(['Papel de cocina']);
+  await expect(page.locator('[data-cambio="comida.tacharOtra"]:checked')).toHaveCount(0);
   await page.evaluate(() => window.scrollTo(0, 0));
   await mirar('6-lista-compra');
   await page.reload();
   await expect(page.locator('.compra-sec').first()).toBeVisible();
   await expect(page.locator('[data-cambio="comida.tachar"]:checked')).toHaveCount(2);
+  await expect(page.locator('.compra-otra .compra-nombre')).toHaveText(['Papel de cocina']);
   // Ajustes
   await page.goto(B + '#comida/ajustes');
   await expect(page.locator('h1')).toHaveText('Ajustes de comida');
