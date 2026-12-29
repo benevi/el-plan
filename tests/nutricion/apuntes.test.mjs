@@ -60,7 +60,11 @@ test('normalizador: lo apuntado pasa limpio; lo raro, repetido o de más se quit
     { id: 'a5', t: '<script>alert(1)</script>', hecho: 'ayer' },
     'suelto', null,
   ] });
-  assert.deepEqual(n.compraExtra, [{ id: 'a1', t: 'Papel de cocina', hecho: '2026-W50' }, { id: 'a5', t: '<script>alert(1)</script>' }]);
+  // Sin menú, lo tachado ya se compró: fuera (y ya no choca con los que venían detrás). Un «hecho» que no es una
+  // semana cuenta como sin tachar.
+  assert.deepEqual(n.compraExtra, [{ id: 'a2', t: 'papel de cocina' }, { id: 'a1', t: 'Otra' }, { id: 'a5', t: '<script>alert(1)</script>' }]);
+  const conMenu = F.normalizarNutricion({ ...base(), compraExtra: [{ id: 'a1', t: 'Papel de cocina' }, { id: 'a2', t: 'papel  de cocina' }, { id: 'a1', t: 'Otra' }] }).compraExtra;
+  assert.deepEqual(conMenu, [{ id: 'a1', t: 'Papel de cocina' }], 'repetidas e ids repetidos fuera');
   assert.equal('compraExtra' in F.normalizarNutricion({ ...base(), compraExtra: 'papel' }), false);
   assert.equal('compraExtra' in F.normalizarNutricion({ ...base(), compraExtra: [] }), false);
   assert.equal('compraExtra' in F.normalizarNutricion(base()), false);
@@ -68,4 +72,19 @@ test('normalizador: lo apuntado pasa limpio; lo raro, repetido o de más se quit
   const m = F.normalizarNutricion({ ...base(), compraExtra: muchos }).compraExtra;
   assert.equal(m.length, A.MAX_APUNTES);
   assert.ok(m.every(x => x.t.length <= A.LARGO_APUNTE));
+});
+
+test('normalizador: lo tachado otra semana que la del menú guardado se borra; lo de esa semana y lo pendiente se quedan', () => {
+  const nu = F.nutricionVacia();
+  const M0 = F.normalizarNutricion({ ...nu, menu: null });
+  assert.equal(M0.menu, null);
+  const A2 = A.normalizarApuntes([
+    { id: 'a1', t: 'Detergente', hecho: '2026-W49' },
+    { id: 'a2', t: 'detergente' },               // ya no choca con el tachado viejo
+    { id: 'a3', t: 'Pilas', hecho: '2026-W50' },
+    { id: 'a4', t: 'Leche' },
+  ], '2026-W50');
+  assert.deepEqual(A2, [{ id: 'a2', t: 'detergente' }, { id: 'a3', t: 'Pilas', hecho: '2026-W50' }, { id: 'a4', t: 'Leche' }]);
+  assert.deepEqual(A.normalizarApuntes([{ id: 'a1', t: 'x', hecho: '2026-W49' }], null), []);
+  assert.deepEqual(A.limpiarApunte('\u200B\uFEFF \u2060'), '', 'solo invisibles: vacío');
 });

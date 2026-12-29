@@ -37,7 +37,7 @@ import { ALIMENTOS } from '../../datos/alimentos.js';
 import { chip, segmento, devolverFoco } from '../perfil/controles.js';
 import { ponerGrupo } from '../perfil/grupo.js';
 import { nutricionVacia } from './forma.js';
-import { apuntesDe, apuntar, tacharApunte, quitarApunte, desmarcarApuntes, LARGO_APUNTE } from './apuntes.js';
+import { apuntesDe, apuntar, tacharApunte, quitarApunte, desmarcarApuntes, limpiarApunte, LARGO_APUNTE, MAX_APUNTES } from './apuntes.js';
 import { mascaraTupper, enTupper, normalizarTupper, tocaTupper } from './tupper.js';
 import { datosNutricion, objetivosDiarios, cuidadosDe, NOMBRE_COMIDA, AVISO_GENERAL } from './energia.js';
 import { menuDesdeEstado, recetasDe, preferencias, resumenDia, alternativas, listaCompra, lunesDe, ajustarRaciones, plural, fueraDeCercania, cenaNoApta } from './motor.js';
@@ -671,11 +671,12 @@ function cuentaCompra(l, hechos, otras) {
 }
 // Lo que se va escribiendo en «Apuntar algo más» (sobrevive a un repintado, p. ej. «Desmarcar todo»).
 let borradorOtra = '';
+const AYUDA_OTRAS = '<p class="ayuda compra-otras-vacia">Apunta lo que te haga falta y no salga del menú: papel de cocina, detergente, un ingrediente de más…</p>';
+const filaOtra = x => `<li class="compra-otra${x.on ? ' tachado' : ''}"><label class="compra-item"><input type="checkbox" data-cambio="comida.tacharOtra" data-id="${h(x.id)}"${x.on ? ' checked' : ''}><span class="crece"><span class="compra-nombre">${h(x.t)}</span></span></label><button type="button" class="boton-icono boton-icono--sin-borde compra-quitar" data-act="comida.quitarOtra" data-id="${h(x.id)}" aria-label="Quitar «${h(x.t)}» de la lista">${ICONOS.x}</button></li>`;
 function bloqueOtras(otras, juntos) {
-  const fila = x => `<li class="compra-otra${x.on ? ' tachado' : ''}"><label class="compra-item"><input type="checkbox" data-cambio="comida.tacharOtra" data-id="${h(x.id)}"${x.on ? ' checked' : ''}><span class="crece"><span class="compra-nombre">${h(x.t)}</span></span></label><button type="button" class="boton-icono boton-icono--sin-borde compra-quitar" data-act="comida.quitarOtra" data-id="${h(x.id)}" aria-label="Quitar «${h(x.t)}» de la lista">${ICONOS.x}</button></li>`;
-  return `<section class="tarjeta compra-sec compra-otras" aria-labelledby="c-otras"><h2 id="c-otras">Otras cosas</h2>
-      ${otras.length ? `<ul class="compra-lista">${otras.map(fila).join('')}</ul>` : '<p class="ayuda">Apunta lo que te haga falta y no salga del menú: papel de cocina, detergente, un ingrediente de más…</p>'}
-      <div class="compra-apuntar"><label class="solo-lector" for="compra-otra">Apuntar algo más</label><input id="compra-otra" type="text" maxlength="${LARGO_APUNTE}" autocomplete="off" autocapitalize="sentences" enterkeyhint="done" placeholder="Por ejemplo, papel de cocina" value="${h(borradorOtra)}"><button type="button" class="boton boton--secundario" data-act="comida.apuntar">Añadir</button></div>
+  return `<section class="tarjeta compra-sec compra-otras" aria-labelledby="c-otras"><h2 id="c-otras" tabindex="-1">Otras cosas</h2>
+      ${otras.length ? `<ul class="compra-lista compra-otras-lista">${otras.map(filaOtra).join('')}</ul>` : AYUDA_OTRAS}
+      <div class="compra-apuntar"><label class="solo-lector" for="compra-otra">Apuntar algo más</label><input id="compra-otra" type="text" maxlength="${LARGO_APUNTE}" autocomplete="off" autocapitalize="sentences" enterkeyhint="enter" placeholder="Por ejemplo, papel de cocina" value="${h(borradorOtra)}"><button type="button" class="boton boton--secundario" data-act="comida.apuntar">Añadir</button></div>
       ${juntos ? '<p class="ayuda">Lo que apuntas aquí está solo en tu móvil; compártelo con el botón de abajo.</p>' : ''}</section>`;
 }
 function vistaCompra(S, c) {
@@ -718,35 +719,87 @@ function textoLista(S) {
   const cab = l.desde ? `de hoy al domingo, ${rangoSemana(m.semana, l.desde)}` : `semana ${rangoSemana(m.semana)}`;
   return [`Lista de la compra (${cab})`, ...(l.juntos ? [l.juntos.texto] : []), ...quedan.map(s => `\n${s.cab}\n${s.lineas.join('\n')}`)].join('\n');
 }
-// «Añadir» (o Enter en el campo): apunta lo escrito y deja el foco en el campo para seguir apuntando.
+// «Añadir» (o Enter en el campo): apunta lo escrito sin repintar la pantalla, así el mismo campo conserva el foco y
+// el teclado no se cierra (iOS lo cierra y lo abre si el campo con foco se sustituye): se añade la fila, se vacía el
+// campo y se pone al día la cuenta. Tras añadir, la fila nueva queda donde estaba el botón: un segundo toque
+// inmediato no la tacha ni la quita (bloqueoOtras).
+const BLOQUEO_MS = 400;
+let bloqueoOtras = 0;
+const ahoraMs = () => (typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now());
+const bloqueadas = () => ahoraMs() < bloqueoOtras;
+const bloquearOtras = () => { bloqueoOtras = ahoraMs() + BLOQUEO_MS; };
 function apuntarOtra() {
   const campo = $('#compra-otra');
   if (!campo) return;
   const S = estado(), m = nut(S) && nut(S).menu;
   if (!m) return;
   const valor = campo.value;
-  if (!valor.trim()) { enfocarCampoOtra(); return; }
+  // Vacío o solo con caracteres invisibles: se vacía el campo y no se apunta nada.
+  if (!limpiarApunte(valor)) { campo.value = ''; borradorOtra = ''; enfocarCampoOtra(); return; }
   let r = { r: 'vacio' };
   cambiar(X => { r = apuntar(X.nutricion, valor, m.semana); }, 'nutricion-silencio');
-  if (r.r !== 'lleno') borradorOtra = '';
-  if (r.r === 'ok' || r.r === 'otraVez') pintar();
+  if (r.r !== 'lleno') { borradorOtra = ''; campo.value = ''; }
+  const sec = $('#vista .compra-otras');
+  if (r.r === 'ok' && sec) {
+    const x = apuntesDe(nut(estado()), m.semana).find(y => y.t === r.t);
+    let ul = sec.querySelector('.compra-otras-lista');
+    if (!ul) {
+      const vacia = sec.querySelector('.compra-otras-vacia'); if (vacia) vacia.remove();
+      sec.querySelector('h2').insertAdjacentHTML('afterend', '<ul class="compra-lista compra-otras-lista"></ul>');
+      ul = sec.querySelector('.compra-otras-lista');
+    }
+    if (x) ul.insertAdjacentHTML('beforeend', filaOtra(x));
+    bloquearOtras();
+  } else if (r.r === 'otraVez' && sec) {
+    const x = apuntesDe(nut(estado()), m.semana).find(y => y.t === r.t);
+    const caja = x && sec.querySelector(`[data-cambio="comida.tacharOtra"][data-id="${x.id}"]`);
+    if (caja) { caja.checked = false; caja.closest('li').classList.remove('tachado'); } else pintar();
+  } else if (r.r === 'ok' || r.r === 'otraVez') pintar();
+  ponerCuenta();
   enfocarCampoOtra();
-  if (r.r === 'repetido') { const c = $('#compra-otra'); if (c) c.value = ''; aviso(`«${r.t}» ya está en la lista.`, 'info'); }
+  if (r.r === 'repetido') aviso(`«${r.t}» ya está en la lista.`, 'info');
   else if (r.r === 'otraVez') aviso(`«${r.t}» vuelve a estar en la lista, sin tachar.`, 'info');
-  else if (r.r === 'lleno') aviso('Ya hay 60 cosas apuntadas: quita alguna antes de añadir otra.', 'error');
+  else if (r.r === 'lleno') aviso(`Ya hay ${MAX_APUNTES} cosas apuntadas: quita alguna antes de añadir otra.`, 'error');
 }
 function enfocarCampoOtra() {
   const c = $('#compra-otra');
   if (c) { try { c.focus({ preventScroll: true }); } catch { /* nada */ } }
 }
+// Quitar sin repintar (no salta la pantalla ni abre el teclado). El foco va a la × de la fila siguiente, o de la
+// anterior, o al título de la sección si ya no queda ninguna; nunca al campo. Un segundo toque inmediato (la fila de
+// abajo sube bajo el dedo) no quita otra.
+function quitarOtra(el) {
+  if (bloqueadas()) return;
+  let t = null;
+  cambiar(X => { if (X.nutricion && X.nutricion.menu) t = quitarApunte(X.nutricion, el.dataset.id, X.nutricion.menu.semana); }, 'nutricion-silencio');
+  const li = el.closest('li'), ul = li && li.parentElement;
+  if (!t || !li || !ul) { pintar(); return; }
+  const vecina = li.nextElementSibling || li.previousElementSibling;
+  li.remove();
+  bloquearOtras();
+  let destino = vecina && vecina.querySelector('.compra-quitar');
+  if (!vecina) {
+    const sec = ul.closest('.compra-otras');
+    ul.remove();
+    if (sec) { sec.querySelector('h2').insertAdjacentHTML('afterend', AYUDA_OTRAS); destino = sec.querySelector('h2'); }
+  }
+  ponerCuenta();
+  if (destino) { try { destino.focus({ preventScroll: true }); } catch { /* nada */ } }
+  aviso(`Quitado: ${t}`, 'info');
+}
 
+// La cuenta y «Desmarcar todo» al día sin repintar.
+function ponerCuenta() {
+  const S = estado(), c = contexto(S), m = c.n.menu;
+  if (!m) return;
+  const { total, marcados, algo } = cuentaCompra(datosCompra(S, c), tachados(c.n, m.semana), apuntesDe(c.n, m.semana));
+  const cuenta = $('#compra-cuenta'); if (cuenta) cuenta.textContent = `${marcados} de ${total} tachados`;
+  const quitar = $('#vista [data-act="comida.desmarcar"]'); if (quitar) quitar.hidden = !algo;
+}
 // Tachar sin repintar (no salta la pantalla ni se pierde el sitio): la fila, la cuenta y «Desmarcar todo».
 function tachadoSinRepintar(el, on) {
   const li = el.closest('li'); if (li) li.classList.toggle('tachado', on);
-  const S = estado(), c = contexto(S), semana = c.n.menu.semana;
-  const { total, marcados, algo } = cuentaCompra(datosCompra(S, c), tachados(c.n, semana), apuntesDe(c.n, semana));
-  const cuenta = $('#compra-cuenta'); if (cuenta) cuenta.textContent = `${marcados} de ${total} tachados`;
-  const quitar = $('#vista [data-act="comida.desmarcar"]'); if (quitar) quitar.hidden = !algo;
+  ponerCuenta();
 }
 
 // ── Ajustes ──
@@ -1098,16 +1151,15 @@ acciones({
   // Lo apuntado a mano (C-NUT-COMPRA-4): se tacha igual, y se quita con su botón.
   'comida.tacharOtra': el => {
     const id = el.dataset.id, on = el.checked;
-    cambiar(X => { tacharApunte(X.nutricion, id, on, X.nutricion.menu.semana); }, 'nutricion-silencio');
+    // Justo después de añadir o quitar, un toque que cae en esta fila era para el botón: no tacha.
+    if (bloqueadas()) { el.checked = !on; return; }
+    let hecho = false;
+    cambiar(X => { hecho = !!(X.nutricion && X.nutricion.menu) && tacharApunte(X.nutricion, id, on, X.nutricion.menu.semana); }, 'nutricion-silencio');
+    if (!hecho) { pintar(); return; } // la pantalla era de antes (otra semana, ya quitado): se pinta la de ahora
     tachadoSinRepintar(el, on);
   },
   'comida.apuntar': () => apuntarOtra(),
-  'comida.quitarOtra': el => {
-    let t = null;
-    cambiar(X => { if (X.nutricion && X.nutricion.menu) t = quitarApunte(X.nutricion, el.dataset.id, X.nutricion.menu.semana); }, 'nutricion');
-    enfocarCampoOtra();
-    if (t) aviso(`Quitado: ${t}`, 'info');
-  },
+  'comida.quitarOtra': el => quitarOtra(el),
   'comida.desmarcar': () => cambiar(X => {
     if (!X.nutricion) return;
     delete X.nutricion.compra;

@@ -6,7 +6,7 @@
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { estadoBase, fijarFecha, modulo } from './comun.mjs';
-import { montar, esperar } from './dom.mjs';
+import { montar, esperar, espera } from './dom.mjs';
 
 export async function recorridoComida(modo) {
   const libre = modo === 'libre';
@@ -356,33 +356,48 @@ export async function recorridoComida(modo) {
     const escribir = v => { campo().focus(); campo().value = v; campo().dispatchEvent(new w.Event('input', { bubbles: true })); };
     const enter = () => campo().dispatchEvent(new w.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
     const filas = () => $$('.compra-otra .compra-nombre').map(x => x.textContent);
+    const pasaBloqueo = () => espera(450); // el toque de después de añadir o quitar se ignora unos 400 ms
+    const tachar = (id, on = true) => { const c = $(`[data-cambio="comida.tacharOtra"][data-id="${id}"]`); c.checked = on; c.dispatchEvent(new w.Event('change', { bubbles: true })); return c; };
     assert.equal(campo().getAttribute('maxlength'), '80');
+    assert.equal(campo().getAttribute('enterkeyhint'), 'enter');
     assert.equal($('.compra-otras label[for="compra-otra"]').textContent, 'Apuntar algo más');
-    // Con el botón
+    // Con el botón: sin repintar, el mismo campo conserva el foco (el teclado no se cierra) y solo se vacía.
+    const nodo = campo(), vista0 = $('#vista .compra-cab');
     escribir('  Papel de   cocina ');
     a.clic('[data-act="comida.apuntar"]'); await a.tic();
     assert.deepEqual(filas(), ['Papel de cocina']);
+    assert.equal(campo(), nodo, 'es el mismo <input>');
+    assert.equal($('#vista .compra-cab'), vista0, 'la pantalla no se ha repintado');
     assert.equal(campo().value, '', 'el campo se vacía');
-    assert.equal(doc.activeElement, campo(), 'el foco vuelve al campo (no se cierra el teclado)');
+    assert.equal(doc.activeElement, nodo, 'el foco sigue en el campo');
     assert.match($('#compra-cuenta').textContent, new RegExp(`0 de ${total + 1} tachados`));
+    // Doble toque en «Añadir»: el segundo toque cae en la fila nueva y no la tacha.
+    const primera = nut().compraExtra[0];
+    const caja0 = tachar(primera.id); await a.tic();
+    assert.equal(caja0.checked, false, 'el toque inmediato tras añadir no tacha');
+    assert.equal(nut().compraExtra[0].hecho, undefined);
+    await pasaBloqueo();
     // Con Enter, y lo escrito como texto (nada de HTML)
     escribir(XSS);
     enter(); await a.tic();
     assert.equal(filas()[1], XSS);
     assert.equal($('.compra-otras img'), null); assert.equal($('.compra-otras script'), null);
-    assert.equal(doc.activeElement, campo());
+    assert.equal(campo(), nodo); assert.equal(doc.activeElement, nodo);
+    await pasaBloqueo();
     // Repetida (sin mirar mayúsculas ni espacios): no se añade y lo dice
     escribir('PAPEL DE COCINA'); enter(); await a.tic();
     assert.equal(filas().length, 2);
+    assert.equal(campo().value, '');
     assert.match($('#aviso').textContent, /«Papel de cocina» ya está en la lista/);
-    // Vacía: nada
+    // Vacía o solo con caracteres invisibles: nada, y el campo se vacía
     escribir('   '); enter(); await a.tic();
+    escribir('\u200B\u200B\uFEFF'); a.clic('[data-act="comida.apuntar"]'); await a.tic();
     assert.equal(filas().length, 2);
     assert.equal(nut().compraExtra.length, 2);
+    assert.equal(campo().value, '');
     // Tachar: cuenta y «Desmarcar todo», sin repintar
     const papel = nut().compraExtra[0];
-    const caja = $(`[data-cambio="comida.tacharOtra"][data-id="${papel.id}"]`);
-    caja.checked = true; caja.dispatchEvent(new w.Event('change', { bubbles: true })); await a.tic();
+    const caja = tachar(papel.id); await a.tic();
     assert.equal(nut().compraExtra[0].hecho, '2026-W50');
     assert.ok(caja.closest('li').classList.contains('tachado'));
     assert.match($('#compra-cuenta').textContent, new RegExp(`1 de ${total + 2} tachados`));
@@ -414,18 +429,53 @@ export async function recorridoComida(modo) {
     est.cargar();
     await a.ir('hoy'); await a.ir('comida/compra');
     assert.deepEqual(filas(), ['Papel de cocina', XSS]);
-    // Quitar (botón con nombre accesible)
-    const otra = nut().compraExtra[1];
+    // Quitar (botón con nombre accesible), sin repintar; el foco va a la × de la fila siguiente, nunca al campo
+    for (const t of ['Detergente', 'Pilas']) { escribir(t); enter(); await a.tic(); }
+    await pasaBloqueo();
+    campo().blur();
+    const [, otra, deter, pilas] = nut().compraExtra;
     const quitar = $(`[data-act="comida.quitarOtra"][data-id="${otra.id}"]`);
     assert.equal(quitar.getAttribute('aria-label'), `Quitar «${XSS}» de la lista`);
+    const cab = $('#vista .compra-cab');
     a.clic(`[data-act="comida.quitarOtra"][data-id="${otra.id}"]`); await a.tic();
+    assert.deepEqual(filas(), ['Papel de cocina', 'Detergente', 'Pilas']);
+    assert.equal($('#vista .compra-cab'), cab, 'sin repintar');
+    assert.equal(doc.activeElement, $(`[data-act="comida.quitarOtra"][data-id="${deter.id}"]`), 'foco en la × de la siguiente');
+    assert.notEqual(doc.activeElement, campo());
+    assert.match($('#compra-cuenta').textContent, new RegExp(`0 de ${total + 3} tachados`));
+    assert.match($('#aviso').textContent, /Quitado: <img/);
+    await pasaBloqueo();
+    // Doble toque en ×: la fila de abajo sube bajo el dedo y el segundo toque no la quita
+    a.clic(`[data-act="comida.quitarOtra"][data-id="${deter.id}"]`); await a.tic();
+    a.clic(`[data-act="comida.quitarOtra"][data-id="${pilas.id}"]`); await a.tic();
+    assert.deepEqual(filas(), ['Papel de cocina', 'Pilas'], 'el segundo toque inmediato no quita nada');
+    await pasaBloqueo();
+    // La última: el foco va a la anterior
+    a.clic(`[data-act="comida.quitarOtra"][data-id="${pilas.id}"]`); await a.tic();
+    assert.equal(doc.activeElement, $(`[data-act="comida.quitarOtra"][data-id="${papel.id}"]`), 'foco en la × de la anterior');
+    await pasaBloqueo();
+    // Ninguna: el foco al título de la sección y vuelve la ayuda
+    a.clic(`[data-act="comida.quitarOtra"][data-id="${papel.id}"]`); await a.tic();
+    assert.deepEqual(filas(), []);
+    assert.equal(doc.activeElement, $('#c-otras'));
+    assert.ok($('.compra-otras-vacia'));
+    assert.equal(nut().compraExtra, undefined);
+    await pasaBloqueo();
+    // Y se puede volver a apuntar (la lista se crea sin repintar)
+    escribir('Papel de cocina'); enter(); await a.tic();
     assert.deepEqual(filas(), ['Papel de cocina']);
+    assert.equal($('.compra-otras-vacia'), null);
     assert.equal(doc.activeElement, campo());
-    // Semana nueva del menú: lo tachado otra semana se va; lo que no se tachó sigue
-    a.estado.cambiar(X => { X.nutricion.compraExtra = [{ id: 'v1', t: 'Detergente', hecho: '2026-W49' }, ...X.nutricion.compraExtra]; }, 'nutricion');
-    await a.tic();
-    assert.deepEqual(filas(), ['Papel de cocina']);
+    await pasaBloqueo();
+    // Pantalla vieja: tachar algo que ya no está (quitado en otra pantalla o de otra semana) la repinta
+    const viejo = nut().compraExtra[0];
+    a.estado.cambiar(X => { X.nutricion.compraExtra = [{ id: 'v1', t: 'Detergente', hecho: '2026-W49' }, { id: 'v2', t: 'Leche' }]; }, 'nutricion-silencio');
+    tachar(viejo.id); await a.tic();
+    assert.deepEqual(filas(), ['Leche'], 'se pinta la lista de ahora');
+    // Semana nueva del menú: lo tachado otra semana no se ve, y sale de pipos4 al guardar
     assert.match($('#compra-cuenta').textContent, new RegExp(`0 de ${total + 1} tachados`));
+    est.guardarYa(); est.cargar();
+    assert.deepEqual(nut().compraExtra, [{ id: 'v2', t: 'Leche' }], 'lo tachado otra semana se borra al normalizar');
     // Sin menú compartido, no hace falta decir que es solo de este móvil
     assert.doesNotMatch($('.compra-otras').textContent, /solo en tu móvil/);
     sinIA('otras cosas');

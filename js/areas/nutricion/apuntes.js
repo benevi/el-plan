@@ -19,17 +19,19 @@ const esObjeto = x => !!x && typeof x === 'object' && !Array.isArray(x);
 // eslint-disable-next-line no-control-regex
 export const limpiarApunte = v => (typeof v === 'string' ? v.replace(/[\u0000-\u001F\u007F\u200B-\u200F\u2028-\u202E\u2060-\u2064\uFEFF]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, LARGO_APUNTE).trim() : '');
 
-// Lista guardada normalizada ([] si no hay nada que valga).
-export function normalizarApuntes(v) {
+// Lista guardada normalizada ([] si no hay nada que valga). Con `semana` (la del menú guardado), lo tachado otra
+// semana ya se compró y se borra; sin menú, todo lo tachado.
+export function normalizarApuntes(v, semana = null) {
   if (!Array.isArray(v)) return [];
   const ids = new Set(), claves = new Set(), out = [];
   for (const x of v.slice(0, MAX_APUNTES * 2)) {
     if (out.length >= MAX_APUNTES) break;
     if (!esObjeto(x) || typeof x.id !== 'string' || !ID.test(x.id) || ids.has(x.id)) continue;
     const t = limpiarApunte(x.t), k = t.toLocaleLowerCase('es');
-    if (!t || claves.has(k)) continue;
+    const hecho = typeof x.hecho === 'string' && SEMANA.test(x.hecho) ? x.hecho : null; // otra cosa: sin tachar
+    if (!t || (hecho && hecho !== semana) || claves.has(k)) continue;
     ids.add(x.id); claves.add(k);
-    out.push(typeof x.hecho === 'string' && SEMANA.test(x.hecho) ? { id: x.id, t, hecho: x.hecho } : { id: x.id, t });
+    out.push(hecho ? { id: x.id, t, hecho } : { id: x.id, t });
   }
   return out;
 }

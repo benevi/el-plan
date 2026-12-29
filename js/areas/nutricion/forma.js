@@ -148,7 +148,7 @@ export function normalizarNutricion(x) {
     out.compra = { semana: x.compra.semana, tachados: [...new Set(lista(x.compra.tachados, 300).filter(idValido))].sort() };
   }
   // «Otras cosas» de la lista (C-NUT-COMPRA-4): solo si hay alguna.
-  const apuntes = normalizarApuntes(x.compraExtra);
+  const apuntes = normalizarApuntes(x.compraExtra, out.menu ? out.menu.semana : null);
   if (apuntes.length) out.compraExtra = apuntes;
   if (Array.isArray(x.desdeComida) && x.desdeComida.includes('diabetes')) out.desdeComida = ['diabetes'];
   return out;
