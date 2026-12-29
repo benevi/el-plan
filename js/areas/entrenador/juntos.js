@@ -180,6 +180,11 @@ const darAnexos = crudo => anexos.forEach((a, k) => { try { a.recibir(crudo && t
 // Nunca lanza: un fallo deja la última semana común sabida y un aviso discreto.
 export const VIEJO_MS = 21 * 864e5; // la pareja sin abrir la app en 3 semanas: como si no hubiera pareja
 let enCurso = null, vuelta = null, siguiente = null, ajustarPend = false, releida = false;
+// El emparejamiento de ahora: cambia al emparejar y al dejarlo. Una sincronización que empezó con otro no toca nada
+// al volver de cada llamada (ni lo guardado, ni el plan, ni el servidor): si no, tras «dejarlo» o con un código nuevo
+// volvería a escribir el documento borrado o a poner las marcas del emparejamiento de antes.
+let generacion = 0;
+class Cancelada extends Error {}
 const enNavegador = () => typeof window !== 'undefined' && typeof document !== 'undefined';
 // Una vuelta más al acabar la de en marcha (una sola para todas las que lleguen mientras), con `ajustar` si alguna de
 // ellas lo quería.
@@ -199,10 +204,11 @@ export function sincronizar(op = {}) {
     // vale su resultado (y ajusta el plan si esta lo pide). Si ya lo leyó, pudo ser antes de lo que motiva esta
     // petición: otra vuelta al acabar. (Antes se devolvía siempre la de en marcha y lo nuevo de la pareja esperaba a
     // la relectura de los 30 s.) Lo propio que cambie mientras lo recoge `otraVez`.
-    if (!vuelta.leida) { vuelta.ajustar = vuelta.ajustar || ajustar; return enCurso; }
+    // La de en marcha es de otro emparejamiento (se acaba de dejar o de emparejar): esta va detrás, nunca se une.
+    if (!vuelta.leida && vuelta.gen === generacion) { vuelta.ajustar = vuelta.ajustar || ajustar; return enCurso; }
     return encolar(ajustar);
   }
-  vuelta = { ajustar, leida: false };
+  vuelta = { ajustar, leida: false, gen: generacion };
   enCurso = hacerSincronizar(vuelta).finally(() => { enCurso = null; });
   return enCurso.then(r => {
     try { trasSincronizar(r); } catch { /* el seguimiento nunca rompe la sincronización */ }
@@ -224,17 +230,27 @@ const MOTIVO = e => {
 };
 // Sube el documento propio. Red de seguridad del tope del servidor (LIMITE_DOC): si aun así no cabe, va sin la sesión
 // juntos (esos días quedan en día y sitio) antes que dejar sin sincronizar lo demás.
-async function subir(mia, h, { pareja, quien, clave }) {
+async function subir(mia, h, { pareja, quien, clave }, sigue = () => {}) {
   let d = await cifrar(clave, mia, aadDe(pareja, quien));
   const sin = d.length > LIMITE_DOC && !!mia.sesion;
   if (sin) { delete mia.sesion; d = await cifrar(clave, mia, aadDe(pareja, quien)); }
-  llamadas++;
+  sigue();
+  apuntarLlamada();
   await llamar('juntos', { accion: 'escribir', pareja, quien, d }, { espera: 15000 });
+  sigue();
   tocar(x => { x.escrito = h; if (sin) x.sinSesion = h; else delete x.sinSesion; });
 }
-// Llamadas al servidor hechas por las sincronizaciones (para el tope del seguimiento).
+// Llamadas al servidor hechas por las sincronizaciones (para los topes del seguimiento) y cuándo (las de los últimos
+// 10 minutos, para el tope por ventana).
 let llamadas = 0;
-async function hacerSincronizar(v = { ajustar: true, leida: false }) {
+let marcas = [];
+const VENTANA_LLAMADAS = 10 * 60e3;
+function apuntarLlamada() { llamadas++; const t = Date.now(); marcas = [...marcas.filter(x => t - x < VENTANA_LLAMADAS), t]; }
+export const llamadasRecientes = () => { const t = Date.now(); return marcas.filter(x => t - x < VENTANA_LLAMADAS).length; };
+async function hacerSincronizar(v = { ajustar: true, leida: false, gen: generacion }) {
+  const gen = v.gen;
+  // Tras cada llamada: si el emparejamiento ya no es el de esta vuelta, se sale sin tocar nada.
+  const sigue = () => { if (gen !== generacion || !emparejado()) throw new Cancelada(); };
   const J = leerJuntos(), S = estado();
   const semana = semanaISO();
   const antes = llamadas;
@@ -244,17 +260,20 @@ async function hacerSincronizar(v = { ajustar: true, leida: false }) {
   try {
     if (!enLinea()) throw new ErrorApi('sin conexión', { sinRed: true });
     // Un «dejarlo» pendiente (de este código o de otro) va antes de escribir.
-    if (J.borrar) await reintentarBorrado();
+    sigue();
+    if (J.borrar) { await reintentarBorrado(); sigue(); }
     const { pareja, quien, clave } = await credenciales(J);
+    sigue();
     const mia = miDocumento(S, J, semana, quien);
     const hMia = huella(mia);
     const mia0 = { ...mia };
     let subio = J.escrito !== hMia;
-    if (subio) await subir(mia, hMia, { pareja, quien, clave });
+    if (subio) await subir(mia, hMia, { pareja, quien, clave }, sigue);
     else if (J.sinSesion === hMia) delete mia.sesion; // lo subido iba sin ella: el esqueleto tampoco la usa
     v.leida = true; // desde aquí, lo que la pareja escriba puede no verse en esta vuelta
-    llamadas++;
+    apuntarLlamada();
     const r = await llamar('juntos', { accion: 'leer', pareja, quien }, { espera: 15000 });
+    sigue();
     const docs = ((r && r.docs) || []).filter(Boolean);
     // El mío no está (el servidor liberó el hueco tras no usarlo en dos semanas): la próxima vez se vuelve a escribir.
     if (!docs.some(d => d.q === quien)) tocar(x => { delete x.escrito; });
@@ -273,6 +292,7 @@ async function hacerSincronizar(v = { ajustar: true, leida: false }) {
     }
     let crudo;
     try { crudo = await descifrar(clave, doc.d, aadDe(pareja, doc.q)); } catch { throw new Ilegible(); }
+    sigue();
     if (crudo && +crudo.v > 1) throw new Version();
     const suya = normalizarDisponibilidad(crudo);
     // Que sea de verdad el otro móvil: su huella dentro del cifrado es la de su hueco, y no es la mía.
@@ -293,6 +313,7 @@ async function hacerSincronizar(v = { ajustar: true, leida: false }) {
     const debeSesion = sesionPendiente(comun, semana, mia.sesion, crudo.sesion);
     tocar(x => { if (x.vistoPareja && x.qPareja && x.qPareja !== doc.q) x.cambioPareja = doc.q; x.qPareja = doc.q; x.tPareja = tDoc; if (debeSesion) x.debeSesion = true; else delete x.debeSesion; });
     tocar(x => { x.vistoPareja = true; x.salio = false; x.viejo = false; x.error = ''; x.ultima = { semana, comun, fecha: new Date().toISOString(), ...(Object.keys(esq).length ? { esq } : {}) }; });
+    sigue(); // (sin llamadas desde la última comprobación: el plan solo se ajusta con el emparejamiento de esta vuelta)
     const cambio = v.ajustar ? ajustarPlanJuntos(comun) : '';
     darAnexos(crudo);
     // Con la semana común nueva (o el plan ya ajustado) cambia lo que se publica de la sesión juntos (C-JUNTOS-11):
@@ -301,11 +322,13 @@ async function hacerSincronizar(v = { ajustar: true, leida: false }) {
     const ahora = miDocumento(estado(), leerJuntos(), semana, quien);
     let hAhora = huella(ahora);
     const sinSes = x => { const { sesion: _s, ...r } = x; return huella(r); };
-    if (hAhora !== hMia && sinSes(ahora) === sinSes(mia0)) { await subir(ahora, hAhora, { pareja, quien, clave }); hAhora = hMia; subio = true; }
+    if (hAhora !== hMia && sinSes(ahora) === sinSes(mia0)) { await subir(ahora, hAhora, { pareja, quien, clave }, sigue); hAhora = hMia; subio = true; }
     const otraVez = hAhora !== hMia && !cambio;
     const novedad = subio || nuevoSuyo || cambioComun || !!cambio;
     return { estado: 'ok', comun, cambio, otraVez, reciente: Date.now() - (+doc.t || 0) < 60000, novedad, cambioComun, llamadas: llamadas - antes };
   } catch (e) {
+    // De un emparejamiento que ya no es el de ahora: nada que guardar ni que decir.
+    if (e instanceof Cancelada || gen !== generacion) return null;
     const motivo = MOTIVO(e);
     tocar(x => { x.error = motivo; x.errorT = Date.now(); });
     return { estado: 'error', motivo, llamadas: llamadas - antes };
@@ -443,6 +466,7 @@ export async function emparejar(codigo) {
   const deCopia = idValido((estado().ajustes || {}).idJuntos), local = idValido(J.id);
   const candidato = deCopia || local;
   const id = candidato && !(J.borrar && J.borrar.id === candidato) ? candidato : idNuevo();
+  generacion++; // lo que esté en vuelo del emparejamiento de antes ya no toca nada
   guardarJuntos({ v: 1, codigo: c, k, id, desde: new Date().toISOString(), ...(J.borrar ? { borrar: J.borrar } : {}) });
   apuntarId(id);
   segs.delete(id); // un emparejamiento nuevo empieza sin las pausas del seguimiento de antes
@@ -461,10 +485,16 @@ function apuntarId(id) {
 export async function desemparejar() {
   const J = leerJuntos();
   const pendiente = J.k && J.id ? { k: J.k, id: J.id } : null;
+  generacion++; // la sincronización en vuelo ya no guarda, ni ajusta el plan, ni vuelve a escribir
   guardarJuntos({ v: 1, ...(J.id ? { id: J.id } : {}), ...(J.borrar ? { borrar: J.borrar } : {}), ...(pendiente ? { borrar: pendiente } : {}) });
   ajustarPlanJuntos(null);
   pararSeguimiento();
-  await reintentarBorrado();
+  // El borrado va siempre detrás de la última escritura: si hay una sincronización en vuelo (su escritura puede estar
+  // llegando al servidor), se espera a que acabe y a un borrado ya en marcha. La pantalla no espera: con una en vuelo,
+  // esto vuelve ya y el borrado sigue solo.
+  const enVuelo = sincronizando();
+  if (!enVuelo) { await reintentarBorrado(); return; }
+  enVuelo.catch(() => null).then(() => borrando).catch(() => null).then(() => reintentarBorrado());
 }
 // Uno a la vez; solo quita de pendientes el borrado que ha hecho (no otro que se haya apuntado mientras).
 let borrando = null;
@@ -531,13 +561,23 @@ export function limpiarHuerfanas() {
 // al servidor. Se para en cuanto todo cuadra (dos vueltas seguidas sin novedad ni nada pendiente), al ocultar la app
 // (sigue al volver, dentro de los 5 minutos), sin red, con un fallo del servidor, al dejarlo y en la versión libre
 // (emparejado() es false: nunca llama). Una sola sincronización en vuelo: cada paso se programa al acabar la anterior
-// y pasa por la cola de sincronizar. Tras agotar los 5 minutos, no vuelve a empezar solo en 30 minutos.
+// y pasa por la cola de sincronizar. Tras agotar los 5 minutos, no vuelve a empezar solo mientras ni el documento de la
+// pareja ni el propio cambien. Y nunca da un paso si este móvil lleva ya MAX_LLAMADAS_VENTANA llamadas en los últimos
+// 10 minutos (contando todas las sincronizaciones): con los dos móviles, por debajo del freno del servidor (60 cada 10
+// minutos por pareja, api/juntos.js).
 export const PASOS_SEGUIMIENTO = [5000, 10000, 20000, 30000]; // el último se repite
 export const TOPE_SEGUIMIENTO = 5 * 60e3;
 export const MAX_LLAMADAS_SEGUIMIENTO = 24;
 export const AL_DIA_PARA_PARAR = 2;
+export const MAX_LLAMADAS_VENTANA = 28; // por móvil en 10 minutos; la pareja, 56 como mucho
 export const RECIEN_EMPAREJADO = 5 * 60e3; // recién emparejado y sin haber visto aún a la pareja: también se sigue
-const PAUSA_TRAS_TOPE = 30 * 60e3, PAUSA_TRAS_ERROR = 2 * 60e3;
+const PAUSA_TRAS_ERROR = 2 * 60e3;
+// Lo que había al agotar el tope: el documento propio y el último leído de la pareja.
+const huellaDocs = (J = leerJuntos()) => `${J.escrito || ''}|${+J.tPareja || 0}`;
+// Hay sitio para un paso más (una lectura y hasta dos escrituras) sin pasar del tope por ventana.
+const caben = () => llamadasRecientes() + 3 <= MAX_LLAMADAS_VENTANA;
+// ¿Puede empezar otro seguimiento? No tras un fallo reciente, ni tras agotar el tope si nada ha cambiado desde entonces.
+const puedeEmpezar = x => !(x && x.fin && ((x.motivo === 'error' && Date.now() - x.fin < PAUSA_TRAS_ERROR) || (x.motivo === 'tope' && x.h === huellaDocs())));
 // Las pruebas cambian el reloj y la visibilidad; en la app, setTimeout y document.visibilityState.
 const cfg = { activo: null, visible: null, poner: null, quitar: null };
 export function ajustarSeguimiento(op = {}) { Object.assign(cfg, op); }
@@ -562,7 +602,7 @@ export function pendienteJuntos(S = estado(), J = leerJuntos()) {
 export function pararSeguimiento(motivo = 'parado', id = idMovil()) {
   const x = segs.get(id);
   if (x && x.t != null) quitar(x.t);
-  if (x && !x.fin) segs.set(id, { fin: Date.now(), motivo });
+  if (x && !x.fin) segs.set(id, { fin: Date.now(), motivo, ...(motivo === 'tope' ? { h: huellaDocs() } : {}) });
 }
 function programar(id, x) {
   quitar(x.t);
@@ -585,14 +625,14 @@ function trasSincronizar(r) {
   if (!segActivo()) return;
   const id = idMovil(), x = segs.get(id);
   const sigue = x && !x.fin;
-  if (!r || !emparejado()) { if (sigue) pararSeguimiento('desemparejado', id); return; }
+  // null: sin emparejar, o una vuelta de un emparejamiento que ya no es el de ahora (no dice nada del nuevo).
+  if (!r || !emparejado()) { if (sigue && !emparejado()) pararSeguimiento('desemparejado', id); return; }
   if (r.estado === 'error') { pararSeguimiento('error', id); if (!sigue) segs.set(id, { fin: Date.now(), motivo: 'error' }); return; }
   const pend = pendienteJuntos();
   if (!sigue) {
     // Empieza si hay algo por cuadrar (o la semana común acaba de cambiar: la pareja publicará lo suyo), a la vista
     // y sin una pausa reciente por tope o por fallo.
-    if (!(pend || r.cambioComun) || !aLaVista() || !enLinea()) return;
-    if (x && x.fin && Date.now() - x.fin < (x.motivo === 'tope' ? PAUSA_TRAS_TOPE : x.motivo === 'error' ? PAUSA_TRAS_ERROR : 0)) return;
+    if (!(pend || r.cambioComun) || !aLaVista() || !enLinea() || !puedeEmpezar(x) || !caben()) return;
     const n = { desde: Date.now(), pasos: 0, llamadas: 0, alDia: 0, t: null, pausa: false };
     segs.set(id, n);
     programar(id, n);
@@ -604,12 +644,13 @@ function trasSincronizar(r) {
   if (x.alDia >= AL_DIA_PARA_PARAR) return pararSeguimiento('cuadrado', id);
   // El tope de llamadas, contando con lo más que puede hacer el paso siguiente (una lectura y dos escrituras).
   if (Date.now() - x.desde >= TOPE_SEGUIMIENTO || x.llamadas + 3 > MAX_LLAMADAS_SEGUIMIENTO) return pararSeguimiento('tope', id);
+  if (!caben()) return pararSeguimiento('ritmo', id);
   if (!aLaVista()) { quitar(x.t); x.t = null; x.pausa = true; return; }
   x.pausa = false;
   programar(id, x);
 }
-// La app se oculta: el seguimiento espera (sin temporizador). Vuelve: si seguía y no ha pasado el tope, una
-// sincronización ya; si no, y hay algo por cuadrar, también (sin esperar los 10 minutos), como mucho cada 15 s.
+// La app se oculta: el seguimiento espera (sin temporizador). Vuelve (o vuelve la red): si seguía y no ha pasado el
+// tope, una sincronización ya; si no, y hay algo por cuadrar, también (sin esperar los 10 minutos), como mucho cada 15 s.
 let ultimaVuelta = 0;
 export function cambioVisibilidad() {
   const id = idMovil(), x = segs.get(id);
@@ -617,11 +658,11 @@ export function cambioVisibilidad() {
   if (!segActivo() || !emparejado() || !enLinea()) return false;
   if (x && !x.fin) {
     if (Date.now() - x.desde >= TOPE_SEGUIMIENTO) { pararSeguimiento('tope', id); return false; }
+    if (!caben()) { pararSeguimiento('ritmo', id); return false; }
     if (x.pausa || x.t == null) { x.pausa = false; quitar(x.t); x.t = null; sincronizar(); return true; }
     return false;
   }
-  if (Date.now() - ultimaVuelta < 15000 || !pendienteJuntos()) return false;
-  if (x && x.fin && x.motivo === 'tope' && Date.now() - x.fin < PAUSA_TRAS_TOPE) return false;
+  if (Date.now() - ultimaVuelta < 15000 || !pendienteJuntos() || !puedeEmpezar(x) || !caben()) return false;
   ultimaVuelta = Date.now();
   sincronizar();
   return true;
@@ -631,7 +672,7 @@ let ultimaVez = 0, temporizador = null;
 const deVez = () => { if (Date.now() - ultimaVez < 10 * 60e3) return; ultimaVez = Date.now(); sincronizar(); };
 if (typeof window !== 'undefined') {
   window.addEventListener('pipos:arrancado', () => { ultimaVez = Date.now(); try { limpiarHuerfanas(); } catch { /* nada */ } sincronizar(); });
-  window.addEventListener('online', () => { reintentarBorrado(); deVez(); });
+  window.addEventListener('online', () => { reintentarBorrado(); if (!cambioVisibilidad()) deVez(); });
   window.addEventListener('offline', () => pararSeguimiento('sinRed'));
   if (typeof document !== 'undefined') document.addEventListener('visibilitychange', () => { if (!cambioVisibilidad() && aLaVista()) deVez(); });
   escuchar(() => {

@@ -228,13 +228,13 @@ export function menuPendiente(S, semana = semanaISO()) {
   if (!menuJuntosPosible(S) || menuJuntosApagado()) return false;
   const J = leerJuntos();
   if (!J.vistoPareja || J.salio || J.viejo) return false;
+  const menu = S.nutricion.menu;
+  if (!menu || menu.semana !== semana) return false; // aún sin menú de esta semana: se hará al abrir Comida u Hoy
   const r = comunDeseado(S, semana, { rapido: true });
   if (r === undefined) return true;
   if (!r) return false;
   if (r.estado === 'esperando') return true;
   if (r.estado !== 'ok') return false;
-  const menu = S.nutricion.menu;
-  if (!menu || menu.semana !== semana) return false; // aún sin menú de esta semana: se hará al abrir Comida u Hoy
   if (!menu.juntos || menu.juntos.h !== r.comun.huella) return true;
   const suyo = suyoDe();
   return !suyo || suyo.semana !== semana || suyo.h !== menu.juntos.h;

@@ -28,6 +28,7 @@ const blob = new BlobSimulado(); ponerAlmacen(blob); reiniciar();
 let actual = null; // el móvil que está «en la mano» (sus datos son los globales)
 let caido = false, enVuelo = 0, maxEnVuelo = 0;
 let retenerLectura = null, lecturaRetenida = false;
+let retenerEscritura = null, escrituraRetenida = false;
 const llamadas = [];
 ponerRed(true, async (url, init) => {
   const cuerpo = String(init.body || '');
@@ -36,6 +37,7 @@ ponerRed(true, async (url, init) => {
   try {
     if (caido) throw new TypeError('Failed to fetch');
     if (retenerLectura && cuerpo.includes('"accion":"leer"')) { lecturaRetenida = true; await retenerLectura; }
+    if (retenerEscritura && cuerpo.includes('"accion":"escribir"')) { escrituraRetenida = true; await retenerEscritura; }
     const h = Object.fromEntries(Object.entries(init.headers || {}).map(([k, v]) => [k.toLowerCase(), String(v)]));
     const bytes = Buffer.from(cuerpo);
     h['content-length'] = String(bytes.length);
@@ -216,8 +218,9 @@ test('C-JUNTOS-9 (ampliación): nunca dos sincronizaciones en vuelo, aunque se p
   assert.equal(dosDelMismo, 0);
 });
 
-test('C-JUNTOS-9 (ampliación): con la pareja sin abrir la app, como mucho 5 minutos y su tope de llamadas; luego, 30 minutos sin volver a empezar', async () => {
+test('C-JUNTOS-9 (ampliación): con la pareja sin abrir la app, como mucho 5 minutos y su tope de llamadas; luego no vuelve a empezar mientras nada cambie', async () => {
   reiniciar();
+  await avanzar(11 * 60e3); // las llamadas de las pruebas de antes, fuera de la ventana de 10 minutos
   usar(virginia); virginia.visible = false; virginia.rehace = false; // pide «Otro menú» y cierra la app
   NJ.otraVuelta(SEMANA); await calma();
   // Ella no vuelve a abrir la app: él lo ve y espera a que sirva el mismo menú común.
@@ -232,10 +235,12 @@ test('C-JUNTOS-9 (ampliación): con la pareja sin abrir la app, como mucho 5 min
   assert.ok(hechas >= 9 && hechas <= 14, `${hechas} llamadas en el seguimiento`);
   assert.ok(ahora - d0 >= JM.TOPE_SEGUIMIENTO);
   assert.equal(enCola(victor), 0);
-  // Una sincronización normal en los 30 minutos siguientes no vuelve a empezar el seguimiento.
-  await JM.sincronizar(); await calma();
-  assert.equal(enCola(victor), 0);
+  // Las sincronizaciones normales (volver a la app cada 10 minutos, con la app a la vista) no vuelven a empezar el
+  // seguimiento mientras ni su documento ni el de ella cambien: en una hora, solo esas.
+  const n1 = deMovil(victor);
+  for (let k = 0; k < 6; k++) { await avanzar(10 * 60e3); usar(victor); await JM.sincronizar(); await calma(); assert.equal(enCola(victor), 0); }
   assert.equal(motivo(victor), 'tope');
+  assert.ok(deMovil(victor) - n1 <= 6, `${deMovil(victor) - n1} llamadas en una hora`);
   // Ella vuelve: los dos cuadran (él, con su siguiente sincronización normal; aquí, al abrir la app).
   usar(virginia); virginia.visible = true; virginia.rehace = true; await JM.sincronizar(); await calma();
   await avanzar(60e3);
@@ -246,7 +251,7 @@ test('C-JUNTOS-9 (ampliación): con la pareja sin abrir la app, como mucho 5 min
 
 test('C-JUNTOS-9 (ampliación): un fallo del servidor para el seguimiento y no acelera nada', async () => {
   reiniciar();
-  await avanzar(31 * 60e3); // fuera de la pausa tras el tope
+  await avanzar(11 * 60e3);
   usar(virginia); virginia.visible = false; virginia.rehace = false; // pide «Otro menú» y cierra la app
   NJ.otraVuelta(SEMANA); await calma();
   usar(victor); await JM.sincronizar(); await calma();
@@ -300,3 +305,105 @@ test('C-JUNTOS-9 (ampliación): sin pareja, al dejarlo y en la versión libre no
     assert.equal(enCola(virginia), 0);
   } finally { usarModo('completo'); }
 });
+
+// ── Dejarlo o emparejar con otro código con una sincronización en vuelo (C-JUNTOS-9) ──
+// Lo que vuelve de una llamada de un emparejamiento que ya no es el de ahora no toca nada: ni lo guardado, ni el plan,
+// ni el servidor; y el borrado del documento va siempre detrás de su última escritura.
+const ent = await import(modulo('js/areas/entrenador/entrenador.js'));
+const marcas = () => est.estado().plan.dias.filter(d => d.juntos).map(d => d.diaSemana);
+const blobsDe = async m => { usar(m); const { pareja, quien } = await JM.credenciales(JM.leerJuntos()); return [...blob.blobs.keys()].filter(k => k.includes(pareja)).map(k => k.includes(quien)); };
+async function emparejarLosDos(codigo) {
+  reiniciar();
+  await avanzar(11 * 60e3);
+  for (const m of [victor, virginia]) { usar(m); m.visible = true; m.rehace = true; if (JM.emparejado()) { await JM.desemparejar(); await calma(); } }
+  usar(victor); assert.ok(await JM.emparejar(codigo)); await JM.sincronizar(); await calma();
+  usar(virginia); assert.ok(await JM.emparejar(codigo)); await JM.sincronizar(); await calma();
+  usar(victor); await JM.sincronizar(); await calma();
+  await ent.crearPlanSemana({ dias: [1, 3, 5], minutos: 60, lugares: ['gym'] }, { conIA: false });
+  await JM.sincronizar(); await calma();
+  assert.ok(marcas().length, 'días comunes en su plan');
+  assert.deepEqual((await blobsDe(victor)).sort(), [false, true]);
+  usar(victor);
+}
+// Cambia lo que comparte (sus días): la próxima sincronización tiene que escribir.
+const otrosDias = () => est.cambiar(S => { const d = S.perfil.disponibilidad; d.diasSemana = String(d.diasSemana) === '1,3' ? [1, 5] : [1, 3]; d.dias = 2; }, 'perfil');
+const esperarA = async f => { for (let k = 0; k < 300 && !f(); k++) await new Promise(r => setTimeout(r, 2)); assert.ok(f()); };
+
+test('C-JUNTOS-9: dejarlo con la lectura en vuelo: el plan queda sin marcas y su documento borrado', async () => {
+  await emparejarLosDos('JKMN2345PQRS');
+  const pareja = (await JM.credenciales(JM.leerJuntos())).pareja;
+  let soltar; retenerLectura = new Promise(r => { soltar = r; }); lecturaRetenida = false;
+  const p = JM.sincronizar();
+  await esperarA(() => lecturaRetenida);
+  const dejar = JM.desemparejar();
+  assert.deepEqual(marcas(), [], 'la pantalla ya lo dice');
+  retenerLectura = null; soltar();
+  await p; await dejar; await calma();
+  assert.equal(JM.emparejado(), false);
+  assert.deepEqual(marcas(), [], 'la lectura que vuelve no pone las marcas otra vez');
+  assert.deepEqual(Object.keys(JM.leerJuntos()).sort(), ['id', 'v']);
+  assert.equal([...blob.blobs.keys()].filter(k => k.includes(pareja)).length, 1, 'solo queda el de ella');
+  usar(virginia);
+  const r = await JM.sincronizar(); await calma();
+  assert.equal(r.estado, 'salio');
+  assert.match(JM.avisoJuntos(), /Tu pareja ha dejado de entrenar juntos/);
+});
+
+test('C-JUNTOS-9: dejarlo con la escritura en vuelo: el borrado va detrás y no queda un documento fantasma', async () => {
+  await emparejarLosDos('TUVW2345XYZA');
+  const pareja = (await JM.credenciales(JM.leerJuntos())).pareja;
+  otrosDias();
+  let soltar; retenerEscritura = new Promise(r => { soltar = r; }); escrituraRetenida = false;
+  const p = JM.sincronizar();
+  await esperarA(() => escrituraRetenida);
+  await JM.desemparejar(); // con una en vuelo no espera: la pantalla se actualiza ya
+  assert.deepEqual(marcas(), []);
+  retenerEscritura = null; soltar();
+  await p; await calma();
+  for (let k = 0; k < 50 && JM.leerJuntos().borrar; k++) await new Promise(r => setTimeout(r, 5));
+  assert.equal(JM.leerJuntos().borrar, undefined, 'el borrado ha llegado');
+  assert.equal([...blob.blobs.keys()].filter(k => k.includes(pareja)).length, 1, 'su documento no vuelve después del borrado');
+  assert.deepEqual(marcas(), []);
+  usar(virginia);
+  const r = await JM.sincronizar(); await calma();
+  assert.equal(r.estado, 'salio');
+  assert.match(JM.avisoJuntos(), /Tu pareja ha dejado de entrenar juntos/);
+});
+
+test('C-JUNTOS-9: dejarlo y emparejar con un código nuevo con una escritura en vuelo: el nuevo empieza esperando', async () => {
+  await emparejarLosDos('BCDE6789FGHJ');
+  otrosDias();
+  let soltar; retenerEscritura = new Promise(r => { soltar = r; }); escrituraRetenida = false;
+  const p = JM.sincronizar();
+  await esperarA(() => escrituraRetenida);
+  await JM.desemparejar();
+  assert.ok(await JM.emparejar('KMNP6789QRST'));
+  const r0 = JM.sincronizar(); // la del código nuevo, detrás de la que está en vuelo
+  retenerEscritura = null; soltar();
+  await p; const r1 = await r0; await calma();
+  assert.equal(r1.estado, 'esperando');
+  const J = JM.leerJuntos();
+  assert.ok(!J.vistoPareja && !J.salio && !J.ultima.comun, 'nada del emparejamiento de antes');
+  assert.match(JM.avisoJuntos(), /esperando a que tu pareja abra la app/);
+  assert.deepEqual(marcas(), []);
+  const r = await JM.sincronizar(); await calma();
+  assert.equal(r.estado, 'esperando');
+});
+
+test('C-JUNTOS-9 (ampliación): el seguimiento no da un paso si el móvil ya lleva MAX_LLAMADAS_VENTANA llamadas en 10 minutos', async () => {
+  await emparejarLosDos('CDEF2345GHJK');
+  usar(virginia); virginia.visible = false; virginia.rehace = false;
+  NJ.otraVuelta(SEMANA); await calma();
+  usar(victor);
+  await avanzar(11 * 60e3);
+  // Muchas sincronizaciones normales seguidas (cada una, una lectura): el seguimiento se para antes de pasar del tope.
+  for (let k = 0; k < JM.MAX_LLAMADAS_VENTANA; k++) { await JM.sincronizar(); await calma(); }
+  assert.ok(JM.llamadasRecientes() + 3 > JM.MAX_LLAMADAS_VENTANA);
+  const n0 = deMovil(victor);
+  await avanzar(60e3);
+  assert.equal(deMovil(victor), n0, 'ni un paso más');
+  assert.equal(enCola(victor), 0);
+  assert.equal(JM.cambioVisibilidad(), false);
+  virginia.visible = true; virginia.rehace = true;
+});
+
