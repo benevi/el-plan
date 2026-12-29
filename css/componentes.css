@@ -196,6 +196,9 @@ h1:focus, h2:focus, h3:focus { outline: none; }
 .aviso-acciones { display: flex; flex-wrap: wrap; gap: var(--e-2); margin-top: var(--e-2); }
 .aviso-acciones .boton { min-height: var(--toque-min); padding: 0 var(--e-4); font-size: 15px; }
 .aviso .boton-icono { width: var(--toque-min); height: var(--toque-min); }
+/* Con acción (aviso(txt, tipo, { accion }), p. ej. «Deshacer»): el botón a la derecha, en la misma línea que el texto */
+.aviso--accion { align-items: center; }
+.aviso .aviso-accion { min-height: var(--toque-min); margin: calc(var(--e-2) * -1) 0; padding: 0 var(--e-3); font-weight: var(--f-peso-fuerte); white-space: nowrap; }
 .aviso--bien { --aviso-color: var(--estado-bien); }
 .aviso--aviso { --aviso-color: var(--estado-aviso); }
 .aviso--error { --aviso-color: var(--estado-error); }
